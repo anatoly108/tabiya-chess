@@ -21,12 +21,19 @@ export const stopPointing = () => usePointed.setState({ move: null, spot: null }
 /** Long enough that a pointer on its way to something else does not stir the board. */
 const PAUSE = 80;
 
+/** Where the mouse is. A list that scrolls under a mouse lying still brings new names under it, but nobody pointed at them. */
+let mouse = '';
+const placeOf = ({ clientX, clientY }: { clientX: number; clientY: number }) => `${clientX} ${clientY}`;
+globalThis.addEventListener?.('pointermove', (event) => (mouse = placeOf(event)), true);
+
 type Shown = { move: Pointed } | { spot: SpotRef };
 
 /** Makes an element show something on the board while the mouse or the keyboard focus is on it. */
 function useShowing(what: () => Shown, key: string) {
   const mine = useRef<Shown | null>(null);
   const timer = useRef<number>(undefined);
+  /** Where the mouse was lying when this came under it. */
+  const slidUnder = useRef<string | null>(null);
   const isShown = () => {
     const { move, spot } = usePointed.getState();
     return mine.current !== null && ('move' in mine.current ? mine.current.move === move : mine.current.spot === spot);
@@ -50,11 +57,21 @@ function useShowing(what: () => Shown, key: string) {
     shown: isShown,
     handlers: {
       onPointerEnter: (event: PointerEvent) => {
-        if (event.pointerType !== 'touch') timer.current = window.setTimeout(show, PAUSE);
+        if (event.pointerType === 'touch') return;
+        slidUnder.current = mouse === placeOf(event) ? mouse : null;
+        if (!slidUnder.current) timer.current = window.setTimeout(show, PAUSE);
+      },
+      onPointerMove: (event: PointerEvent) => {
+        if (!slidUnder.current || slidUnder.current === placeOf(event)) return;
+        slidUnder.current = null;
+        timer.current = window.setTimeout(show, PAUSE);
       },
       onPointerLeave: (event: PointerEvent) => {
+        slidUnder.current = null;
         if (event.pointerType !== 'touch') hide();
       },
+      // A click means the thing itself, not the picture that was about to come.
+      onPointerDown: () => clearTimeout(timer.current),
       onFocus: (event: FocusEvent) => {
         if (event.currentTarget.matches(':focus-visible')) show();
       },

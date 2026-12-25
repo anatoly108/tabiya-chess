@@ -323,6 +323,13 @@ export function describeLine(fen: string, line: readonly string[], previous?: Pr
   return !text ? `It ${wins}` : text === 'Gives check.' ? `The check ${wins}` : `${text} It ${wins}`;
 }
 
+/** What an answer to a move wins, which is why that move was wrong. Null when it wins nothing by force. */
+export function describeAnswer(fen: string, line: readonly string[], previous?: Previous): string | null {
+  const text = describeLine(fen, line, previous);
+  if (!text) return null;
+  return /checkmate/.test(text) || STATES_A_WIN.test(text) || materialSwing(fen, line.slice(0, AHEAD)) >= 2 ? text : null;
+}
+
 /** The same, falling back on what the move is for when nothing happens by force. */
 export const describe = (fen: string, line: readonly string[], previous?: Previous): string | null =>
   describeLine(fen, line, previous) ?? (line[0] ? describePlan(fen, line[0]) : null);

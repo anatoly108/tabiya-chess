@@ -23,6 +23,8 @@ export type CoachContext = {
   best: { line: string[]; score: Score | null } | null;
   /** Extra framing, such as the goal of a puzzle. */
   note?: string | undefined;
+  /** What to offer to ask first, when it is not about a better move. */
+  question?: string | undefined;
 };
 
 export const INSTRUCTIONS = `You are a warm, sharp chess coach inside a training app. Your student is a complete beginner who sees the engine's best move but does not understand the idea behind it. Your job is to make the idea click.
@@ -169,6 +171,7 @@ export const contextKey = (context: CoachContext) =>
   `${context.fen.split(' ').slice(0, 4).join(' ')}|${context.played ?? ''}`;
 
 export const questionFor = (context: CoachContext): string => {
+  if (context.question) return context.question;
   const side = turnOf(context.fen);
   const best = context.best?.line[0];
   if (context.played && best && context.played !== best) {

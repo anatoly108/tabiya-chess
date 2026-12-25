@@ -5,7 +5,7 @@ import type { Color, Role } from '../chess/core.ts';
 import { inWords, positionFromFen, turnOf } from '../chess/core.ts';
 import { fenAt, moveNumber, type GameLine } from '../chess/game.ts';
 import { VALUE } from '../chess/tactics.ts';
-import type { MoveReview, Review } from '../review/analyse.ts';
+import type { Label, Review } from '../review/analyse.ts';
 import { formatScore, winChance, describeScore, type Score } from '../review/score.ts';
 import { PieceIcon } from './Board.tsx';
 import { Glyph, LABELS, isError } from './labels.tsx';
@@ -95,7 +95,7 @@ export function MoveList({
   line,
   current,
   onSelect,
-  moves,
+  labels,
   forks = {},
   from = 0,
   pointable = false,
@@ -104,7 +104,8 @@ export function MoveList({
   /** Number of moves played in the position on the board. */
   current: number;
   onSelect: (ply: number) => void;
-  moves?: MoveReview[] | undefined;
+  /** What each move was worth, for the ones that stand out. */
+  labels?: (Label | undefined)[] | undefined;
   /** How many parallel games start after each ply. */
   forks?: Record<number, number>;
   /** Moves before this one are shared with another game and shown dimmed. */
@@ -150,9 +151,7 @@ export function MoveList({
                 onClick={() => onSelect(ply + 1)}
               >
                 {line.plies[ply]!.san}
-                {moves?.[ply] && !['good', 'excellent', 'forced', 'best', 'book'].includes(moves[ply]!.label) && (
-                  <Glyph label={moves[ply]!.label} size="s" />
-                )}
+                {labels?.[ply] && !['good', 'excellent', 'forced', 'best', 'book'].includes(labels[ply]) && <Glyph label={labels[ply]} size="s" />}
                 {forks[ply + 1] && (
                   <span className="fork" title={`${forks[ply + 1]} parallel ${forks[ply + 1] === 1 ? 'game starts' : 'games start'} here`}>
                     <GitFork aria-hidden />

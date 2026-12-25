@@ -16,6 +16,8 @@ export type ExerciseState = {
   status: 'leading' | 'your-turn' | 'checking' | 'replying' | 'wrong' | 'solved' | 'revealed';
   /** The last wrong move, in UCI. */
   wrong: string | null;
+  /** The best answer to it, and what follows. */
+  answer: string[];
   /** That move forces checkmate all the same, but only in this many moves. */
   slow: number | null;
   /** Moves still to play until checkmate, once the first one is found. */
@@ -34,8 +36,11 @@ export type ExerciseState = {
   retry: () => void;
 };
 
-/** Runs one exercise. `onDone` is called once, however often it is played again after that. */
-export function useExercise(exercise: Exercise | null, onDone?: (outcome: Outcome) => void): ExerciseState | null {
+/**
+ * Runs one exercise. `onDone` is called once, however often it is played again after that.
+ * `other` is whether the user went another good way than the solution.
+ */
+export function useExercise(exercise: Exercise | null, onDone?: (outcome: Outcome, other: boolean) => void): ExerciseState | null {
   const start = useMemo(() => (exercise ? newLine(exercise.fen) : null), [exercise]);
   const [line, setLine] = useState(start);
   const [status, setStatus] = useState<ExerciseState['status']>(exercise?.lead ? 'leading' : 'your-turn');
@@ -43,6 +48,7 @@ export function useExercise(exercise: Exercise | null, onDone?: (outcome: Outcom
   const [hint, setHint] = useState<0 | 1 | 2>(0);
   const [clean, setClean] = useState(true);
   const [slow, setSlow] = useState<number | null>(null);
+  const [answer, setAnswer] = useState<string[]>([]);
   const [left, setLeft] = useState<number | null>(null);
   /** The moves expected from the start, which change when the user goes another way. */
   const [plan, setPlan] = useState<string[]>(exercise?.solution ?? []);
@@ -88,10 +94,10 @@ export function useExercise(exercise: Exercise | null, onDone?: (outcome: Outcom
   }, [exercise]);
 
   const report = useCallback(
-    (outcome: Outcome) => {
+    (outcome: Outcome, other = false) => {
       if (!exercise || reported.current === exercise.id) return;
       reported.current = exercise.id;
-      done.current?.(outcome);
+      done.current?.(outcome, other);
     },
     [exercise],
   );
@@ -125,7 +131,8 @@ export function useExercise(exercise: Exercise | null, onDone?: (outcome: Outcom
             setClean(false);
           }
           setSlow(verdict.slow);
-          setWrong(uci);
+          setAnswer(verdict.answer);
+          setWrong(ply.uci);
           setStatus('wrong');
           // Leave the wrong move on the board long enough to be seen.
           setTimeout(() => !signal.aborted && setLine(line), 550);
@@ -136,7 +143,7 @@ export function useExercise(exercise: Exercise | null, onDone?: (outcome: Outcom
         const finish = () => {
           play('right');
           setStatus('solved');
-          report(clean ? 'clean' : 'helped');
+          report(clean ? 'clean' : 'helped', ![...played, ply.uci].every((move, i) => move === exercise.solution[i]));
         };
         if (verdict.done) return void setTimeout(() => !signal.aborted && finish(), 200);
         setPlan([...played, ply.uci, ...verdict.rest]);
@@ -164,6 +171,7 @@ export function useExercise(exercise: Exercise | null, onDone?: (outcome: Outcom
     lastMove: status === 'leading' ? null : (line.plies.at(-1)?.uci ?? exercise.lead?.uci ?? null),
     status,
     wrong,
+    answer,
     slow,
     left,
     hint,

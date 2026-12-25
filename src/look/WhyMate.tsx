@@ -5,8 +5,8 @@ import { Rows, usePicture } from './LookCard.tsx';
 import { kingPicture, type Eyes } from './pictures.ts';
 
 /** Explains a checkmate on the board: the check, and why each way out is closed. */
-export function WhyMate({ fen, user }: { fen: string; user: Eyes }) {
-  const [open, setOpen] = useState(false);
+export function WhyMate({ fen, user, open: opened = false }: { fen: string; user: Eyes; /** Right away, without being asked. */ open?: boolean }) {
+  const [open, setOpen] = useState(opened);
   const mated = useMemo(() => positionFromFen(fen).isCheckmate(), [fen]);
   if (!mated) return null;
   return open ? (

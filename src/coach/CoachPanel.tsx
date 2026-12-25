@@ -152,7 +152,8 @@ function ModelNote() {
   );
 }
 
-function Answer({
+/** Text about a position, in which every move, piece and square can be pointed at. */
+export function Answer({
   text,
   starts,
   onPlay,

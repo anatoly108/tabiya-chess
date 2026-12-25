@@ -1,9 +1,9 @@
 import { Lightbulb, MessageCircleQuestion, RotateCcw } from 'lucide-react';
 import { Fragment, type ReactNode } from 'react';
-import { positionFromFen } from '../chess/core.ts';
+import { fenAfter, positionFromFen, turnOf } from '../chess/core.ts';
 import { extend, fenAt, lastFen, newLine, type GameLine } from '../chess/game.ts';
-import { describe } from '../chess/tactics.ts';
-import { MoveName, type MoveRef } from '../ui/MoveName.tsx';
+import { describe, describeAnswer } from '../chess/tactics.ts';
+import { MoveName, Say, type MoveRef } from '../ui/MoveName.tsx';
 import { answerLength } from './exercise.ts';
 import type { ExerciseState } from './useExercise.ts';
 
@@ -21,21 +21,28 @@ export function ExerciseCard({
   task,
   onAsk,
   after,
+  by,
+  about,
 }: {
   state: ExerciseState;
   task: ReactNode;
   onAsk?: (() => void) | undefined;
   /** Buttons once it is over, such as "Next". */
   after: ReactNode;
+  /** Whose move it was, when it comes from a famous game. */
+  by?: string;
+  /** What to say about the move, instead of what the app works out by itself. */
+  about?: ReactNode;
 }) {
-  const { status, wrong, slow, hint, next, exercise, line, side, alternative, left } = state;
+  const { status, wrong, answer, slow, hint, next, exercise, line, side, alternative, left } = state;
   const over = status === 'solved' || status === 'revealed';
   const ready = status === 'your-turn' || status === 'wrong';
   const first: MoveRef = { fen: exercise.fen, uci: exercise.solution[0]!, kind: 'best' };
-  const answer = extend(newLine(exercise.fen), exercise.solution.slice(0, answerLength(exercise)));
+  const solution = extend(newLine(exercise.fen), exercise.solution.slice(0, answerLength(exercise)));
   const said = describe(exercise.fen, exercise.solution, exercise.lead);
   const what =
-    exercise.mateIn && exercise.mateIn > 1 ? <>It forces checkmate in {moves(exercise.mateIn)}: <Moves line={answer} /></>
+    about ? about
+    : exercise.mateIn && exercise.mateIn > 1 ? <>It forces checkmate in {moves(exercise.mateIn)}: <Moves line={solution} /></>
     // The notation already says as much.
     : said === 'Gives check.' || said === 'It is checkmate.' ? null
     : said;
@@ -50,23 +57,23 @@ export function ExerciseCard({
             <p><Moves line={line} /></p>
             <p>
               {took > mates ? `There is also a quicker one, in ${moves(mates)}: ` : 'There is another one, just as quick: '}
-              <Moves line={answer} />
+              <Moves line={solution} />
             </p>
           </>
         ) : (
           <>
-            <h3>{alternative ? 'That works too.' : state.clean ? 'Yes, that is it.' : 'Found it.'}</h3>
-            <p>
+            <h3>{alternative ? 'That works too.' : by ? `Yes, that is what ${by} played.` : state.clean ? 'Yes, that is it.' : 'Found it.'}</h3>
+            <div>
               {alternative
-                ? <>{exercise.rule === 'line' ? 'The idea here was' : 'Stockfish slightly prefers'} <MoveName move={first} />. {what}</>
+                ? <>{by ? `${by} played` : exercise.rule === 'line' ? 'The idea here was' : 'Stockfish slightly prefers'} <MoveName move={first} />. {what}</>
                 : <><Moves line={line} />{mates === null && what}</>}
-            </p>
+            </div>
           </>
         )
       ) : status === 'revealed' ? (
         <>
-          <h3>The answer is <MoveName move={first} />.</h3>
-          <p>{what ?? 'Play it through once more, and look at what each move forces.'}</p>
+          <h3>{by ? `${by} played` : 'The answer is'} <MoveName move={first} />.</h3>
+          <div>{what ?? 'Play it through once more, and look at what each move forces.'}</div>
         </>
       ) : (
         <>
@@ -75,7 +82,7 @@ export function ExerciseCard({
           {wrong && status === 'wrong' && (
             <p className="verdict">
               <MoveName move={{ fen: lastFenBefore(state), uci: wrong, kind: 'played' }} />{' '}
-              {slow ? `leads to checkmate too, but it takes ${moves(slow)}. Look for a quicker way.` : 'is not it. Look for checks, captures and attacks.'}
+              {slow ? `leads to checkmate too, but it takes ${moves(slow)}. Look for a quicker way.` : <>is not it. <WhyNot fen={lastFenBefore(state)} uci={wrong} answer={answer} /></>}
             </p>
           )}
           {left !== null && status !== 'wrong' && (
@@ -114,6 +121,14 @@ export function ExerciseCard({
       </div>
     </div>
   );
+}
+
+/** What the other side would do about a wrong move. */
+function WhyNot({ fen, uci, answer }: { fen: string; uci: string; answer: string[] }) {
+  const after = fenAfter(fen, [uci]);
+  const wins = answer[0] ? describeAnswer(after, answer, { fen, uci }) : null;
+  if (!wins) return 'Look for checks, captures and attacks.';
+  return <>{turnOf(after) === 'white' ? 'White' : 'Black'} answers <MoveName move={{ fen: after, uci: answer[0]!, kind: 'threat' }} />. <Say said={wins} /></>;
 }
 
 /** The wrong move may still be on the board; its name belongs to the position before it. */

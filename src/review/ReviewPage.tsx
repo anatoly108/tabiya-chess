@@ -1,22 +1,21 @@
 import {
-  ArrowLeft, ArrowLeftRight, ArrowRight, Check, Copy, Download, MessageCircleQuestion, RotateCcw, Swords, Target, X,
+  ArrowLeft, ArrowLeftRight, ArrowRight, Check, Copy, Download, MessageCircleQuestion, Swords, Target, X,
 } from 'lucide-react';
-import { Fragment, useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import type { Color, Mistake, StoredGame } from '../../shared/types.ts';
-import { fenAfter, inWords, opposite, turnOf } from '../chess/core.ts';
-import { epds, extend, fenAt, lastFen, makePly, moveLabel, newLine, type GameLine, type Ply } from '../chess/game.ts';
+import { inWords, opposite, turnOf } from '../chess/core.ts';
+import { epds, fenAt, moveLabel, type GameLine } from '../chess/game.ts';
 import { importPgn } from '../chess/pgn.ts';
 import { CoachPanel } from '../coach/CoachPanel.tsx';
 import { contextKey, type CoachContext } from '../coach/facts.ts';
 import type { LinkedMove } from '../coach/links.ts';
-import { liveEngine } from '../engine/browser.ts';
 import { ChessCom } from '../games/ChessCom.tsx';
 import { ImportBox } from '../games/ImportBox.tsx';
 import { LookCard } from '../look/LookCard.tsx';
 import { WhyMate } from '../look/WhyMate.tsx';
 import { useBook } from '../play/SetupView.tsx';
-import { sharedMoves } from '../play/store.ts';
 import { ExerciseCard } from '../practice/ExerciseCard.tsx';
+import { drawExercise } from '../practice/drawExercise.ts';
 import { mistakeExercise } from '../practice/exercise.ts';
 import { useExercise } from '../practice/useExercise.ts';
 import { PlayOn } from '../rivals/PlayOn.tsx';
@@ -29,12 +28,14 @@ import { Board, type Badge, type Shape } from '../ui/Board.tsx';
 import { Link, Segmented, copyText, pgnFileName, saveFile, toast, useKeys } from '../ui/bits.tsx';
 import { Glyph, LABELS, isError } from '../ui/labels.tsx';
 import { MoveButton, MoveName, Say, stopPointing, usePointed } from '../ui/MoveName.tsx';
-import { play, soundFor } from '../ui/sound.ts';
 import { EvalBar, EvalGraph, MoveList, PlayerStrip, StepButtons } from '../ui/table.tsx';
+import { TRIED, lastMoveAt, talkAbout, useWalk } from '../ui/useWalk.ts';
 import { finished, type Label, type Review } from './analyse.ts';
 import { explain } from './explain.ts';
-import { describeScore, toWhite, type Score } from './score.ts';
+import type { Score } from './score.ts';
 import { habitsFor, kindOf, labelCounts } from './summary.ts';
+import { useLiveScore } from './useLiveScore.ts';
+import { VariationCard } from './VariationCard.tsx';
 
 export function ReviewPage({ id }: { id: string | null }) {
   const reviewed = useLibrary((s) => s.games.find((g) => g.id === id)?.reviewed);
@@ -97,22 +98,20 @@ function ReviewStart() {
 }
 
 type Tab = 'moments' | 'moves' | 'look' | 'ask';
-type Variation = { base: number; plies: Ply[] };
 
 function ReviewBoard({ game, line }: { game: StoredGame; line: GameLine }) {
   const review = game.review as Review | null;
   const side = useLibrary((s) => s.games.find((g) => g.id === game.id)?.side) ?? game.side;
   const { search } = useRoute();
   const book = useBook();
-  const asked = Number(search.get('ply'));
-  const [ply, setPly] = useState(() => Math.min(line.plies.length, Math.max(0, asked || 0)));
-  const [variation, setVariation] = useState<Variation | null>(null);
+  const walk = useWalk(line, Number(search.get('ply')) || 0);
+  const { ply, variation, shown: shownLine, onMain } = walk;
   const [trying, setTrying] = useState<number | null>(null);
   const [tab, setTab] = useState<Tab>('moments');
   const [autoAsk, setAutoAsk] = useState(false);
   const [flipped, setFlipped] = useState(false);
   const [showBest, setShowBest] = useState(false);
-  const [playingOn, setPlayingOn] = useState(false);
+  const [playingOn, setPlayingOn] = useState(() => search.has('play'));
   const preview = usePointed((s) => s.move);
   /** The question being talked about while its moves are played through on the board. */
   const [pinned, setPinned] = useState<CoachContext | null>(null);
@@ -159,49 +158,34 @@ function ReviewBoard({ game, line }: { game: StoredGame; line: GameLine }) {
   });
 
   // ---- The position on the board ---------------------------------------------------------------
-  const shownLine = useMemo<GameLine>(
-    () => (variation ? { startFen: line.startFen, plies: [...line.plies.slice(0, variation.base), ...variation.plies] } : line),
-    [line, variation],
-  );
-  const fen = attempt ? attempt.fen : fenAt(shownLine, ply);
-  const onMain = !variation || ply <= variation.base;
+  const fen = attempt ? attempt.fen : walk.fen;
   const move = review && !attempt && onMain && ply > 0 ? review.moves[ply - 1]! : null;
   const live = useLiveScore(attempt || (review && onMain) ? null : fen);
   const score: Score | null = attempt ? null : review && onMain ? review.positions[ply]!.score : (live?.score ?? null);
 
-  const go = (to: number) => {
-    const next = Math.max(0, Math.min(shownLine.plies.length, to));
-    if (next === ply + 1) play(soundFor(shownLine.plies[ply]!.san));
-    if (!variation) setPinned(null);
+  /** Back to looking at the position, whatever was open. */
+  const settle = () => {
     setTrying(null);
-    stopPointing();
     setShowBest(false);
     setAutoAsk(false);
-    setPly(next);
+  };
+  const go = (to: number) => {
+    if (!variation) setPinned(null);
+    settle();
+    walk.go(to);
   };
   const goMain = (to: number) => {
-    setVariation(null);
     setPinned(null);
-    setTrying(null);
-    stopPointing();
-    setShowBest(false);
-    setAutoAsk(false);
-    setPly(Math.max(0, Math.min(last, to)));
+    settle();
+    walk.goMain(to);
   };
 
   /** Any move can be tried on the board; the game itself is never changed. */
   const explore = (uci: string) => {
     if (attempt) return attempt.move(uci);
-    const made = makePly(fen, uci);
-    if (!made) return;
-    play(soundFor(made.san));
+    if (!walk.explore(uci)) return;
     setShowBest(false);
-    stopPointing();
     setPinned(null);
-    if (shownLine.plies[ply]?.uci === made.uci) return setPly(ply + 1);
-    const base = variation ? Math.min(variation.base, ply) : ply;
-    setVariation({ base, plies: [...shownLine.plies.slice(base, ply), made] });
-    setPly(ply + 1);
   };
 
   const errors = moments.filter((m) => isError(m.label)).map((m) => m.ply);
@@ -242,11 +226,9 @@ function ReviewBoard({ game, line }: { game: StoredGame; line: GameLine }) {
   const lastPly = shownLine.plies[ply - 1];
   if (preview) shapes.push({ from: preview.uci.slice(0, 2), to: preview.uci.slice(2, 4), kind: preview.kind });
   else if (attempt) {
-    if (attempt.next && attempt.hint > 0)
-      shapes.push({ from: attempt.next.slice(0, 2), ...(attempt.hint === 2 ? { to: attempt.next.slice(2, 4) } : {}), kind: 'hint' });
-    if (attempt.status === 'wrong' && attempt.lastMove === attempt.wrong)
-      badge = { square: attempt.wrong!.slice(2, 4), ...(attempt.slow ? { glyph: '…', tone: LABELS.inaccuracy.tone } : { glyph: '✕', tone: LABELS.blunder.tone }) };
-    if (attempt.status === 'solved') badge = { square: attempt.lastMove!.slice(2, 4), glyph: '✓', tone: LABELS.best.tone };
+    const drawn = drawExercise(attempt);
+    shapes.push(...drawn.shapes);
+    badge = drawn.badge;
   } else if (move && lastPly) {
     badge = { square: lastPly.uci.slice(2, 4), glyph: LABELS[move.label].glyph, tone: LABELS[move.label].tone };
     if (move.label === 'good' || move.label === 'excellent') badge = null;
@@ -268,61 +250,30 @@ function ReviewBoard({ game, line }: { game: StoredGame; line: GameLine }) {
   /** What the look card is about: the position on the board, and the move that led to it. */
   const seenPly = bestMove ? ply - 1 : ply;
   const seen = useMemo(() => {
-    const before = (at: GameLine, n: number) => (n > 0 ? { fen: fenAt(at, n - 1), uci: at.plies[n - 1]!.uci } : null);
-    if (!attempt) return { fen: fenAt(shownLine, seenPly), last: before(shownLine, seenPly) };
+    if (!attempt) return { fen: fenAt(shownLine, seenPly), last: lastMoveAt(shownLine, seenPly) };
     const { line: tried, exercise: at } = attempt;
-    return { fen: attempt.fen, last: tried.plies.length ? before(tried, tried.plies.length) : attempt.fen === at.fen ? (at.lead ?? null) : null };
+    return { fen: attempt.fen, last: tried.plies.length ? lastMoveAt(tried, tried.plies.length) : attempt.fen === at.fen ? (at.lead ?? null) : null };
     // The attempt is a new object on every render, but only its line and position matter here.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [shownLine, seenPly, attempt?.line, attempt?.fen]);
 
   const opening = useMemo(() => book?.nameOf(epds(shownLine).slice(0, ply + 1)) ?? null, [book, shownLine, ply]);
+  const about = { user: side, opening: opening?.name ?? null };
+  const at = trying ?? (move ? ply - 1 : null);
   const context: CoachContext =
-    trying !== null || (move && lastPly)
-      ? (() => {
-          const at = trying ?? ply - 1;
-          return {
-            fen: fenAt(line, at),
-            history: line.plies.slice(0, at).map((p) => p.san),
-            previous: at > 0 ? { fen: fenAt(line, at - 1), uci: line.plies[at - 1]!.uci } : null,
-            user: side,
-            opening: opening?.name ?? null,
-            played: line.plies[at]!.uci,
-            best: review ? { line: review.positions[at]!.line, score: review.positions[at]!.score } : null,
-          };
-        })()
-      : variation && lastPly
-        ? {
-            fen: fenAt(shownLine, ply - 1),
-            history: shownLine.plies.slice(0, ply - 1).map((p) => p.san),
-            previous: ply > 1 ? { fen: fenAt(shownLine, ply - 2), uci: shownLine.plies[ply - 2]!.uci } : null,
-            user: side,
-            opening: opening?.name ?? null,
-            played: lastPly.uci,
-            best: null,
-            note: 'The student is trying out this move in an analysis; it was not played in the game.',
-          }
-        : { fen, history: shownLine.plies.slice(0, ply).map((p) => p.san), user: side, opening: opening?.name ?? null, played: null, best: null };
+    at !== null
+      ? talkAbout(line, at + 1, { ...about, best: review && { line: review.positions[at]!.line, score: review.positions[at]!.score } })
+      : variation && ply > 0
+        ? talkAbout(shownLine, ply, { ...about, note: TRIED })
+        : { ...about, fen, history: shownLine.plies.slice(0, ply).map((p) => p.san), played: null, best: null };
   const talk = pinned ?? context;
 
   /** Plays a line from the coach's answer on the board, and keeps the answer in view. */
   const follow = (move: LinkedMove) => {
-    if (attempt) return;
-    const start = shownLine.plies.findIndex((_, i) => fenAt(shownLine, i) === talk.fen);
-    const at = start >= 0 ? start : lastFen(shownLine) === talk.fen ? shownLine.plies.length : null;
-    const reach = [[], [talk.played], [talk.best?.line[0]]].find(
-      (moves) => moves.every(Boolean) && fenAfter(talk.fen, moves as string[]) === move.from,
-    );
-    if (at === null || !reach) return;
-    const full = extend({ startFen: line.startFen, plies: shownLine.plies.slice(0, at) }, [...(reach as string[]), ...move.line]);
-    const base = sharedMoves(line, full);
-    play(soundFor(full.plies.at(-1)!.san));
+    if (attempt || !walk.follow(talk, move)) return;
     setPinned(talk);
-    stopPointing();
     setShowBest(false);
     setAutoAsk(false);
-    setVariation(base === full.plies.length ? null : { base, plies: full.plies.slice(base) });
-    setPly(full.plies.length);
   };
 
   const said = useMemo(() => (review && move && ply > 0 ? explain(line, review, ply - 1) : []), [review, move, line, ply]);
@@ -386,24 +337,7 @@ function ReviewBoard({ game, line }: { game: StoredGame; line: GameLine }) {
             }
           />
         ) : variation ? (
-          <div className="card variation">
-            <p>
-              {shownLine.plies.slice(variation.base).map((p, i) => {
-                const at = variation.base + i;
-                const before = fenAt(shownLine, at);
-                return (
-                  <Fragment key={at}>
-                    <MoveName move={{ fen: before, uci: p.uci }}>{i === 0 || turnOf(before) === 'white' ? moveLabel(shownLine, at) : ''}{p.san}</MoveName>{' '}
-                  </Fragment>
-                );
-              })}
-            </p>
-            {live && ply > variation.base && <p className="hint">{live.line.length ? <>Stockfish would go on with <Say said={extend(newLine(fen), live.line.slice(0, 3)).plies.flatMap((p, i, all) => [i ? ' ' : '', { fen: all[i - 1]?.fen ?? fen, uci: p.uci }])} />.</> : `${describeScore(live.score)}. The game would end here.`}</p>}
-            <div className="row">
-              <button className="button" onClick={() => goMain(variation.base)}><RotateCcw aria-hidden /> Back to the game</button>
-              <button className="button" onClick={() => setPlayingOn(true)} disabled={finished(fen) !== null}><Swords aria-hidden /> Play it out</button>
-            </div>
-          </div>
+          <VariationCard walk={walk} live={live} onBack={() => goMain(variation.base)} onPlayOn={() => setPlayingOn(true)} />
         ) : move && lastPly ? (
           <div className={`card verdict-card${isError(move.label) ? ' error' : ''}`} style={{ '--tone': LABELS[move.label].tone } as React.CSSProperties}>
             <h3><Glyph label={move.label} /> <MoveName move={{ fen: fenAt(line, ply - 1), uci: lastPly.uci, kind: isError(move.label) ? 'played' : 'best' }}>{moveLabel(line, ply - 1)}{lastPly.san}</MoveName> <span>{LABELS[move.label].name}</span></h3>
@@ -433,7 +367,7 @@ function ReviewBoard({ game, line }: { game: StoredGame; line: GameLine }) {
           ]}
         />
         {tab === 'moves' ? (
-          <MoveList line={line} moves={review?.moves} current={trying !== null ? trying + 1 : onMain ? ply : -1} onSelect={goMain} pointable />
+          <MoveList line={line} labels={review?.moves.map((m) => m.label)} current={trying !== null ? trying + 1 : onMain ? ply : -1} onSelect={goMain} pointable />
         ) : tab === 'look' ? (
           <div className="panel-scroll">
             <LookCard fen={seen.fen} user={side} last={seen.last} without={attempt && !over ? ['threat'] : []} />
@@ -507,31 +441,6 @@ function clockAt(line: GameLine, ply: number, color: Color): number | null {
       return clock === undefined ? null : clock * 1000;
     }
   return null;
-}
-
-/** Stockfish's opinion of a position that is not part of the reviewed game. */
-function useLiveScore(fen: string | null): { score: Score; line: string[] } | null {
-  const [result, setResult] = useState<{ fen: string; score: Score; line: string[] } | null>(null);
-  const over = useMemo(() => (fen ? finished(fen) : null), [fen]);
-  useEffect(() => {
-    if (!fen || over) return;
-    const abort = new AbortController();
-    const turn = turnOf(fen);
-    liveEngine
-      .search({
-        fen,
-        limit: { nodes: 1_500_000 },
-        signal: abort.signal,
-        onUpdate: ([first]) => first && !abort.signal.aborted && setResult({ fen, score: toWhite(first.score, turn), line: first.pv }),
-      })
-      .then(({ lines: [first] }) => {
-        if (!abort.signal.aborted && first) setResult({ fen, score: toWhite(first.score, turn), line: first.pv });
-      })
-      .catch(() => undefined);
-    return () => abort.abort();
-  }, [fen, over]);
-  if (over) return { score: over, line: [] };
-  return result?.fen === fen ? result : null;
 }
 
 function Progress({ id }: { id: string }) {

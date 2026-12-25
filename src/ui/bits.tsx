@@ -8,12 +8,15 @@ export function Link({
   className,
   title,
   current,
+  onPointing,
   children,
 }: {
   to: string;
   className?: string;
   title?: string;
   current?: boolean;
+  /** Told whether the mouse or the keyboard focus is on it. */
+  onPointing?: (on: boolean) => void;
   children: ReactNode;
 }) {
   return (
@@ -22,6 +25,12 @@ export function Link({
       className={className}
       title={title}
       aria-current={current ? 'page' : undefined}
+      {...(onPointing && {
+        onPointerEnter: (event) => event.pointerType !== 'touch' && onPointing(true),
+        onPointerLeave: () => onPointing(false),
+        onFocus: (event) => event.currentTarget.matches(':focus-visible') && onPointing(true),
+        onBlur: () => onPointing(false),
+      })}
       onClick={(event) => {
         if (event.metaKey || event.ctrlKey || event.shiftKey) return;
         event.preventDefault();

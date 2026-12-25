@@ -1,0 +1,112 @@
+import { ArrowLeft, Eye } from 'lucide-react';
+import { useState, type ReactNode } from 'react';
+import type { Color } from '../chess/core.ts';
+import { fenAt } from '../chess/game.ts';
+import { CoachPanel } from '../coach/CoachPanel.tsx';
+import { contextKey, type CoachContext } from '../coach/facts.ts';
+import { LookCard } from '../look/LookCard.tsx';
+import { WhyMate } from '../look/WhyMate.tsx';
+import { Board } from '../ui/Board.tsx';
+import { Link, useKeys } from '../ui/bits.tsx';
+import { usePointed } from '../ui/MoveName.tsx';
+import { drawExercise } from './drawExercise.ts';
+import { ExerciseCard } from './ExerciseCard.tsx';
+import type { ExerciseState } from './useExercise.ts';
+
+/** An exercise on its board, and beside it the task, the ways to look and the coach. */
+export function ExerciseStage({
+  state,
+  fen,
+  lastMove = null,
+  waiting,
+  side,
+  title,
+  back,
+  place,
+  task,
+  by,
+  about,
+  context,
+  after,
+  onNext,
+  explain = false,
+  extra,
+  foot,
+}: {
+  /** Null until the exercise begins. */
+  state: ExerciseState | null;
+  /** What to show until then. */
+  fen: string;
+  lastMove?: string | null;
+  waiting?: ReactNode;
+  side: Color;
+  title: string;
+  /** Where the arrow next to the title leads. */
+  back: string;
+  /** Where this one stands among the others. */
+  place: ReactNode;
+  task: ReactNode;
+  by?: string;
+  about?: ReactNode;
+  context: CoachContext | null;
+  /** The button that goes on, once it is over. */
+  after: ReactNode;
+  onNext: () => void;
+  /** Shows right away why the king is mated, instead of offering to. */
+  explain?: boolean;
+  /** More to read once it is over. */
+  extra?: ReactNode;
+  foot?: ReactNode;
+}) {
+  const [asking, setAsking] = useState<string | null>(null);
+  const [looking, setLooking] = useState(false);
+  const preview = usePointed((s) => s.move);
+  const over = state?.status === 'solved' || state?.status === 'revealed';
+  useKeys((event) => {
+    if (event.key === 'Enter' && over && !(event.target as HTMLElement).closest('button, a')) onNext();
+  });
+  const drawn = state ? drawExercise(state) : null;
+  const asked = asking !== null && asking === state?.exercise.id;
+
+  return (
+    <div className="stage">
+      <section className="table">
+        <div className="table-in alone">
+          <Board
+            fen={preview ? preview.after : (state?.fen ?? fen)}
+            orientation={side}
+            lastMove={preview ? preview.uci : state ? state.lastMove : lastMove}
+            movable={!preview && (state?.status === 'your-turn' || state?.status === 'wrong') ? side : null}
+            onMove={state?.move ?? (() => undefined)}
+            shapes={preview ? [{ from: preview.uci.slice(0, 2), to: preview.uci.slice(2, 4), kind: preview.kind }] : (drawn?.shapes ?? [])}
+            badge={drawn?.badge ?? null}
+          />
+        </div>
+      </section>
+      <aside className="panel">
+        <header className="panel-head">
+          <Link to={back} className="icon-button"><ArrowLeft aria-label="Back" /></Link>
+          <h1>{title}</h1>
+          <button className="icon-button" aria-pressed={looking} onClick={() => setLooking(!looking)} title="Look at the board in different ways" aria-label="Look"><Eye /></button>
+        </header>
+        {place}
+        <div className="panel-scroll">
+          {!state && waiting}
+          {state && <ExerciseCard state={state} task={task} by={by} about={about} onAsk={asked || !context ? undefined : () => setAsking(state.exercise.id)} after={after} />}
+          {looking && state ? (
+            <LookCard fen={state.fen} user={side} last={lastOf(state)} without={over ? [] : ['threat']} />
+          ) : (
+            over && state && <WhyMate key={state.fen} fen={state.fen} user={side} open={explain} />
+          )}
+          {over && extra}
+          {asked && over && context && <CoachPanel key={contextKey(context)} threadKey={`practice|${contextKey(context)}`} context={context} autoAsk />}
+        </div>
+        {foot && <div className="panel-foot row between">{foot}</div>}
+      </aside>
+    </div>
+  );
+}
+
+/** The move that led to the position on the board. */
+const lastOf = ({ line, exercise, status }: ExerciseState) =>
+  line.plies.length ? { fen: fenAt(line, line.plies.length - 1), uci: line.plies.at(-1)!.uci } : status === 'leading' ? null : (exercise.lead ?? null);

@@ -32,9 +32,11 @@ export type Verdict = {
   left: number | null;
   /** The move does force checkmate, but only in this many moves, which is too far round. */
   slow: number | null;
+  /** The best answer to a move that is not good enough, and what follows. */
+  answer: string[];
 };
 
-const NO: Verdict = { ok: false, done: false, rest: [], left: null, slow: null };
+const NO: Verdict = { ok: false, done: false, rest: [], left: null, slow: null, answer: [] };
 const YES: Verdict = { ...NO, ok: true, done: true };
 
 /**
@@ -68,7 +70,7 @@ export async function judgeMove(
     if (rest.length) return { ...YES, done: false, rest, left: quickest - moves };
     const { lines } = await engine.search({ fen: after.fen, limit: { nodes: 1_000_000 }, ...options });
     const left = lines[0] ? mateFor(toWhite(lines[0].score, opposite(side)), side) : null;
-    if (left === null) return NO;
+    if (left === null) return { ...NO, answer: lines[0]?.pv ?? [] };
     return moves + left <= quickest + DETOUR
       ? { ...YES, done: false, rest: lines[0]!.pv, left }
       : { ...NO, slow: moves + left };
@@ -81,10 +83,11 @@ export async function judgeMove(
   }
   const evaluate = async (move: string) => {
     const { lines } = await engine.search({ fen, limit: { nodes: 600_000 }, searchMoves: [move], ...options });
-    return winChance(toWhite(lines[0]!.score, side), side);
+    return { chance: winChance(toWhite(lines[0]!.score, side), side), pv: lines[0]!.pv };
   };
   const target = await evaluate(solution[step]!);
-  return target - (await evaluate(after.uci)) < 5 ? YES : NO;
+  const tried = await evaluate(after.uci);
+  return target.chance - tried.chance < 5 ? YES : { ...NO, answer: tried.pv.slice(1) };
 }
 
 /** `longest` is the longest checkmate the user wants to play out; of a longer one only the first move is asked. */
