@@ -4,7 +4,10 @@ import { fenAfter, sanOf } from '../chess/core.ts';
 import { useSettings } from '../state/settings.ts';
 import { PATTERNS, lengthOf, loadPuzzles, patternById, type Pattern, type Puzzle } from './patterns.ts';
 
-/** A mistake in a tournament game, and the move that made it pay. It has all it takes to be shown again later. */
+/**
+ * A mistake in a game, and the move that made it pay: from a tournament, or from one of the user's own
+ * games seen from the other side. It has all it takes to be shown again later.
+ */
 export type EventMoment = {
   fen: string;
   /** The mistake. */
@@ -16,6 +19,10 @@ export type EventMoment = {
   event: string;
   /** Where to see it in the game. */
   to: string;
+  /** The mistake was the user's, who now looks for the opponent's best answer: what was better, and what to ask to see it coming. */
+  own?: { better: string | null; ask: string };
+  /** How long the checkmate is, when the answer forces one. */
+  mateIn?: number | null;
 };
 
 export type Card =
@@ -43,7 +50,10 @@ export const patternOf = (card: Card): Pattern | null =>
 
 export function titleOf(card: Card): string {
   if (card.from === 'pattern') return patternOf(card)?.name ?? 'Pattern';
-  if (card.from === 'event') return `${card.moment.white} vs ${card.moment.black}`;
+  if (card.from === 'event') {
+    const { own, lead, white, black } = card.moment;
+    return own ? `Their answer to ${sanOf(lead.fen, lead.uci)}` : `${white} vs ${black}`;
+  }
   const { kind, mateIn, fen, played } = card.mistake;
   if (kind === 'missed-mate') return `Checkmate in ${mateIn}`;
   return `Instead of ${sanOf(fen, played)}`;
@@ -64,17 +74,27 @@ function patternCards(pattern: string, puzzles: Puzzle[], solved: string[], coun
   return (fresh.length ? fresh : puzzles).slice(0, count).map((puzzle) => ({ from: 'pattern', pattern, puzzle }));
 }
 
-export async function dealCards(deck: string, all: Mistake[]): Promise<Card[]> {
+const own = (list: Mistake[]): Card[] => list.map((mistake) => ({ from: 'game', mistake }));
+
+/** The same mistake in two games is one exercise. */
+const once = (cards: Card[]) => [...new Map(cards.map((card) => [keyOf(card), card])).values()];
+
+/** Some of the user's mistakes, those that are due first. */
+export function dealOwn(mistakes: Mistake[]): Card[] {
+  const ready = due(mistakes);
+  // Nothing is due, but the user came to practise: go through them anyway.
+  return once(own(ready.length ? ready : mistakes)).slice(0, SESSION);
+}
+
+/** Of today's exercises from the user's own games, how many are about what costs them the most. */
+const ABOUT_FOCUS = 3;
+
+/** `focus` has the ids of the mistakes to work on first. */
+export async function dealCards(deck: string, all: Mistake[], focus: ReadonlySet<string> = new Set()): Promise<Card[]> {
   const { patterns, settings } = useSettings.getState();
   const { mateLimit } = settings;
   const mistakes = all.filter((m) => inReach(m, mateLimit));
-  const own = (list: Mistake[]): Card[] => list.map((mistake) => ({ from: 'game', mistake }));
-  if (KINDS.some((k) => k.kind === deck)) {
-    const kind = deck as MistakeKind;
-    const ready = due(mistakes, kind);
-    // Nothing is due, but the user came to practise: go through them anyway.
-    return own((ready.length ? ready : mistakes.filter((m) => m.kind === kind)).slice(0, SESSION));
-  }
+  if (KINDS.some((k) => k.kind === deck)) return dealOwn(mistakes.filter((m) => m.kind === deck));
   const puzzles = await loadPuzzles();
   const short = (pattern: Pattern) => {
     const all = puzzles[pattern.id]!;
@@ -87,7 +107,9 @@ export async function dealCards(deck: string, all: Mistake[]): Promise<Card[]> {
     // Whoever opens "Checkmate in 3" wants checkmates in three.
     return patternCards(deck, pattern.mate === 'in' ? puzzles[deck]! : short(pattern), patterns[deck]?.solved ?? [], SESSION);
   }
-  const mine = own(due(mistakes).slice(0, 6));
+  const ready = due(mistakes);
+  const first = ready.filter(({ id }) => focus.has(id)).slice(0, ABOUT_FOCUS);
+  const mine = once(own([...first, ...ready.filter((m) => !first.includes(m))])).slice(0, 6);
   // The first patterns are the easiest; harder ones join as those are solved.
   const open = PATTERNS.filter((_, i) => i < 4 || (patterns[PATTERNS[i - 3]!.id]?.solved.length ?? 0) >= 5);
   const needed = SESSION - mine.length;

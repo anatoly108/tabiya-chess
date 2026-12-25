@@ -12,7 +12,7 @@ import { useLibrary } from '../state/library.ts';
 import { navigate } from '../state/router.ts';
 import { useSettings } from '../state/settings.ts';
 import { PieceIcon } from '../ui/Board.tsx';
-import { Link, Segmented, dayName } from '../ui/bits.tsx';
+import { Link, Segmented, dayOf, dayWithin } from '../ui/bits.tsx';
 import { LinePreview } from '../ui/LinePreview.tsx';
 import { MoveName } from '../ui/MoveName.tsx';
 import { play } from '../ui/sound.ts';
@@ -26,8 +26,6 @@ export const RivalsPage = ({ name }: { name: string | null }) => (name ? <RivalP
 
 /** People many learners watch. Their openings are worth meeting, at a level that can be survived. */
 const WATCHED = ['GothamChess', 'BotezLive', 'Hikaru', 'MagnusCarlsen'];
-
-const date = (day: string | null) => (day && day.length === 10 ? dayName(new Date(`${day}T12:00:00`).getTime()) : (day ?? ''));
 
 function RivalList() {
   const games = useLibrary((s) => s.games);
@@ -88,7 +86,7 @@ function OpponentRow({ opponent: { name, rating, games } }: { opponent: Opponent
         <span className={`outcome ${result}`}>{OUTCOME[result]}</span>
         <span className="game-names">
           <strong><span className="me">{name}</span> {rating && <small>{rating}</small>}</strong>
-          <small>{[date(last.playedOn), last.opening, games.length > 1 ? `${games.length} games` : ''].filter(Boolean).join(', ')}</small>
+          <small>{[dayOf(last.playedOn), last.opening, games.length > 1 ? `${games.length} games` : ''].filter(Boolean).join(', ')}</small>
         </span>
       </Link>
     </li>
@@ -204,8 +202,8 @@ function Report({
             <p><strong>{won}<small> won</small></strong><strong>{lost}<small> lost</small></strong>{drawn > 0 && <strong>{drawn}<small> drawn</small></strong>}</p>
           </div>
           <p className="hint">
-            From {study.games === 1 ? 'one game' : `their last ${study.games} games`}{study.from && study.to ? `, ${date(study.from)} to ${date(study.to).replace(/^(Today|Yesterday)$/, (day) => day.toLowerCase())}` : ''}.
-            {Date.now() - studiedAt > 7 * DAY && ` Looked at ${date(new Date(studiedAt).toISOString().slice(0, 10)).toLowerCase()}.`}
+            From {study.games === 1 ? 'one game' : `their last ${study.games} games`}{study.from && study.to ? `, ${dayOf(study.from)} to ${dayWithin(study.to)}` : ''}.
+            {Date.now() - studiedAt > 7 * DAY && ` Looked at ${dayWithin(new Date(studiedAt).toISOString().slice(0, 10))}.`}
           </p>
           {error && <p className="field-error" role="alert">{error}</p>}
           {last && <Met games={met!.games} />}
@@ -303,7 +301,7 @@ function Met({ games }: { games: GameSummary[] }) {
             <Link to={`/review/${game.id}`} className="text-link">
               {result === 'won' ? 'You won' : result === 'lost' ? 'You lost' : 'You drew'} with {game.side === 'white' ? 'White' : 'Black'}
             </Link>{' '}
-            <small>{date(game.playedOn)}</small>
+            <small>{dayOf(game.playedOn)}</small>
           </li>
         );
       })}

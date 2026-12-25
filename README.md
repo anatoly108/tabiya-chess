@@ -44,6 +44,10 @@ The app opens at <http://127.0.0.1:4640>. Another port: `PORT=5000 npm start`.
   arrows on the board. The thicker the arrow, the more people play it; green is good, red is bad.
   Drag the slider to see the board as a 1000, an 1800 or a 2200 sees it. People come from Maia,
   the verdicts from Stockfish, which looks further than in a review and as far as you like.
+- **Your chess.** What your own games say about you: which kind of mistake costs you the most, with
+  the moments to look at and the question to ask before a move; whether it gets better; what players
+  of the next level do differently; when in a game it goes wrong, and whether that is haste. Then
+  practise exactly that, or turn the board round and find what they could have done to you.
 - **Practice.** Those moments come back as exercises, spaced out as you get them right, next to
   990 puzzles on eleven basic patterns. Any move that forces checkmate counts, and you are told
   when there is a quicker one. Choose how long the checkmates may be (3 moves to start with).
@@ -99,6 +103,7 @@ npm run test:e2e    # plays in Chrome with a temporary data folder
 | `src/chess/`, `src/engine/`, `src/review/`, `src/bot/` | Rules, Stockfish and Maia, analysis, the bot |
 | `src/look/` | Ways to look at a position |
 | `src/rivals/` | Studying an opponent, and the rematch |
+| `src/you/` | What the user's own games have in common |
 | `src/learn/` | Famous games, checkmates, endgames, tournaments |
 | `src/data/` | Opening lessons, opening book, puzzles, famous games, checkmates, big tournaments |
 | `src/play/`, `src/review/`, `src/practice/`, `src/games/`, `src/coach/`, `src/settings/` | Screens (React) |

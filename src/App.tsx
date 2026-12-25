@@ -17,6 +17,7 @@ import { navigate, useRoute } from './state/router.ts';
 import { useSettings } from './state/settings.ts';
 import { PieceStyles } from './ui/Board.tsx';
 import { Dialog, Link, Questions, Toasts, toast } from './ui/bits.tsx';
+import { YouPage } from './you/YouPage.tsx';
 
 const PAGES = [
   { id: 'play', path: '/', label: 'Play', Icon: Swords },
@@ -26,6 +27,9 @@ const PAGES = [
   { id: 'games', path: '/games', label: 'Games', Icon: LibraryBig },
   { id: 'settings', path: '/settings', label: 'Settings', Icon: Settings2 },
 ];
+
+/** Pages that belong to another one. */
+const PARTS: Record<string, string> = { rivals: 'play', you: 'practice' };
 
 export function App() {
   const [state, setState] = useState<'loading' | 'ready' | string>('loading');
@@ -115,7 +119,7 @@ export function App() {
           <span>Tabiya</span>
         </a>
         {PAGES.map(({ id: key, path, label, Icon }) => (
-          <Link key={key} to={path} className="rail-link" current={page === key || (page === 'rivals' && key === 'play')}>
+          <Link key={key} to={path} className="rail-link" current={key === (PARTS[page] ?? page)}>
             <Icon aria-hidden />
             <span>{label}</span>
           </Link>
@@ -131,6 +135,8 @@ export function App() {
           <LearnPage section={id} item={item} />
         ) : page === 'rivals' ? (
           <RivalsPage name={id} />
+        ) : page === 'you' ? (
+          <YouPage />
         ) : page === 'games' ? (
           <GamesPage />
         ) : page === 'settings' ? (

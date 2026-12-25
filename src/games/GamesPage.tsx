@@ -1,11 +1,11 @@
-import { Search, Swords, Trash2 } from 'lucide-react';
+import { Search, Swords, Target, Trash2 } from 'lucide-react';
 import { useMemo, useState } from 'react';
 import type { GameSummary } from '../../shared/types.ts';
 import { SavedGames } from '../play/SavedGames.tsx';
 import { useSaved } from '../play/saved.ts';
 import { opponentsIn } from '../rivals/met.ts';
 import { useLibrary } from '../state/library.ts';
-import { Dialog, Link, Segmented, toast } from '../ui/bits.tsx';
+import { Dialog, Link, Segmented, dayOf, toast } from '../ui/bits.tsx';
 import { LABELS } from '../ui/labels.tsx';
 import { ChessCom } from './ChessCom.tsx';
 import { ImportBox } from './ImportBox.tsx';
@@ -34,6 +34,7 @@ export function GamesPage() {
       <header className="page-head">
         <h1>Games</h1>
         {games.length > 0 && <p>{games.length} {games.length === 1 ? 'game' : 'games'}, kept on this computer</p>}
+        {games.some((g) => g.side) && <Link to="/you" className="button"><Target aria-hidden /> What they say about you</Link>}
       </header>
       <ChessCom />
       <ImportBox compact={games.length > 0} />
@@ -104,7 +105,7 @@ function Row({ game, onDelete }: { game: GameSummary; onDelete: () => void }) {
           <strong>
             <span className={game.side === 'white' ? 'me' : ''}>{game.white}</span> vs <span className={game.side === 'black' ? 'me' : ''}>{game.black}</span>
           </strong>
-          <small>{[game.playedOn, game.opening, game.plies <= 2 ? '1 move' : `${Math.ceil(game.plies / 2)} moves`].filter(Boolean).join(', ')}</small>
+          <small>{[dayOf(game.playedOn), game.opening, game.plies <= 2 ? '1 move' : `${Math.ceil(game.plies / 2)} moves`].filter(Boolean).join(', ')}</small>
         </span>
         <span className="game-counts">
           {game.reviewed && counts ? (

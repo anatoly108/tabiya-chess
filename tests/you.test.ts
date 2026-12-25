@@ -1,0 +1,166 @@
+import { describe, expect, it } from 'vitest';
+import type { StoredGame } from '../shared/types.ts';
+import { sanLine, sanOf } from '../src/chess/core.ts';
+import { ADVICE, HABIT_NAMES, clockAdvice, lessonOf, openingAdvice, stageAdvice } from '../src/you/advice.ts';
+import { CAUSES, readGame, type CauseId } from '../src/you/facts.ts';
+import { examplesOf, familyOf, reportOf } from '../src/you/report.ts';
+import { MISTAKES, reviewedGame } from './reviewed.ts';
+
+const read = (...games: StoredGame[]) => games.map((game) => readGame(game)!);
+const only = (game: StoredGame) => {
+  const { slips } = readGame(game)!;
+  expect(slips).toHaveLength(1);
+  return slips[0]!;
+};
+
+describe('why a move went wrong', () => {
+  it('tells the kinds of mistakes apart', () => {
+    const kinds: [keyof typeof MISTAKES, CauseId][] = [
+      ['hang', 'hang'], ['left', 'hang'], ['trick', 'trick'], ['mated', 'mated'], ['free', 'free'], ['chance', 'chance'], ['mate', 'mate'], ['other', 'other'],
+    ];
+    expect(kinds.map(([game]) => only(MISTAKES[game]()).cause)).toEqual(kinds.map(([, cause]) => cause));
+    expect(new Set(kinds.map(([, cause]) => cause))).toEqual(new Set(CAUSES));
+  });
+
+  it('knows whether the piece went there itself, what was better and what they could do', () => {
+    const hang = only(MISTAKES.hang());
+    expect(hang).toMatchObject({ ply: 4, uci: 'f3e5', better: 'd2d4', moved: true, mateIn: null });
+    expect(hang.reply[0]).toBe('d6e5');
+    expect(hang.cost).toBeGreaterThan(20);
+    expect(only(MISTAKES.left())).toMatchObject({ moved: false, uci: 'a2a3' });
+    expect(only(MISTAKES.mated())).toMatchObject({ mateIn: 1, reply: ['d8h4'] });
+    const mate = only(MISTAKES.mate());
+    expect(mate.mateIn).toBe(1);
+    expect(sanOf(mate.fen, mate.better!)).toBe('Qxf7#');
+    const trick = only(MISTAKES.trick());
+    expect(sanLine(readGame(MISTAKES.trick())!.slips[0]!.fen, [trick.uci, ...trick.reply]).slice(0, 4)).toEqual(['h6', 'Nxf7', 'Qe7', 'Nxh8']);
+  });
+
+  it('leaves out games without an analysis, or without a side', () => {
+    expect(readGame({ ...MISTAKES.hang(), side: null })).toBeNull();
+    expect(readGame({ ...MISTAKES.hang(), review: null })).toBeNull();
+    // An analysis of other moves, as a test or an older version may leave behind.
+    expect(readGame({ ...MISTAKES.hang(), review: { version: 1, positions: [], moves: [], accuracy: { white: 50, black: 50 } } })).toBeNull();
+  });
+
+  it('reads the clock, without the first moves', () => {
+    // Quiet moves take ten seconds and the blunder on move 7 takes forty.
+    const moves = 'e4 e5 Nf3 Nc6 Bc4 Bc5 c3 Nf6 d3 d6 O-O O-O Nxe5 dxe5 Nd2 a6';
+    let white = 600;
+    const clocks = moves.split(' ').map((_, i) => (i % 2 ? 500 : (white -= i === 12 ? 40 : 10)));
+    const facts = readGame(reviewedGame(moves, 'white', { 12: { line: 'Bb3 a6' }, 13: { cp: -330, line: 'dxe5 Nd2' } }, { clocks }))!;
+    expect(facts.thought).toEqual({ good: [10, 10], bad: [40] });
+    expect(facts.left).toBe(600 - 40 - 7 * 10);
+    expect(facts.slips[0]).toMatchObject({ cause: 'hang', moved: true });
+    expect(facts.stages).toEqual([{ moves: 8, slips: 1 }]);
+    expect(facts.habits.castle).toEqual({ yes: 1, of: 1 });
+  });
+});
+
+describe('the report', () => {
+  const day = (n: number) => `2026-12-${String(n).padStart(2, '0')}`;
+
+  it('needs a few games', () => {
+    expect(reportOf(read(MISTAKES.hang(), MISTAKES.mate()))).toBeNull();
+    expect(reportOf(read(MISTAKES.hang(), MISTAKES.mate(), MISTAKES.other()))).not.toBeNull();
+  });
+
+  it('puts games in order, also within a day', () => {
+    const games = read(
+      MISTAKES.other({ day: day(2), time: '20:00:00', rating: 640 }),
+      MISTAKES.other({ day: day(2), time: '08:00:00', rating: 610 }),
+      MISTAKES.other({ day: day(1), time: '23:00:00', rating: 600 }),
+    );
+    expect(reportOf(games)!.games.map(({ rating }) => rating)).toEqual([600, 610, 640]);
+    expect(reportOf(games)!.rating).toEqual({ now: 640, change: 40 });
+  });
+
+  it('ranks what costs the most, says whether it gets better and keeps the rest last', () => {
+    // Four older games with a hanging piece in each, then four in which it happens once.
+    const games = read(
+      ...[1, 2, 3, 4].map((n) => MISTAKES.hang({ day: day(n), result: '0-1' })),
+      MISTAKES.hang({ day: day(5), result: '1/2-1/2' }),
+      MISTAKES.free({ day: day(6) }),
+      MISTAKES.other({ day: day(7) }),
+      MISTAKES.other({ day: day(8) }),
+    );
+    const report = reportOf(games)!;
+    expect(report.causes.map(({ id }) => id)).toEqual(['hang', 'free', 'other']);
+    expect(report.focus).toBe('hang');
+    expect(report.causes[0]!.trend).toEqual({ games: 4, now: 1, before: 4 });
+    expect(report.causes.reduce((sum, { share }) => sum + share, 0)).toBeCloseTo(1);
+    expect(report.theirs).toBeCloseTo(report.causes[0]!.share);
+    expect(report.record).toEqual({ won: 3, drawn: 1, lost: 4 });
+    // The same mistake again is one example, from the latest game.
+    expect(examplesOf(report.causes[0]!).map(({ game }) => game.playedOn)).toEqual([day(5)]);
+    expect(lessonOf(report)).toMatch(/^\d\d% of what your mistakes cost you is something they could do/);
+  });
+
+  it('picks the most expensive moments, and shows the latest first', () => {
+    const slip = (n: number, cost: number) => ({ ...only(MISTAKES.hang({ day: day(n) })), fen: `${n} w - -`, cost });
+    const game = (n: number) => readGame(MISTAKES.hang({ day: day(n) }))!;
+    const cause = { id: 'hang' as const, share: 1, trend: null, slips: [9, 8, 7, 6, 5].map((n) => ({ ...slip(n, n === 9 ? 11 : n * 10), game: game(n) })) };
+    expect(examplesOf(cause).map(({ game: { playedOn } }) => playedOn)).toEqual([day(8), day(7), day(6)]);
+  });
+
+  it('compares with players of the next level, the widest gap first', () => {
+    const report = reportOf(read(...Array.from({ length: 6 }, (_, i) => MISTAKES.hang({ day: day(i + 1) }))))!;
+    expect(report.next.rating).toBe(1000);
+    const [first] = report.next.steps;
+    expect(first).toMatchObject({ id: 'hang', more: false, there: false });
+    expect(first!.you).toBeGreaterThan(first!.next);
+    expect(reportOf(read(...[1, 2, 3].map((n) => MISTAKES.hang({ day: day(n), rating: 950 }))))!.next.rating).toBe(1400);
+    for (const { id } of report.next.steps) expect(HABIT_NAMES[id]).toBeDefined();
+  });
+
+  it('groups openings by colour, and tells whether the opening is the problem', () => {
+    const games = read(
+      MISTAKES.hang({ opening: 'Italian Game: Giuoco Piano', result: '0-1' }),
+      MISTAKES.hang({ opening: 'Italian Game: Two Knights Defense', result: '1-0' }),
+      MISTAKES.trick({ opening: 'Italian Game, Anti-Fried Liver', result: '1-0' }),
+      MISTAKES.other({ opening: null }),
+    );
+    expect(reportOf(games)!.openings).toEqual([
+      { name: 'Italian Game', side: 'white', games: 2, won: 1, drawn: 0, lost: 1, afterTen: null },
+      { name: 'Italian Game', side: 'black', games: 1, won: 0, drawn: 0, lost: 1, afterTen: null },
+    ]);
+    expect(familyOf('Queen\'s Gambit Declined: Exchange Variation, Positional Variation')).toBe('Queen\'s Gambit Declined');
+    expect(openingAdvice({ games: 7, won: 1, drawn: 0, afterTen: 64 })).toMatch(/not the problem/);
+    expect(openingAdvice({ games: 5, won: 2, drawn: 0, afterTen: 35 })).toMatch(/one to learn/);
+    expect(openingAdvice({ games: 1, won: 0, drawn: 0, afterTen: 5 })).toBeNull();
+    expect(openingAdvice({ games: 9, won: 0, drawn: 0, afterTen: null })).toBeNull();
+  });
+});
+
+describe('the advice', () => {
+  it('has words for every kind of mistake', () => {
+    for (const id of CAUSES) {
+      const { name, about, ask, train } = ADVICE[id];
+      expect(name && about).toBeTruthy();
+      expect(ask).toMatch(/\?$/);
+      expect(train.length).toBeGreaterThan(0);
+    }
+  });
+
+  it('names the part of the game that goes wrong', () => {
+    const stages = [{ from: 1, to: 10, moves: 90, rate: 9 }, { from: 11, to: 20, moves: 80, rate: 22 }, { from: 41, to: null, moves: 30, rate: 12 }];
+    expect(stageAdvice(stages)).toMatchObject({ worst: { from: 11 }, text: expect.stringContaining('right after the opening') });
+    expect(stageAdvice(stages.slice(0, 1))).toBeNull();
+    expect(stageAdvice([stages[0]!, { ...stages[2]!, rate: 40 }])!.text).toContain('late in the game');
+  });
+
+  it('tells haste from looking the wrong way', () => {
+    const facts = (good: number, bad: number, left: number | null = 185) => ({ thought: { good, bad }, left, theirs: 0.5 });
+    expect(clockAdvice(facts(12, 4))).toContain('moving too fast');
+    expect(clockAdvice(facts(12, 24))).toBe('Your big mistakes took 24 seconds, your good moves 12 seconds. So it is not haste. Spend part of that time on their next move. You usually finish with about 3 minutes on the clock, so there is time for it.');
+    expect(clockAdvice(facts(12, 24, 20))).not.toContain('on the clock');
+    expect(clockAdvice(facts(12, 13))).toBeNull();
+    expect(clockAdvice({ thought: null, left: 100, theirs: 1 })).toBeNull();
+  });
+
+  it('says it the other way round when the chances were the user’s own', () => {
+    const cause = (id: CauseId, share: number) => ({ id, share, slips: [], trend: null });
+    expect(lessonOf({ theirs: 0.2, causes: [cause('free', 0.4), cause('mate', 0.2), cause('hang', 0.2)] })).toMatch(/^60% .* chances of your own/);
+    expect(lessonOf({ theirs: 0.3, causes: [cause('free', 0.3), cause('hang', 0.3), cause('other', 0.4)] })).toBeNull();
+  });
+});

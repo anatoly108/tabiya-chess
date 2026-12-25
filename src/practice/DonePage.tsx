@@ -13,13 +13,14 @@ import { KINDS, keyOf, positionOf, titleOf, type Card } from './cards.ts';
 import { loadPuzzles } from './patterns.ts';
 
 type Item = { key: string; card: Card; times: number; at: number | null; outcome: Outcome };
-type Filter = 'all' | 'missed-mate' | 'blunder' | 'missed-chance' | 'patterns' | 'tournaments';
+type Filter = 'all' | 'missed-mate' | 'blunder' | 'missed-chance' | 'answers' | 'patterns' | 'tournaments';
 
 const FILTERS: { value: Filter; label: string }[] = [
   { value: 'all', label: 'All' },
   { value: 'missed-mate', label: 'Checkmates' },
   { value: 'blunder', label: 'Blunders' },
   { value: 'missed-chance', label: 'Missed chances' },
+  { value: 'answers', label: 'Their answers' },
   { value: 'patterns', label: 'Patterns' },
   { value: 'tournaments', label: 'Tournaments' },
 ];
@@ -29,7 +30,8 @@ const OUTCOMES: Record<Outcome, { label: string; Icon: typeof Check }> = {
   shown: { label: 'You looked it up', Icon: Eye },
 };
 
-const groupOf = ({ card }: Item): Filter => (card.from === 'game' ? card.mistake.kind : card.from === 'event' ? 'tournaments' : 'patterns');
+const groupOf = ({ card }: Item): Filter =>
+  card.from === 'game' ? card.mistake.kind : card.from === 'pattern' ? 'patterns' : card.moment.own ? 'answers' : 'tournaments';
 
 /** Patterns solved before finished exercises were remembered are known by their number only. */
 function useItems(): Item[] | null {
@@ -114,7 +116,7 @@ function Tile({ item, to }: { item: Item; to: string }) {
   const about =
     card.from === 'game'
       ? `${KINDS.find((k) => k.kind === card.mistake.kind)!.name.replace(/s$/, '')}, ${card.mistake.white} vs ${card.mistake.black}`
-      : card.from === 'event' ? card.moment.event : 'Pattern';
+      : card.from === 'pattern' ? 'Pattern' : card.moment.own ? `${card.moment.white} vs ${card.moment.black}` : card.moment.event;
   return (
     <Link to={to} className="done-tile">
       <MiniBoard fen={position} orientation={turnOf(position)} />

@@ -218,6 +218,12 @@ export function dayName(time: number): string {
   return day.toLocaleDateString('en-GB', { day: 'numeric', month: 'long', ...(day.getFullYear() === now.getFullYear() ? {} : { year: 'numeric' }) });
 }
 
+/** The same for the date of a game, which may be known only roughly or not at all. */
+export const dayOf = (day: string | null) => (day?.length === 10 ? dayName(new Date(`${day}T12:00:00`).getTime()) : (day ?? ''));
+
+/** The same in the middle of a sentence: "today". */
+export const dayWithin = (day: string | null) => dayOf(day).replace(/^[TY]/, (letter) => letter.toLowerCase());
+
 /** Runs a key handler unless the user is typing. */
 export function useKeys(handler: (event: KeyboardEvent) => void) {
   const latest = useRef(handler);

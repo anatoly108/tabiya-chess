@@ -1,14 +1,14 @@
-import { ArrowRight, ChevronLeft, Sparkles } from 'lucide-react';
+import { ArrowRight, ChevronLeft, Lightbulb, Sparkles } from 'lucide-react';
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import type { Mistake } from '../../shared/types.ts';
-import { inWords, turnOf } from '../chess/core.ts';
+import { inWords, opposite, turnOf } from '../chess/core.ts';
 import { fenAt } from '../chess/game.ts';
 import { importPgn } from '../chess/pgn.ts';
 import type { CoachContext } from '../coach/facts.ts';
 import { api } from '../state/api.ts';
 import { useLibrary } from '../state/library.ts';
 import { useSettings } from '../state/settings.ts';
-import { Link } from '../ui/bits.tsx';
+import { Link, dayWithin } from '../ui/bits.tsx';
 import { MoveName } from '../ui/MoveName.tsx';
 import { ExerciseStage } from './ExerciseStage.tsx';
 import { patternOf, positionOf, type Card, type EventMoment } from './cards.ts';
@@ -84,16 +84,19 @@ export function CardView({
   const start = positionOf(card);
   const side = turnOf(start);
   const pattern = patternOf(card);
+  const moment = card.from === 'event' ? card.moment : null;
+  const own = moment?.own;
   const context: CoachContext | null = exercise && {
     fen: exercise.fen,
     history,
     previous: exercise.lead,
-    user: side,
+    user: own ? opposite(side) : side,
     opening: null,
     played: card.from === 'game' ? card.mistake.played : null,
     best: { line: exercise.solution, score: null },
     note: pattern ? `This is a puzzle about this pattern: ${pattern.name}. ${pattern.idea}`
-      : card.from === 'event' ? `This position is from a tournament game, ${card.moment.white} against ${card.moment.black}, ${card.moment.event}. The move just before was a mistake.`
+      : own ? 'This position is from one of the student’s own games. The move just before was the student’s mistake. The student is looking for the opponent’s best answer, to learn to see it coming.'
+      : moment ? `This position is from a tournament game, ${moment.white} against ${moment.black}, ${moment.event}. The move just before was a mistake.`
       : 'This position is from one of the student’s own games.',
   };
 
@@ -105,8 +108,8 @@ export function CardView({
       title={title}
       back={back}
       place={place}
-      task={card.from === 'game' ? <OwnTask mistake={card.mistake} longest={longest} /> : card.from === 'event' ? <EventTask moment={card.moment} /> : <p>{pattern!.task}</p>}
-      by={card.from === 'event' ? moverOf(card.moment) : undefined}
+      task={card.from === 'game' ? <OwnTask mistake={card.mistake} longest={longest} /> : moment ? (own ? <AnswerTask moment={moment} /> : <EventTask moment={moment} />) : <p>{pattern!.task}</p>}
+      by={moment && !own ? moverOf(moment) : undefined}
       context={context}
       onNext={onNext}
       after={<button className="button primary" onClick={onNext} autoFocus>{last ? 'Finish' : 'Next'} <ArrowRight aria-hidden /></button>}
@@ -115,7 +118,16 @@ export function CardView({
           {card.from === 'game' && known && (
             <Link className="text-link" to={`/review/${card.mistake.gameId}?ply=${card.mistake.ply + 1}`}>See it in the game</Link>
           )}
-          {card.from === 'event' && <Link className="text-link" to={card.moment.to}>See it in the game</Link>}
+          {moment && own && (
+            <div className="remember">
+              <Lightbulb aria-hidden />
+              <p>
+                {own.better && <>Better was <MoveName move={{ fen: moment.lead.fen, uci: own.better, kind: 'best' }} />. </>}
+                Before you move, ask: {own.ask}
+              </p>
+            </div>
+          )}
+          {moment && <Link className="text-link" to={moment.to}>See it in the game</Link>}
           {pattern && <p className="pattern-idea"><Sparkles aria-hidden />{pattern.idea}</p>}
         </>
       }
@@ -131,7 +143,7 @@ export function CardView({
   );
 }
 
-const momentExercise = ({ fen, lead, line }: EventMoment): Exercise => ({ id: fen, fen, lead, solution: line, rule: 'best', mateIn: null });
+const momentExercise = ({ fen, lead, line, mateIn = null }: EventMoment): Exercise => ({ id: fen, fen, lead, solution: line, rule: mateIn ? 'mate' : 'best', mateIn });
 
 const moverOf = ({ fen, white, black }: EventMoment) => (turnOf(fen) === 'white' ? white : black);
 
@@ -143,6 +155,20 @@ function EventTask({ moment }: { moment: EventMoment }) {
         {turnOf(fen) === 'white' ? black : white} just played <MoveName move={{ ...lead, kind: 'played' }} />, {inWords(lead.fen, lead.uci)}. That was a mistake. What did {moverOf(moment)} answer?
       </p>
       <small>{white} vs {black}, {event}, move {fen.split(' ')[5]}</small>
+    </>
+  );
+}
+
+/** The user's own mistake, from the other side of the board. */
+function AnswerTask({ moment }: { moment: EventMoment }) {
+  const { lead, event, mateIn } = moment;
+  return (
+    <>
+      <p>
+        The board is turned round: you are {moverOf(moment)} now. You had just played <MoveName move={{ ...lead, kind: 'played' }} />, {inWords(lead.fen, lead.uci)}.{' '}
+        {mateIn ? `That allows checkmate in ${mateIn}. Find it.` : 'That was a mistake. What is the best answer?'}
+      </p>
+      <small>Your game{event && `, ${dayWithin(event)}`}, move {lead.fen.split(' ')[5]}</small>
     </>
   );
 }
@@ -160,7 +186,7 @@ function OwnTask({ mistake, longest }: { mistake: Mistake; longest: number }) {
       <p>{task}</p>
       <small>
         {mistake.white} vs {mistake.black}
-        {mistake.playedOn ? `, ${mistake.playedOn}` : ''}, move {mistake.fen.split(' ')[5]}
+        {mistake.playedOn ? `, ${dayWithin(mistake.playedOn)}` : ''}, move {mistake.fen.split(' ')[5]}
       </small>
     </>
   );

@@ -96,13 +96,13 @@ function offers(pos: Position, recapture: number | null): Look {
   return look;
 }
 
-const median = (values: number[]) => values.sort((a, b) => a - b)[Math.floor(values.length / 2)] ?? null;
+export const median = (values: number[]) => values.sort((a, b) => a - b)[Math.floor(values.length / 2)] ?? null;
 
 const empty = <T>(make: () => T) => Object.fromEntries(HABITS.map((id) => [id, make()])) as Record<HabitId, T>;
 const noEnds = (): Record<Ending, number> => ({ mate: 0, resign: 0, time: 0, other: 0 });
 
 /** Seconds spent on each of a side's moves. */
-function secondsPerMove(line: GameLine, side: Color, control: string | undefined): number[] {
+export function secondsPerMove(line: GameLine, side: Color, control: string | undefined): number[] {
   const [initial = 0, increment = 0] = (control ?? '').split('+').map(Number);
   let left = initial;
   const spent: number[] = [];
@@ -112,6 +112,51 @@ function secondsPerMove(line: GameLine, side: Color, control: string | undefined
     left = clock;
   });
   return spent;
+}
+
+export type Note = { id: HabitId; yes: boolean; example?: Example | undefined };
+
+/** What one game says about a player's habits: every chance they had, and whether they took it. */
+export function habitsIn(line: GameLine, side: Color, startsNormally: boolean): Note[] {
+  const notes: Note[] = [];
+  const note = (id: HabitId, yes: boolean, example?: Example) => notes.push({ id, yes, example });
+  let moves = 0;
+  let queen: Example | null = null;
+  let castled: Example | null = null;
+  let before: { to: number; took: boolean } | null = null;
+  line.plies.forEach(({ uci, san }, ply) => {
+    const fen = fenAt(line, ply);
+    const move = parseUci(uci);
+    if (!move || !isNormal(move)) return;
+    const pos = positionFromFen(fen);
+    const took = pos.board.occupied.has(move.to) && !san.startsWith('O');
+    if (pos.turn === side) {
+      const here = { fen, uci };
+      moves++;
+      if (moves <= 5 && !queen && pos.board.getRole(move.from) === 'queen' && !took) queen = here;
+      if (moves <= 12 && san.startsWith('O')) castled = here;
+
+      const key = makeUci(move.promotion ? { ...move, promotion: 'queen' } : move);
+      const look = offers(pos, before?.took ? before.to : null);
+      const mated = look.mates.includes(key);
+      if (look.mates.length) note('mate', mated, mated ? undefined : { fen, uci: look.mates[0]! });
+      else {
+        if (look.checks.size) note('check', look.checks.has(key), look.checks.has(key) ? here : undefined);
+        if (look.trades.size) note('trade', look.trades.has(key), look.trades.has(key) ? here : undefined);
+        if (look.free.size) note('free', look.free.has(key), look.free.has(key) ? undefined : { fen, uci: [...look.free][0]! });
+      }
+      const next = pos.clone();
+      next.play(move);
+      if (!next.isEnd()) {
+        const loose = loosePieces(next, side).find((piece) => piece.gain >= 2);
+        note('hang', loose !== undefined, loose && here);
+      }
+    }
+    before = { to: move.to, took };
+  });
+  if (startsNormally && moves >= 5) note('queen', queen !== null, queen ?? undefined);
+  if (startsNormally && (castled || moves >= 12)) note('castle', castled !== null, castled ?? undefined);
+  return notes;
 }
 
 /** `games` in any order; those the player did not take part in are left out. */
@@ -149,14 +194,6 @@ export async function studyPlayer(
   const spent: number[] = [];
   const openings: Record<Color, { moves: string[]; score: number }[]> = { white: [], black: [] };
 
-  const note = (id: HabitId, yes: boolean, example?: Example) => {
-    const tally = study.habits[id];
-    tally.of++;
-    if (yes) tally.yes++;
-    // A piece they leave or a mate they miss is worth looking at, and so is what they like to do.
-    if (example && study.examples[id].length < EXAMPLES) study.examples[id].push(example);
-  };
-
   for (const [i, { game, side }] of played.entries()) {
     const { line, headers, result } = game;
     const winner = result === '1-0' ? 'white' : result === '0-1' ? 'black' : null;
@@ -165,47 +202,21 @@ export async function studyPlayer(
     openings[side].push({ moves: line.plies.slice(0, BOOK_PLIES).map((p) => p.uci), score: winner === null ? 0.5 : winner === side ? 1 : 0 });
     spent.push(...secondsPerMove(line, side, headers['TimeControl']));
 
-    let moves = 0;
-    let queen: Example | null = null;
-    let castled: Example | null = null;
-    let before: { to: number; took: boolean } | null = null;
     const startsNormally = !headers['FEN'];
-    line.plies.forEach(({ uci, san }, ply) => {
-      const fen = fenAt(line, ply);
-      const move = parseUci(uci);
-      if (!move || !isNormal(move)) return;
-      const pos = positionFromFen(fen);
-      const took = pos.board.occupied.has(move.to) && !san.startsWith('O');
-      if (pos.turn === side) {
-        const here = { fen, uci };
-        moves++;
-        if (startsNormally && ply < BOOK_PLIES) {
-          const choices = (study.book[epdOfFen(fen)] ??= {});
-          choices[uci] = (choices[uci] ?? 0) + 1;
-        }
-        if (moves <= 5 && !queen && pos.board.getRole(move.from) === 'queen' && !took) queen = here;
-        if (moves <= 12 && san.startsWith('O')) castled = here;
-
-        const key = makeUci(move.promotion ? { ...move, promotion: 'queen' } : move);
-        const look = offers(pos, before?.took ? before.to : null);
-        const mated = look.mates.includes(key);
-        if (look.mates.length) note('mate', mated, mated ? undefined : { fen, uci: look.mates[0]! });
-        else {
-          if (look.checks.size) note('check', look.checks.has(key), look.checks.has(key) ? here : undefined);
-          if (look.trades.size) note('trade', look.trades.has(key), look.trades.has(key) ? here : undefined);
-          if (look.free.size) note('free', look.free.has(key), look.free.has(key) ? undefined : { fen, uci: [...look.free][0]! });
-        }
-        const next = pos.clone();
-        next.play(move);
-        if (!next.isEnd()) {
-          const loose = loosePieces(next, side).find((piece) => piece.gain >= 2);
-          note('hang', loose !== undefined, loose && here);
-        }
-      }
-      before = { to: move.to, took };
-    });
-    if (startsNormally && moves >= 5) note('queen', queen !== null, queen ?? undefined);
-    if (startsNormally && (castled || moves >= 12)) note('castle', castled !== null, castled ?? undefined);
+    if (startsNormally)
+      line.plies.slice(0, BOOK_PLIES).forEach(({ uci }, ply) => {
+        const fen = fenAt(line, ply);
+        if (turnOf(fen) !== side) return;
+        const choices = (study.book[epdOfFen(fen)] ??= {});
+        choices[uci] = (choices[uci] ?? 0) + 1;
+      });
+    for (const { id, yes, example } of habitsIn(line, side, startsNormally)) {
+      const tally = study.habits[id];
+      tally.of++;
+      if (yes) tally.yes++;
+      // A piece they leave or a mate they miss is worth looking at, and so is what they like to do.
+      if (example && study.examples[id].length < EXAMPLES) study.examples[id].push(example);
+    }
     await onProgress?.(i + 1, played.length);
   }
 
