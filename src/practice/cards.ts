@@ -2,7 +2,7 @@
 import type { Mistake, MistakeKind } from '../../shared/types.ts';
 import { fenAfter, sanOf } from '../chess/core.ts';
 import { useSettings } from '../state/settings.ts';
-import { PATTERNS, lengthOf, loadPuzzles, type Pattern, type Puzzle } from './patterns.ts';
+import { PATTERNS, lengthOf, loadPuzzles, patternById, type Pattern, type Puzzle } from './patterns.ts';
 
 export type Card =
   | { from: 'game'; mistake: Mistake }
@@ -24,7 +24,7 @@ export const positionOf = (card: Card) =>
   card.from === 'game' ? card.mistake.fen : fenAfter(card.puzzle[1], card.puzzle[2].split(' ').slice(0, 1));
 
 export const patternOf = (card: Card): Pattern | null =>
-  card.from === 'pattern' ? (PATTERNS.find((p) => p.id === card.pattern) ?? null) : null;
+  card.from === 'pattern' ? patternById(card.pattern) : null;
 
 export function titleOf(card: Card): string {
   if (card.from === 'pattern') return patternOf(card)?.name ?? 'Pattern';
@@ -60,10 +60,13 @@ export async function dealCards(deck: string, all: Mistake[]): Promise<Card[]> {
     return own((ready.length ? ready : mistakes.filter((m) => m.kind === kind)).slice(0, SESSION));
   }
   const puzzles = await loadPuzzles();
-  const short = (pattern: Pattern) =>
-    pattern.mate ? puzzles[pattern.id]!.filter((puzzle) => lengthOf(puzzle) <= mateLimit) : puzzles[pattern.id]!;
+  const short = (pattern: Pattern) => {
+    const all = puzzles[pattern.id]!;
+    const fitting = pattern.mate ? all.filter((puzzle) => lengthOf(puzzle) <= mateLimit) : all;
+    return fitting.length ? fitting : all;
+  };
   if (deck !== 'today') {
-    const pattern = PATTERNS.find((p) => p.id === deck);
+    const pattern = patternById(deck);
     if (!pattern) return [];
     // Whoever opens "Checkmate in 3" wants checkmates in three.
     return patternCards(deck, pattern.mate === 'in' ? puzzles[deck]! : short(pattern), patterns[deck]?.solved ?? [], SESSION);

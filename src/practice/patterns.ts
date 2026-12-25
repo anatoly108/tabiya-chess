@@ -1,4 +1,5 @@
 import { fenAfter, positionFromFen } from '../chess/core.ts';
+import { MATES } from '../data/mates.ts';
 import type { Exercise } from './exercise.ts';
 
 export type Pattern = {
@@ -23,6 +24,14 @@ export const PATTERNS: Pattern[] = [
   { id: 'smotheredMate', name: 'Smothered mate', idea: 'A knight mates a king boxed in by its own pieces.', task: 'The king’s own pieces are in its way.', mate: 'any' },
   { id: 'mateIn3', name: 'Checkmate in 3', idea: 'Three forcing moves in a row.', task: 'Checkmate in three moves.', mate: 'in' },
 ];
+
+/** The checkmate patterns of the Learn page are practised the same way. */
+export const patternById = (id: string): Pattern | null => {
+  const known = PATTERNS.find((p) => p.id === id);
+  if (known) return known;
+  const mate = MATES.find((m) => m.id === id);
+  return mate ? { id, name: mate.name, idea: mate.idea, task: `${mate.idea} Find this checkmate.`, mate: 'any' } : null;
+};
 
 export type Puzzle = [id: string, fen: string, moves: string, rating: number];
 

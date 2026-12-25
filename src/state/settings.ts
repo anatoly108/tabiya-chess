@@ -50,6 +50,8 @@ export type Settings = {
 /** How well an opening is known: clean runs from memory, and when it was last practised. */
 export type OpeningProgress = { runs: number; clean: number; last: number };
 export type PatternProgress = { solved: string[]; tries: number };
+/** The best result in a lesson, such as the moves found in a famous game, and when it was last done. */
+export type LessonResult = { right: number; of: number; last: number };
 
 const DEFAULTS: Settings = {
   theme: 'auto',
@@ -81,6 +83,7 @@ type Memory = {
   settings: Settings;
   openings: Record<string, OpeningProgress>;
   patterns: Record<string, PatternProgress>;
+  lessons: Record<string, LessonResult>;
 };
 
 type Store = Memory & {
@@ -94,6 +97,7 @@ type Store = Memory & {
   /** `clean` is whether the line was played from memory without a slip, or null with help on. */
   recordOpening: (key: string, clean: boolean | null) => void;
   recordPattern: (theme: string, id: string, solved: boolean) => void;
+  recordLesson: (key: string, right: number, of: number) => void;
 };
 
 const darkMode = matchMedia('(prefers-color-scheme: dark)');
@@ -111,10 +115,11 @@ async function stored(): Promise<Memory> {
     settings: { ...DEFAULTS, ...saved, setup: { ...DEFAULTS.setup, ...saved.setup } },
     openings: (memory['openings'] ?? {}) as Memory['openings'],
     patterns: (memory['patterns'] ?? {}) as Memory['patterns'],
+    lessons: (memory['lessons'] ?? {}) as Memory['lessons'],
   };
 }
 
-const KEYS = ['settings', 'openings', 'patterns'] as const;
+const KEYS = ['settings', 'openings', 'patterns', 'lessons'] as const;
 const differs = (key: (typeof KEYS)[number], a: Memory, b: Memory) => JSON.stringify(a[key]) !== JSON.stringify(b[key]);
 
 type Change = (memory: Memory) => Partial<Memory>;
@@ -169,6 +174,7 @@ export const useSettings = create<Store>((set, get) => {
     settings: DEFAULTS,
     openings: {},
     patterns: {},
+    lessons: {},
 
     load: () =>
       inTurn(async () => {
@@ -223,6 +229,13 @@ export const useSettings = create<Store>((set, get) => {
             },
           },
         };
+      }),
+
+    recordLesson: (key, right, of) =>
+      make(({ lessons }) => {
+        const old = lessons[key];
+        const best = old && old.right / old.of > right / of ? old : { right, of };
+        return { lessons: { ...lessons, [key]: { ...best, last: Date.now() } } };
       }),
   };
 });

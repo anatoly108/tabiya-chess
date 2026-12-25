@@ -336,9 +336,14 @@ input[type='range']::-moz-range-thumb { width: 0.9rem; height: 0.9rem; border-ra
 .pips i.on { background: var(--good); box-shadow: none; }
 
 .section-head { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 0.5rem 1rem; }
-.mini-board { position: relative; flex: none; display: grid; grid-template: repeat(8, 1fr) / repeat(8, 1fr); width: 4.5rem; aspect-ratio: 1; border-radius: 0.3rem; overflow: hidden; background: repeating-conic-gradient(var(--sq-dark) 0 25%, var(--sq-light) 0 50%) 0 0 / 25% 25%; }
-.mini-board i { min-width: 0; min-height: 0; }
-.mini-board .piece-icon { width: 100%; height: 100%; object-fit: contain; }
+.mini-board { position: relative; flex: none; display: block; width: 4.5rem; aspect-ratio: 1; border-radius: 0.3rem; overflow: hidden; background: repeating-conic-gradient(var(--sq-dark) 0 25%, var(--sq-light) 0 50%) 0 0 / 25% 25%; }
+.mini-board :is(i, b) { position: absolute; inset: 0 auto auto 0; width: 12.5%; height: 12.5%; }
+.mini-board i { transition: translate 0.28s ease-in-out, opacity 0.12s 0.2s; }
+.mini-board b { background: var(--sq-last); opacity: 0; transition: opacity 0.2s; }
+.mini-board .mover { z-index: 1; }
+.mini-board.played b { opacity: 1; }
+.mini-board.played .victim { opacity: 0; }
+.mini-board .piece-icon { display: block; width: 100%; height: 100%; object-fit: contain; }
 .saved-games { display: grid; gap: 0.4rem; }
 .saved-games li { display: flex; align-items: center; gap: 0.25rem; padding-right: 0.35rem; border-radius: var(--radius); background: var(--raised); }
 .saved-games li:hover, .saved-games li.on { box-shadow: inset 0 0 0 1px var(--wood); }
@@ -433,6 +438,7 @@ input[type='range']::-moz-range-thumb { width: 0.9rem; height: 0.9rem; border-ra
 .icon-button[aria-pressed='true'] { color: var(--ink); background: var(--wood-wash); box-shadow: inset 0 0 0 1px var(--wood); }
 .remember { display: flex; gap: 0.6rem; padding: 0.7rem 0.85rem; border-radius: var(--radius); background: var(--raised); font-weight: 560; }
 .remember svg { color: var(--wood); margin-top: 0.15rem; }
+.card .remember { background: var(--panel); }
 .coach-stage { display: flex; align-items: center; gap: 0.6rem; color: var(--muted); }
 .coach-error { display: grid; gap: 0.6rem; justify-items: start; padding: 0.85rem 1rem; border-radius: var(--radius); background: var(--bad-wash); }
 .suggestions { display: grid; gap: 0.4rem; }
@@ -509,9 +515,31 @@ input[type='range']::-moz-range-thumb { width: 0.9rem; height: 0.9rem; border-ra
 .pattern-idea { display: flex; gap: 0.6rem; color: var(--muted); }
 .pattern-idea svg { color: var(--wood); margin-top: 0.15rem; }
 
+/* ---- Learn ------------------------------------------------------------------------------------------ */
+.tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(13rem, 1fr)); gap: 0.85rem; }
+.tile { display: grid; grid-template-rows: auto 1fr; gap: 0.75rem; padding: 0.75rem 0.75rem 0.95rem; border-radius: 0.875rem; background: var(--panel); text-decoration: none; }
+.tile:hover, .tile:focus-visible { box-shadow: inset 0 0 0 1px var(--wood); }
+.tile .mini-board { width: 100%; border-radius: 0.375rem; }
+.tile > span:last-child { display: grid; align-content: start; gap: 0.15rem; line-height: 1.35; padding-inline: 0.25rem; }
+.tile strong { font-stretch: 106%; }
+.tile small:last-child, .tile .tile-about { color: var(--ink); min-height: 2.2rem; }
+.tile small b { color: var(--wood); font-size: 1rem; }
+.tile-done { display: flex; align-items: center; gap: 0.3rem; }
+.tile-done svg { color: var(--good); }
+/* As many as fit in one row. The rest is one click away. */
+.tiles.first-row { grid-template-rows: auto; grid-auto-rows: 0; row-gap: 0; overflow: hidden; }
+/* Room for most notes, so that the list below stays still while the game goes on. */
+.told { min-height: 12.5rem; padding: 0.35rem 1.15rem 0; }
+.section-head h2 + small { display: block; }
+.tile .pips { margin-top: 0.35rem; }
+.method { display: grid; gap: 0.6rem; padding: 0; list-style: none; counter-reset: step; }
+.method li { counter-increment: step; display: grid; grid-template-columns: 1.6rem 1fr; gap: 0.7rem; }
+.method li::before { content: counter(step); display: grid; place-items: center; width: 1.6rem; height: 1.6rem; border-radius: 50%; background: var(--raised); color: var(--wood); font-weight: 700; font-size: 0.8125rem; }
+
 /* ---- Pages ------------------------------------------------------------------------------------------------ */
 .page { max-width: 62rem; margin: 0 auto; padding: 2rem 1.5rem 4rem; display: grid; gap: 1.75rem; align-content: start; }
 .page.narrow { max-width: 42rem; }
+.page.wide { max-width: 84rem; }
 .page-head { display: flex; align-items: baseline; justify-content: space-between; gap: 1rem; flex-wrap: wrap; }
 .page-head h1 { font-size: 2rem; font-weight: 740; font-stretch: 122%; letter-spacing: -0.015em; }
 .page-head p { color: var(--muted); }

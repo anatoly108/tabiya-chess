@@ -1,0 +1,228 @@
+import { ArrowLeft, ArrowLeftRight, Lightbulb, MessageCircleQuestion, Pause, Play, Swords, Target } from 'lucide-react';
+import { useEffect, useMemo, useState, type ReactNode } from 'react';
+import { opposite, turnOf, type Color } from '../chess/core.ts';
+import { fenAt, moveLabel, sideAt } from '../chess/game.ts';
+import { describe } from '../chess/tactics.ts';
+import { Answer, CoachPanel } from '../coach/CoachPanel.tsx';
+import { contextKey, type CoachContext } from '../coach/facts.ts';
+import type { LinkedMove } from '../coach/links.ts';
+import { LookCard } from '../look/LookCard.tsx';
+import { WhyMate } from '../look/WhyMate.tsx';
+import { finished } from '../review/analyse.ts';
+import { useLiveScore } from '../review/useLiveScore.ts';
+import { VariationCard } from '../review/VariationCard.tsx';
+import { PlayOn } from '../rivals/PlayOn.tsx';
+import { Board } from '../ui/Board.tsx';
+import { Link, Segmented, useKeys } from '../ui/bits.tsx';
+import { Glyph } from '../ui/labels.tsx';
+import { MoveName, Say, stopPointing, usePointed } from '../ui/MoveName.tsx';
+import { EvalBar, MoveList, PlayerStrip, StepButtons } from '../ui/table.tsx';
+import { TRIED, lastMoveAt, talkAbout, useWalk } from '../ui/useWalk.ts';
+import type { Show } from './show.ts';
+
+type Tab = 'moves' | 'look' | 'ask';
+
+/** Time to look at the board, and to read what there is to read. */
+const pauseFor = (text: string | undefined) => (text ? 1800 + text.length * 48 : 1300);
+
+/** Goes through a game that others played: by itself, move by move, or down any side road. */
+export function Viewer({ show, start, back, onFind, end }: { show: Show; start: number; back: string; onFind: () => void; /** What to do after the last move. */ end?: ReactNode }) {
+  const { line, hero, name, notes } = show;
+  const walk = useWalk(line, start);
+  const { ply, variation, shown, fen, onMain } = walk;
+  const [tab, setTab] = useState<Tab>('moves');
+  const [playing, setPlaying] = useState(false);
+  const [flipped, setFlipped] = useState(false);
+  const [playingOn, setPlayingOn] = useState(false);
+  const [autoAsk, setAutoAsk] = useState(false);
+  /** The question being talked about while its moves are played through on the board. */
+  const [pinned, setPinned] = useState<CoachContext | null>(null);
+  const preview = usePointed((s) => s.move);
+  const pointing = usePointed((s) => s.move !== null || s.spot !== null);
+  const live = useLiveScore(fen);
+  const orientation = flipped ? opposite(hero) : hero;
+  const last = line.plies.length;
+
+  const { go: step } = walk;
+  useEffect(() => {
+    if (!playing || pointing) return;
+    if (ply >= last) return setPlaying(false);
+    const timer = setTimeout(() => step(ply + 1), ply ? pauseFor(notes[ply - 1]) : 500);
+    return () => clearTimeout(timer);
+    // `step` is new on every render and always does the same from the same move.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [playing, pointing, ply, last, notes]);
+
+  const settle = () => {
+    setPlaying(false);
+    setPinned(null);
+    setAutoAsk(false);
+  };
+  const go = (to: number) => {
+    settle();
+    walk.go(to);
+  };
+  const goMain = (to: number) => {
+    settle();
+    walk.goMain(to);
+  };
+  const explore = (uci: string) => {
+    settle();
+    walk.explore(uci);
+  };
+  const togglePlaying = () => {
+    if (!playing && (variation || ply >= last)) walk.goMain(variation ? variation.base : 0);
+    setPinned(null);
+    setPlaying(!playing);
+  };
+  useKeys((event) => {
+    const keys: Record<string, () => void> = {
+      ArrowLeft: () => go(ply - 1),
+      ArrowRight: () => go(ply + 1),
+      Home: () => goMain(0),
+      End: () => goMain(last),
+      f: () => setFlipped(!flipped),
+      Escape: () => variation && goMain(variation.base),
+      ' ': togglePlaying,
+    };
+    const action = keys[event.key];
+    if (!action || (event.key === ' ' && (event.target as HTMLElement).closest('button, a'))) return;
+    event.preventDefault();
+    action();
+  });
+
+  const context = useMemo((): CoachContext => {
+    const about = `This is a famous game, ${show.white} against ${show.black}, ${show.about}. The student is studying it and plays neither side.`;
+    if (!onMain) return talkAbout(shown, ply, { note: TRIED });
+    if (!ply) return talkAbout(line, 0, { note: about });
+    const { san } = line.plies[ply - 1]!;
+    return talkAbout(line, ply, { note: about, question: sideAt(line, ply - 1) === hero ? `Why did ${name} play ${san}?` : `What is the idea behind ${san}, and is it any good?` });
+  }, [show, line, shown, ply, onMain, hero, name]);
+  const talk = pinned ?? context;
+
+  /** Plays a line out of a text on the board. The game stays as it was. */
+  const follow = (about: CoachContext) => (move: LinkedMove) => {
+    if (walk.follow(about, move)) {
+      setPlaying(false);
+      setPinned(about);
+      setAutoAsk(false);
+    }
+  };
+
+  const boardFen = preview?.after ?? fen;
+  const strip = (color: Color) => <PlayerStrip color={color} name={show[color]} fen={boardFen} active={turnOf(boardFen) === color} />;
+  const { base } = variation ?? { base: 0 };
+  const labels = useMemo(() => line.plies.map((_, i) => (i === show.key ? ('brilliant' as const) : undefined)), [line, show.key]);
+
+  return (
+    <div className="stage review">
+      <section className="table">
+        <div className="table-in with-bar">
+          {strip(opposite(orientation))}
+          <EvalBar score={live?.score ?? null} orientation={orientation} />
+          <Board
+            fen={boardFen}
+            orientation={orientation}
+            lastMove={preview ? preview.uci : (shown.plies[ply - 1]?.uci ?? null)}
+            movable={preview ? null : 'both'}
+            onMove={explore}
+            shapes={preview ? [{ from: preview.uci.slice(0, 2), to: preview.uci.slice(2, 4), kind: preview.kind }] : []}
+          />
+          {strip(orientation)}
+        </div>
+      </section>
+
+      <aside className="panel">
+        <header className="review-head">
+          <Link to={back} className="icon-button"><ArrowLeft aria-label="Back" /></Link>
+          <div>
+            <h1>{show.title}</h1>
+            <small>{show.white} vs {show.black}, {show.about}</small>
+          </div>
+        </header>
+
+        <div className="told">
+          {variation ? (
+            <VariationCard walk={walk} live={live} onBack={() => goMain(base)} onPlayOn={() => setPlayingOn(true)} />
+          ) : ply === 0 ? (
+            <div className="card">
+              <p>{show.story}</p>
+              <div className="row">
+                <button className="button primary" onClick={onFind}><Target aria-hidden /> Find {name}’s moves</button>
+                <button className="button" onClick={togglePlaying}><Play aria-hidden /> Watch</button>
+              </div>
+            </div>
+          ) : (
+            <MoveCard show={show} ply={ply} onPlay={follow(context)}>
+              {ply === last && <p className="remember"><Lightbulb aria-hidden /><span>{show.lesson}</span></p>}
+              <div className="row">
+                {ply === last ? end : tab !== 'ask' && <button className="button" onClick={() => { setPlaying(false); setAutoAsk(true); setTab('ask'); }}><MessageCircleQuestion aria-hidden /> Why?</button>}
+                {tab !== 'look' && <WhyMate key={fen} fen={fen} user={null} />}
+              </div>
+            </MoveCard>
+          )}
+        </div>
+
+        <Segmented<Tab>
+          label="View"
+          value={tab}
+          onChange={(value) => { setTab(value); setAutoAsk(false); stopPointing(); }}
+          options={[{ value: 'moves', label: 'Moves' }, { value: 'look', label: 'Look' }, { value: 'ask', label: 'Coach' }]}
+        />
+        {tab === 'moves' ? (
+          <MoveList line={line} labels={labels} current={onMain ? ply : -1} onSelect={goMain} pointable />
+        ) : (
+          <div className="panel-scroll">
+            {tab === 'look' ? (
+              <LookCard fen={fen} user={null} last={lastMoveAt(shown, ply)} />
+            ) : (
+              <CoachPanel
+                key={contextKey(talk)}
+                threadKey={`learn|${contextKey(talk)}`}
+                context={talk}
+                suggestions={['What should I look at in this position?', 'How can I use this idea in my own games?']}
+                onPlay={follow(talk)}
+                autoAsk={autoAsk}
+              />
+            )}
+          </div>
+        )}
+        <div className="panel-foot tools">
+          <StepButtons ply={ply} last={shown.plies.length} onStep={go} />
+          <div className="tool-row">
+            <button aria-pressed={playing} onClick={togglePlaying}>{playing ? <Pause aria-hidden /> : <Play aria-hidden />}{playing ? 'Pause' : 'Watch'}</button>
+            <button onClick={onFind}><Target aria-hidden />Find the moves</button>
+            <button onClick={() => setPlayingOn(true)} disabled={finished(fen) !== null}><Swords aria-hidden />Play on</button>
+            <button onClick={() => setFlipped(!flipped)}><ArrowLeftRight aria-hidden />Turn</button>
+          </div>
+        </div>
+      </aside>
+      {playingOn && (
+        <PlayOn from={{ startFen: shown.startFen, plies: shown.plies.slice(0, ply) }} color={hero} opponent={null} onClose={() => setPlayingOn(false)} />
+      )}
+    </div>
+  );
+}
+
+/** What a move is about: the note on it, or else what can be seen on the board. */
+function MoveCard({ show, ply, onPlay, children }: { show: Show; ply: number; onPlay: (move: LinkedMove) => void; children: ReactNode }) {
+  const { line, notes, key } = show;
+  const [before, after] = [fenAt(line, ply - 1), fenAt(line, ply)];
+  const { uci, san } = line.plies[ply - 1]!;
+  const note = notes[ply - 1];
+  const said = useMemo(
+    () => (note ? null : describe(before, line.plies.slice(ply - 1, ply + 8).map((p) => p.uci), lastMoveAt(line, ply - 1))),
+    [note, before, line, ply],
+  );
+  return (
+    <div className="card verdict-card">
+      <h3>
+        {key === ply - 1 && <Glyph label="brilliant" />}
+        <MoveName move={{ fen: before, uci }}>{moveLabel(line, ply - 1)}{san}</MoveName>
+        {key === ply - 1 && <span>The famous move</span>}
+      </h3>
+      {note ? <Answer text={note} starts={[after, before]} onPlay={onPlay} /> : said && <p><Say said={said} /></p>}
+      {children}
+    </div>
+  );
+}

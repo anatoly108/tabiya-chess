@@ -2,17 +2,21 @@
 // Usage: node scripts/build-puzzles.ts <lichess_db_puzzle.csv, or the first part of it>
 import { createReadStream, writeFileSync } from 'node:fs';
 import { createInterface } from 'node:readline';
-import { attacks, between, ray } from 'chessops/attacks';
+import { attacks, between, kingAttacks, ray } from 'chessops/attacks';
 import type { Chess } from 'chessops/chess';
 import type { NormalMove, Role } from 'chessops/types';
-import { parseUci } from 'chessops/util';
+import { opposite, parseUci, squareFile, squareRank } from 'chessops/util';
 import { positionFromFen } from '../src/chess/core.ts';
+import { MATES } from '../src/data/mates.ts';
 
 const PER_THEME = 90;
 const THEMES = [
   'mateIn1', 'mateIn2', 'mateIn3', 'backRankMate', 'smotheredMate',
   'hangingPiece', 'fork', 'pin', 'skewer', 'discoveredAttack', 'trappedPiece',
 ];
+/** Checkmate patterns for the gallery. They choose after the others, which therefore stay as they are. */
+const PER_MATE = 40;
+const NAMED = MATES.map(({ id }) => id).filter((id) => !THEMES.includes(id));
 const MAX_RATING: Record<string, number> = { mateIn3: 1500, smotheredMate: 1500, skewer: 1400, discoveredAttack: 1400, trappedPiece: 1500 };
 
 const VALUE: Record<Role, number> = { pawn: 1, knight: 3, bishop: 3, rook: 5, queen: 9, king: 100 };
@@ -59,8 +63,47 @@ function shows(theme: string, fen: string, moves: string): boolean {
   return check(before, after, first!, next);
 }
 
+/** Patterns the database has no name for, told by the position on the board at the end. */
+const SHAPES: Record<string, (mated: Chess, to: number) => boolean> = {
+  // The queen right next to the king, protected.
+  helperMate: (pos, to) => {
+    const king = pos.board.kingOf(pos.turn)!;
+    return pos.board.getRole(to) === 'queen' && kingAttacks(king).has(to) && guarded(pos, to) && !SHAPES['scholarsMate']!(pos, to);
+  },
+  // The same on f7 or f2, with the king still at home.
+  scholarsMate: (pos, to) => {
+    const king = pos.board.kingOf(pos.turn)!;
+    const [home, weak] = pos.turn === 'black' ? [60, 53] : [4, 13];
+    return king === home && to === weak && pos.board.getRole(to) === 'queen';
+  },
+  // Check along the edge, and one more rook or queen that covers the whole line next to it.
+  ladderMate: (pos, to) => {
+    const king = pos.board.kingOf(pos.turn)!;
+    const heavy = (square: number) => ['rook', 'queen'].includes(pos.board.getRole(square) ?? '');
+    if (!heavy(to) || kingAttacks(king).has(to)) return false;
+    return [squareRank, squareFile].some((lineOf) => {
+      const line = lineOf(king);
+      if (lineOf(to) !== line || (line !== 0 && line !== 7)) return false;
+      const next = line ? 6 : 1;
+      const ways = [...kingAttacks(king)].filter((square) => lineOf(square) === next);
+      return [...pos.board[opposite(pos.turn)]].some(
+        (square) => square !== to && heavy(square) && lineOf(square) === next && !ways.includes(square) &&
+          ways.every((way) => !pos.board.has(way) && attacks(pos.board.get(square)!, square, pos.board.occupied).has(way)),
+      );
+    });
+  },
+};
+
+function ends(theme: string, fen: string, moves: string): boolean {
+  const pos = positionFromFen(fen);
+  const all = moves.split(' ').map((uci) => parseUci(uci) as NormalMove);
+  for (const move of all) pos.play(move);
+  return pos.isCheckmate() && (SHAPES[theme]?.(pos, all.at(-1)!.to) ?? true);
+}
+
 type Puzzle = [id: string, fen: string, moves: string, rating: number];
 const pools = new Map<string, Puzzle[]>(THEMES.map((theme) => [theme, []]));
+const mates = new Map<string, Puzzle[]>(NAMED.map((theme) => [theme, []]));
 
 const rows = createInterface({ input: createReadStream(process.argv[2]!) });
 let first = true;
@@ -78,17 +121,28 @@ for await (const row of rows) {
       pools.get(theme)!.push([id!, fen!, moves!, Number(rating)]);
     }
   }
+  // Short enough to see the picture at the end from the start.
+  if (Number(rating) > 1500 || !tags.some((tag) => /^mateIn[123]$/.test(tag))) continue;
+  const named = NAMED.filter((theme) => tags.includes(theme));
+  // One puzzle shows one pattern. Whatever has a name of its own is not a plain protected queen.
+  const fits = named.length ? named : tags.includes('backRankMate') || tags.includes('smotheredMate') ? [] : Object.keys(SHAPES);
+  if (named.length > 1) continue;
+  for (const theme of fits) if (ends(theme, fen!, moves!)) mates.get(theme)!.push([id!, fen!, moves!, Number(rating)]);
 }
 
 const used = new Set<string>();
 const out: Record<string, Puzzle[]> = {};
-// Rare themes choose first so a shared puzzle does not leave them short.
-for (const [theme, pool] of [...pools].sort((a, b) => a[1].length - b[1].length)) {
-  const free = pool.filter(([id]) => !used.has(id)).sort((a, b) => a[3] - b[3]);
-  const count = Math.min(PER_THEME, free.length);
-  // Spread evenly over the rating range, easiest first.
-  out[theme] = Array.from({ length: count }, (_, i) => free[Math.floor((i * free.length) / count)]!);
-  for (const [id] of out[theme]) used.add(id);
-  console.log(theme, pool.length, '→', count, `(${out[theme][0]?.[3]}–${out[theme].at(-1)?.[3]})`);
+/** Rare themes choose first so a shared puzzle does not leave them short. */
+function pick(from: Map<string, Puzzle[]>, most: number) {
+  for (const [theme, pool] of [...from].sort((a, b) => a[1].length - b[1].length)) {
+    const free = pool.filter(([id]) => !used.has(id)).sort((a, b) => a[3] - b[3]);
+    const count = Math.min(most, free.length);
+    // Spread evenly over the rating range, easiest first.
+    out[theme] = Array.from({ length: count }, (_, i) => free[Math.floor((i * free.length) / count)]!);
+    for (const [id] of out[theme]) used.add(id);
+    console.log(theme, pool.length, '→', count, `(${out[theme][0]?.[3]}–${out[theme].at(-1)?.[3]})`);
+  }
 }
-writeFileSync('src/data/puzzles.json', JSON.stringify(Object.fromEntries(THEMES.map((t) => [t, out[t]]))));
+pick(pools, PER_THEME);
+pick(mates, PER_MATE);
+writeFileSync('src/data/puzzles.json', JSON.stringify(Object.fromEntries([...THEMES, ...NAMED].map((t) => [t, out[t]]))));

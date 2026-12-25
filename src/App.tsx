@@ -1,6 +1,7 @@
-import { BookOpenCheck, Dumbbell, LibraryBig, Pause, Play, Settings2, Swords } from 'lucide-react';
+import { BookOpenCheck, Dumbbell, GraduationCap, LibraryBig, Pause, Play, Settings2, Swords } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { useCoach } from './coach/store.ts';
+import { LearnPage } from './learn/LearnPage.tsx';
 import { startController } from './play/controller.ts';
 import { catchUp as catchUpGames } from './play/saved.ts';
 import { PlayPage } from './play/PlayPage.tsx';
@@ -21,13 +22,14 @@ const PAGES = [
   { id: 'play', path: '/', label: 'Play', Icon: Swords },
   { id: 'review', path: '/review', label: 'Review', Icon: BookOpenCheck },
   { id: 'practice', path: '/practice', label: 'Practice', Icon: Dumbbell },
+  { id: 'learn', path: '/learn', label: 'Learn', Icon: GraduationCap },
   { id: 'games', path: '/games', label: 'Games', Icon: LibraryBig },
   { id: 'settings', path: '/settings', label: 'Settings', Icon: Settings2 },
 ];
 
 export function App() {
   const [state, setState] = useState<'loading' | 'ready' | string>('loading');
-  const { page, id, search } = useRoute();
+  const { page, id, item, search } = useRoute();
   const [planNotice, setPlanNotice] = useState(false);
   const dropping = useImportAnywhere();
   const signIn = search.get('chatgpt');
@@ -125,6 +127,8 @@ export function App() {
           <ReviewPage key={id} id={id} />
         ) : page === 'practice' ? (
           <PracticePage key={id} deck={id} />
+        ) : page === 'learn' ? (
+          <LearnPage section={id} item={item} />
         ) : page === 'rivals' ? (
           <RivalsPage name={id} />
         ) : page === 'games' ? (

@@ -44,6 +44,12 @@ The app opens at <http://127.0.0.1:4640>. Another port: `PORT=5000 npm start`.
   990 puzzles on eleven basic patterns. Any move that forces checkmate counts, and you are told
   when there is a quicker one. Choose how long the checkmates may be (3 moves to start with).
   *Done before* keeps every exercise you finished, to replay as often as you like.
+- **Learn.** Thirty famous games, told for beginners: watch them, or sit in the winner's chair and
+  find the moves. Twenty-two checkmates to know by sight, each with a bare example and forty
+  positions from real games. Five endgames that beginners let slip (two rooks, the queen, one
+  rook, king and pawn, holding the draw), dealt anew every time against a defender who makes no
+  mistakes, with the method, hints and a *Show me*. And the positions from your own games that were
+  as good as won, to play out once more.
 - **Coach.** Ask why a move is good or bad in your own words. It uses your ChatGPT plan,
   with GPT-6.2 Sol at high effort where the account has it; change both in Settings. Stockfish
   works out the facts, the model explains them.
@@ -79,10 +85,12 @@ npm run test:e2e    # plays in Chrome with a temporary data folder
 | `src/chess/`, `src/engine/`, `src/review/`, `src/bot/` | Rules, Stockfish and Maia, analysis, the bot |
 | `src/look/` | Ways to look at a position |
 | `src/rivals/` | Studying an opponent, and the rematch |
-| `src/data/` | Opening lessons, opening book, puzzles |
+| `src/learn/` | Famous games, checkmates, endgames |
+| `src/data/` | Opening lessons, opening book, puzzles, famous games, checkmates |
 | `src/play/`, `src/review/`, `src/practice/`, `src/games/`, `src/coach/`, `src/settings/` | Screens (React) |
 
-`npm run openings` rebuilds the opening book from `data/openings-src`.
+`npm run openings` rebuilds the opening book from `data/openings-src`. `scripts/build-puzzles.ts`
+picks the puzzles out of the Lichess collection.
 
 ## Credits
 
@@ -94,6 +102,8 @@ npm run test:e2e    # plays in Chrome with a temporary data folder
   [chessops](https://github.com/niklasf/chessops), GPLv3
 - [Lichess](https://database.lichess.org) puzzles and
   [opening names](https://github.com/lichess-org/chess-openings), CC0
+- The moves of the famous games were checked against the collections of
+  [PGN Mentor](https://www.pgnmentor.com) and Wikipedia; the texts are our own
 - Games come from chess.com's
   [public data service](https://www.chess.com/news/view/published-data-api). Tabiya is not affiliated
   with chess.com.

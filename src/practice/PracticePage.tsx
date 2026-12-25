@@ -14,7 +14,8 @@ import { LABELS } from '../ui/labels.tsx';
 import { CardView } from './CardView.tsx';
 import { DonePage } from './DonePage.tsx';
 import { KINDS, dealCards, due, inReach, keyOf, type Card } from './cards.ts';
-import { PATTERNS } from './patterns.ts';
+import { PATTERNS, patternById } from './patterns.ts';
+import { MATES } from '../data/mates.ts';
 
 export function PracticePage({ deck }: { deck: string | null }) {
   return deck === 'done' ? <DonePage /> : deck ? <Session deck={deck} /> : <Decks />;
@@ -196,7 +197,9 @@ function Session({ deck }: { deck: string }) {
   }, [deck, loaded, round]);
 
   const title =
-    deck === 'today' ? 'Today’s ten' : (KINDS.find((k) => k.kind === deck)?.name ?? PATTERNS.find((p) => p.id === deck)?.name ?? 'Practice');
+    deck === 'today' ? 'Today’s ten' : (KINDS.find((k) => k.kind === deck)?.name ?? patternById(deck)?.name ?? 'Practice');
+  /** The checkmate patterns are taught on a page of their own. */
+  const taught = MATES.some((m) => m.id === deck);
   if (!cards) return <div className="page" aria-busy="true" />;
   const card = cards[index];
   if (!card)
@@ -207,6 +210,7 @@ function Session({ deck }: { deck: string }) {
         <p>{!cards.length ? 'Import some games, or pick a pattern instead.' : !cards.some((c) => c.from === 'game') ? 'The ones you missed stay in the deck until you solve them.' : results.every(Boolean) ? 'Your own positions come back later, to make sure they stick.' : 'The ones you missed will come back sooner.'}</p>
         <div className="row">
           {cards.length > 0 && <button className="button primary" onClick={() => setRound(round + 1)}>Keep going</button>}
+          {taught && <Link to="/learn/mates" className="button">All checkmates</Link>}
           <Link to="/practice" className="button">All practice</Link>
         </div>
       </div>
@@ -216,7 +220,7 @@ function Session({ deck }: { deck: string }) {
       key={keyOf(card)}
       card={card}
       title={title}
-      back="/practice"
+      back={taught ? `/learn/mates/${deck}` : '/practice'}
       place={
         <div className="session-dots" aria-label={`Exercise ${index + 1} of ${cards.length}`}>
           {cards.map((_, i) => (

@@ -1,0 +1,65 @@
+import { ArrowRight } from 'lucide-react';
+import type { ReactNode } from 'react';
+import { useSettings } from '../state/settings.ts';
+import { Link } from '../ui/bits.tsx';
+import { MATES } from '../data/mates.ts';
+import { ClassicPage, ClassicTile, ClassicsPage, useClassics } from './Classics.tsx';
+import { EndgamesPage, EndingPage, EndingTile } from './Endgames.tsx';
+import { ENDINGS } from './endgames.ts';
+import { MatePage, MateTile, MatesPage } from './Mates.tsx';
+
+export function LearnPage({ section, item }: { section: string | null; item: string | null }) {
+  switch (section) {
+    case 'games':
+      return item ? <ClassicPage key={item} id={item} /> : <ClassicsPage />;
+    case 'mates':
+      return item ? <MatePage key={item} id={item} /> : <MatesPage />;
+    case 'endgames':
+      return item ? <EndingPage key={item} id={item} /> : <EndgamesPage />;
+    default:
+      return <Hub />;
+  }
+}
+
+/** Something new from every part. */
+function Hub() {
+  const classics = useClassics();
+  const lessons = useSettings((s) => s.lessons);
+  const fresh = classics?.filter(({ id }) => !lessons[`game:${id}`]) ?? [];
+  const newMates = MATES.filter(({ id }) => !lessons[`mate:${id}`]);
+  return (
+    <div className="page wide">
+      <header className="page-head">
+        <h1>Learn</h1>
+      </header>
+      <Part title="Famous games" about="Watch them, or find the winner’s moves yourself." to="/learn/games" all={`All ${classics?.length ?? ''}`}>
+        <div className="tiles first-row">
+          {(fresh.length ? fresh : (classics ?? [])).slice(0, 6).map((classic) => <ClassicTile key={classic.id} classic={classic} />)}
+        </div>
+      </Part>
+      <Part title="Checkmates to know by sight" about="See the picture, understand it, then find it in real games." to="/learn/mates" all={`All ${MATES.length}`}>
+        <div className="tiles first-row">
+          {(newMates.length ? newMates : MATES).slice(0, 6).map((mate) => <MateTile key={mate.id} mate={mate} />)}
+        </div>
+      </Part>
+      <Part title="Endgames" about="Win what is won, against a defender who makes no mistakes." to="/learn/endgames" all={`All ${ENDINGS.length}`}>
+        <div className="tiles first-row">{ENDINGS.map((lesson) => <EndingTile key={lesson.id} lesson={lesson} />)}</div>
+      </Part>
+    </div>
+  );
+}
+
+function Part({ title, about, to, all, children }: { title: string; about: string; to: string; all: string; children: ReactNode }) {
+  return (
+    <section>
+      <header className="section-head">
+        <div>
+          <h2>{title}</h2>
+          <small>{about}</small>
+        </div>
+        <Link to={to} className="button">{all} <ArrowRight aria-hidden /></Link>
+      </header>
+      {children}
+    </section>
+  );
+}
