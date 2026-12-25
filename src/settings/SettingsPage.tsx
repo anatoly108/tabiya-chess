@@ -26,7 +26,7 @@ export function SettingsPage() {
 }
 
 const EFFORTS: Record<string, string> = {
-  none: 'None', minimal: 'Minimal', low: 'Low', medium: 'Medium', high: 'High', xhigh: 'Extra high', max: 'Max', ultra: 'Ultra',
+  none: 'None', minimal: 'Minimal', low: 'Low', medium: 'Medium', high: 'High', xhigh: 'Extra high', max: 'Max', ultra: 'Ultra', persistent: 'Persistent',
 };
 
 function CoachSettings() {

@@ -31,8 +31,8 @@ The app opens at <http://127.0.0.1:4640>. Another port: `PORT=5000 npm start`.
   checkmates, blunders and missed chances. You get to find the better move before you see it.
 - **Practice.** Those moments come back as exercises, spaced out as you get them right, next to
   990 puzzles on eleven basic patterns.
-- **Coach.** Ask why a move is good or bad in your own words. It uses your ChatGPT plan; you
-  choose the model and the reasoning effort in Settings. Stockfish works out the facts, the model
+- **Coach.** Ask why a move is good or bad in your own words. It uses your ChatGPT plan,
+  with GPT-6.2 Sol at high effort where the account has it; change both in Settings. Stockfish works out the facts, the model
   explains them.
 
 PGN export (copy or file) is on every game. Parallel games are saved in it as variations.

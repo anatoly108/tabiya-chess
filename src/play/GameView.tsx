@@ -310,7 +310,16 @@ function ParallelBar({ session, game }: { session: Session; game: LiveGame }) {
         A copy of {parent.parent ? parent.name : 'your game'}
         {last ? ` after ${moveLabel(game.line, game.fork - 1)}${last.san}` : ' from the start'}. Nothing here changes it.
       </p>
-      <Switch checked={game.both} onChange={usePlay.getState().setBoth}>Move both sides myself</Switch>
+      <Switch
+        checked={game.both}
+        onChange={(both) => {
+          usePlay.getState().setBoth(both);
+          // On a phone this switch is below the board, and the next thing to do is on it.
+          scrollTo({ top: 0, behavior: 'smooth' });
+        }}
+      >
+        Move both sides myself
+      </Switch>
       <div className="row">
         <button className="button" onClick={() => switchGame(() => usePlay.getState().switchTo(game.parent!))}><ArrowLeft aria-hidden /> Back to {parent.parent ? parent.name : 'your game'}</button>
         <button className="icon-button" aria-label={`Delete ${game.name}`} title="Delete this parallel game" onClick={() => switchGame(() => usePlay.getState().drop(game.id))}><Trash2 /></button>

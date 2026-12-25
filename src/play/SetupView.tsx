@@ -16,6 +16,7 @@ const CLOCKS: { value: string; label: string; clock: Clock }[] = [
   { value: 'none', label: 'No clock', clock: null },
   { value: '5', label: '5 min', clock: { initial: 300, increment: 0 } },
   { value: '10', label: '10 min', clock: { initial: 600, increment: 0 } },
+  { value: '10+5', label: '10 + 5', clock: { initial: 600, increment: 5 } },
   { value: '15', label: '15 + 10', clock: { initial: 900, increment: 10 } },
 ];
 
@@ -167,7 +168,7 @@ export function SetupView() {
                 <legend>Time</legend>
                 <Segmented
                   label="Time"
-                  value={CLOCKS.find((c) => c.clock?.initial === setup.clock?.initial)?.value ?? 'none'}
+                  value={CLOCKS.find((c) => c.clock?.initial === setup.clock?.initial && c.clock?.increment === setup.clock?.increment)?.value ?? 'none'}
                   onChange={(value) => changeSetup({ clock: CLOCKS.find((c) => c.value === value)!.clock })}
                   options={CLOCKS.map(({ value, label }) => ({ value, label }))}
                 />

@@ -4,7 +4,7 @@ import type { CoachErrorCode } from '../../shared/types.ts';
 import { fenAfter, sanOf } from '../chess/core.ts';
 import { Link } from '../ui/bits.tsx';
 import { questionFor, type CoachContext } from './facts.ts';
-import { linkMoves, type LinkedMove } from './links.ts';
+import { moveReader, type LinkedMove } from './links.ts';
 import { EMPTY_THREAD, useCoach } from './store.ts';
 
 const ERRORS: Record<CoachErrorCode, { text: string; action: 'settings' | 'usage' | 'retry' }> = {
@@ -167,13 +167,14 @@ function Answer({
   onPlay?: ((move: LinkedMove) => void) | undefined;
 }) {
   const paragraphs = text.split(/\n+/).filter((p) => p.trim());
+  const read = moveReader(starts);
   return (
     <div className="answer">
       {paragraphs.map((paragraph, i) => {
         const remember = /^\**Remember:?\**:?\s*/i.exec(paragraph);
         const bullet = /^\s*(?:[-*•]|\d+[.)])\s+(?=\S)/.exec(paragraph);
         const body = paragraph.slice(remember?.[0].length ?? bullet?.[0].length ?? 0);
-        const content = linkMoves(body.replaceAll('**', '').replaceAll('`', ''), starts).map((piece, j) =>
+        const content = read(body.replaceAll('**', '').replaceAll('`', '')).map((piece, j) =>
           typeof piece === 'string' ? (
             piece
           ) : (

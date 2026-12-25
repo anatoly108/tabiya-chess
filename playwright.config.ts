@@ -5,7 +5,7 @@ export default defineConfig({
   globalSetup: './tests/e2e/build.ts',
   timeout: 45_000,
   expect: { timeout: 10_000 },
-  workers: 4,
+  workers: 3,
   fullyParallel: true,
   reporter: 'list',
   use: {

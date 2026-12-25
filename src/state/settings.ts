@@ -52,7 +52,8 @@ const DEFAULTS: Settings = {
     guide: 'show',
     elo: 500,
     style: 'balanced',
-    clock: null,
+    // 10 minutes and 5 seconds a move: enough time to think.
+    clock: { initial: 600, increment: 5 },
     alarm: true,
   },
 };

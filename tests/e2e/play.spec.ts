@@ -125,7 +125,8 @@ test('asks before resigning', async ({ page }) => {
 const START = 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1';
 
 test('forgets a queued move when the user takes back or changes games', async ({ page }) => {
-  await openPosition(page, START);
+  // The strongest bot takes its time outside the opening book, which leaves room for a queued move.
+  await openPosition(page, 'rnbqkbnr/1ppppppp/8/8/8/8/1PPPPPPP/RNBQKBNR w KQkq - 0 1', { elo: 3200 });
   await clickMove(page, 'e2e4');
   await clickMove(page, 'd2d4');
   await expect(page.locator('cg-board square.current-premove:visible')).toHaveCount(2);
@@ -245,9 +246,8 @@ test.describe('on a phone', () => {
 
     // The answer to a button shows up between the board and the buttons.
     await page.getByRole('button', { name: 'Look', exact: true }).click();
-    const card = (await page.locator('.look').boundingBox())!;
-    const foot = (await page.locator('.tools').boundingBox())!;
-    expect(card.y).toBeLessThan(foot.y - 60);
+    const top = async (selector: string) => (await page.locator(selector).boundingBox())!.y;
+    await expect.poll(async () => (await top('.tools')) - (await top('.look'))).toBeGreaterThan(60);
 
     await page.getByRole('tab', { name: 'Original' }).click();
     const from = await squareAt(page, 'g1');
