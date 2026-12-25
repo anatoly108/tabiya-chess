@@ -1,7 +1,7 @@
 // What a move did, in one or two plain sentences, straight from the analysis.
 import { opposite, sanLine, sanOf, turnOf } from '../chess/core.ts';
 import { fenAt, type GameLine } from '../chess/game.ts';
-import { describe, describeMove, materialSwing, pointsInWords } from '../chess/tactics.ts';
+import { describe, describeLine, materialSwing, pointsInWords } from '../chess/tactics.ts';
 import type { Review } from './analyse.ts';
 
 const NAME = { white: 'White', black: 'Black' };
@@ -24,7 +24,8 @@ export function explain(line: GameLine, review: Review, ply: number): string {
   const them = NAME[opposite(turnOf(fen))];
   const previous = ply > 0 ? { fen: fenAt(line, ply - 1), uci: line.plies[ply - 1]!.uci } : null;
   const better = best[0] && best[0] !== played.uci ? sanOf(fen, best[0]) : null;
-  const does = better ? (describeMove(fen, best[0]!, previous) ?? (payoff(fen, best) || describe(fen, best[0]!, previous))) : null;
+  const does = better ? (describeLine(fen, best, previous) ?? (payoff(fen, best) || describe(fen, best, previous))) : null;
+  const did = () => describe(fen, [played.uci, ...next], previous) ?? '';
   const betterText = better ? `Better was ${better}. ${does ?? ''}`.trim() : '';
 
   if (move.missedMate !== null) {
@@ -43,16 +44,16 @@ export function explain(line: GameLine, review: Review, ply: number): string {
     case 'blunder':
     case 'mistake':
     case 'inaccuracy': {
-      const why = answer ? (describeMove(played.fen, answer, { fen, uci: played.uci }) ?? payoff(played.fen, next)) : '';
+      const why = answer ? (describeLine(played.fen, next, { fen, uci: played.uci }) ?? payoff(played.fen, next)) : '';
       return why ? `${them} can answer ${sanOf(played.fen, answer!)}. ${why} ${betterText}` : betterText;
     }
     case 'brilliant':
-      return `Gives up a piece, and it works. ${describe(fen, played.uci, previous) ?? ''}`.trim();
+      return `Gives up a piece, and it works. ${did()}`.trim();
     case 'great':
-      return `The only move that keeps this result. ${describe(fen, played.uci, previous) ?? ''}`.trim();
+      return `The only move that keeps this result. ${did()}`.trim();
     case 'forced':
       return 'The only legal move.';
     default:
-      return describe(fen, played.uci, previous) ?? '';
+      return did();
   }
 }

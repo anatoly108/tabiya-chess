@@ -22,7 +22,8 @@ import { deal, useBook } from './SetupView.tsx';
 import { activeGame, botName, floorOf, sessionPgn, sharedMoves, usePlay, type LiveGame, type Session } from './store.ts';
 
 type Tool = 'none' | 'look' | 'ask';
-type Hint = { fen: string; uci: string; step: 1 | 2 };
+/** `line` is what the engine expects after the move. */
+type Hint = { fen: string; uci: string; line: string[]; step: 1 | 2 };
 
 /** The move before `ply`, with the position it was played in. */
 const moveBefore = (line: GameLine, ply: number): Previous =>
@@ -76,14 +77,17 @@ export function GameView({ session }: { session: Session }) {
     shapes.push({ from: hint.uci.slice(0, 2), ...(hint.step === 2 ? { to: hint.uci.slice(2, 4) } : {}), kind: 'hint' });
 
   const askHint = async () => {
+    if (tool === 'look') setTool('none');
+    setShown(null);
     if (hint && hint.fen === fen) return setHint({ ...hint, step: 2 });
     if (lessonMove) {
       usePlay.getState().patchGame(game.id, { clean: false });
-      return setHint({ fen, uci: lessonMove.uci, step: 1 });
+      return setHint({ fen, uci: lessonMove.uci, line: [lessonMove.uci], step: 1 });
     }
     try {
-      const { best } = await liveEngine.search({ fen, limit: { nodes: 400_000 } });
-      if (best && fenAt(activeGame(usePlay.getState().session!).line, ply) === fen) setHint({ fen, uci: best, step: 1 });
+      const { best, lines } = await liveEngine.search({ fen, limit: { nodes: 400_000 } });
+      const line = lines[0]?.pv[0] === best ? lines[0]!.pv : [best!];
+      if (best && fenAt(activeGame(usePlay.getState().session!).line, ply) === fen) setHint({ fen, uci: best, line, step: 1 });
     } catch {
       toast('The engine could not find a hint. Try again.', true);
     }
@@ -216,7 +220,7 @@ export function GameView({ session }: { session: Session }) {
                   <p>
                     {hint.step === 1
                       ? `Look at your ${positionFromFen(fen).board.getRole(squareIndex(hint.uci))} on ${hint.uci.slice(0, 2)}.`
-                      : `${sanOf(fen, hint.uci)}. ${describe(fen, hint.uci, moveBefore(line, ply)) ?? 'It improves your position more than anything else.'}`}
+                      : `${sanOf(fen, hint.uci)}. ${describe(fen, hint.line, moveBefore(line, ply)) ?? 'It improves your position more than anything else.'}`}
                   </p>
                   <div className="row">
                     {hint.step === 1 && <button className="button" onClick={() => void askHint()}>Show the move</button>}
@@ -241,7 +245,7 @@ export function GameView({ session }: { session: Session }) {
           <div className="tool-row">
             <button onClick={takeBack} disabled={count <= floorOf(session, game) && !game.end}><Undo2 aria-hidden />Take back</button>
             <button onClick={() => void askHint()} disabled={!usersTurn || !live || !!pause || !!showing}><Lightbulb aria-hidden />Hint</button>
-            <button aria-pressed={tool === 'look'} onClick={() => { setTool(tool === 'look' ? 'none' : 'look'); setShown(null); }} disabled={!!game.end}><Eye aria-hidden />Look</button>
+            <button aria-pressed={tool === 'look'} onClick={() => { setTool(tool === 'look' ? 'none' : 'look'); setShown(null); setHint(null); }} disabled={!!game.end}><Eye aria-hidden />Look</button>
             <button aria-pressed={tool === 'ask'} onClick={() => setTool(tool === 'ask' ? 'none' : 'ask')}><MessageCircleQuestion aria-hidden />Ask</button>
             <button onClick={() => switchGame(usePlay.getState().split)} title="Copy this position and play it separately"><GitFork aria-hidden />Parallel</button>
             <MoreMenu

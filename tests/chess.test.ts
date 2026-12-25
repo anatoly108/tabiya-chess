@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { epdOfFen, legalMoves, parseSanLine, numberedLine, positionFromFen, INITIAL_FEN } from '../src/chess/core.ts';
 import { endOf, epds, extend, lastFen, newLine } from '../src/chess/game.ts';
 import { detectSide, exportPgn, importPgn, toNewGame } from '../src/chess/pgn.ts';
-import { describeMove, describePlan, exchange, loosePieces, materialSwing, moveFacts, scan } from '../src/chess/tactics.ts';
+import { describe as sentence, describeMove, describePlan, exchange, loosePieces, materialSwing, moveFacts, scan } from '../src/chess/tactics.ts';
 import { LESSONS } from '../src/data/repertoire.ts';
 import { lineFromSan, loadBook } from './helpers.ts';
 import { parseSquare } from 'chessops/util';
@@ -185,6 +185,13 @@ describe('tactics', () => {
     expect(materialSwing(fen, ['f3d4'])).toBe(1);
     expect(materialSwing(fen, ['f3d4', 'c6d4'])).toBe(1);
     expect(materialSwing(fen, ['f3d4', 'c6d4', 'd1d4'])).toBe(1);
+  });
+
+  it('only says a capture wins something when the line keeps it', () => {
+    // 4.dxe5 in the Philidor: Black takes on f3 first and has the pawn back.
+    const fen = lastFen(lineFromSan('e4 e5 Nf3 d6 d4 Bg4'));
+    expect(describeMove(fen, 'd4e5')).toBe('Wins the pawn on e5.');
+    expect(sentence(fen, ['d4e5', 'g4f3', 'd1f3', 'd6e5'])).toBe('Takes the pawn on e5.');
   });
 
   it('explains quiet moves by the rules of thumb', () => {

@@ -24,7 +24,7 @@ export function ExerciseCard({
   const { status, wrong, hint, next, exercise, line, side } = state;
   const over = status === 'solved' || status === 'revealed';
   const first = exercise.solution[0]!;
-  const said = describe(exercise.fen, first, exercise.lead);
+  const said = describe(exercise.fen, exercise.solution, exercise.lead);
   // The notation already says as much.
   const what = said === 'Gives check.' || said === 'It is checkmate.' ? null : said;
   return (

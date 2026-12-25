@@ -70,12 +70,13 @@ function threats(pos: Position, by: Color): string {
 
 const chance = (score: Score, side: Color) => `${Math.round(winChance(score, side))}%`;
 
-function moveEffects(fen: string, uci: string, previous: Previous): string {
+function moveEffects(fen: string, line: string[], previous: Previous): string {
+  const uci = line[0]!;
   const pos = positionFromFen(fen);
   const facts = moveFacts(pos, uci);
   if (!facts) return '';
   const notes: string[] = [];
-  const said = describe(fen, uci, previous);
+  const said = describe(fen, line, previous);
   if (said) notes.push(said);
   if (facts.attacks.length)
     notes.push(`After it, these enemy pieces can be won: ${facts.attacks.map((p) => `${p.role} ${p.square}`).join(', ')}.`);
@@ -122,7 +123,7 @@ export async function gatherFacts(
       ? { pv: known.line, score: known.score ?? ranked.find((r) => r.pv[0] === known.line[0])?.score ?? ranked[0]!.score }
       : ranked[0];
     if (best) {
-      const effects = moveEffects(fen, best.pv[0]!, context.previous);
+      const effects = moveEffects(fen, best.pv, context.previous);
       const swing = materialSwing(fen, best.pv.slice(0, 9));
       lines.push('');
       lines.push(`Best move: ${sanOf(fen, best.pv[0]!)}. Evaluation ${formatScore(best.score)} (${describeScore(best.score)}; ${cap(side)} wins about ${chance(best.score, side)}).`);
@@ -147,7 +148,7 @@ export async function gatherFacts(
         lines.push('');
         lines.push(`Move played instead: ${after[0]}. Evaluation after it ${formatScore(score)} (${describeScore(score)}; ${cap(side)} wins about ${chance(score, side)}).`);
         lines.push(`How the game would go on: ${numberedLine(fen, sanLine(fen, pv, 8))}`);
-        const effects = moveEffects(fen, context.played, context.previous);
+        const effects = moveEffects(fen, pv, context.previous);
         if (effects) lines.push(`What the played move does: ${effects}`);
         const swing = materialSwing(fen, pv.slice(0, 8));
         if (swing) lines.push(`Material change for ${cap(side)} by the end of that line: ${swing > 0 ? '+' : ''}${swing}.`);

@@ -277,10 +277,6 @@ export function describePlan(fen: string, uci: string): string | null {
   return null;
 }
 
-/** The sentence for a move, concrete if possible and about the plan if not. */
-export const describe = (fen: string, uci: string, previous?: Previous): string | null =>
-  describeMove(fen, uci, previous) ?? describePlan(fen, uci);
-
 const WORTH = [
   [9, 'a queen'],
   [5, 'a rook'],
@@ -310,3 +306,18 @@ export function materialSwing(fen: string, line: readonly string[]): number {
   }
   return lead() - before + pending;
 }
+
+/**
+ * The sentence for the first move of an engine line. A capture only "wins" something when the line
+ * keeps it; otherwise it just takes.
+ */
+export function describeLine(fen: string, line: readonly string[], previous?: Previous): string | null {
+  const text = line[0] ? describeMove(fen, line[0], previous) : null;
+  return text?.startsWith('Wins ') && line.length > 1 && materialSwing(fen, line.slice(0, 8)) <= 0
+    ? text.replace('Wins ', 'Takes ')
+    : text;
+}
+
+/** The same, falling back on what the move is for when nothing happens by force. */
+export const describe = (fen: string, line: readonly string[], previous?: Previous): string | null =>
+  describeLine(fen, line, previous) ?? (line[0] ? describePlan(fen, line[0]) : null);
