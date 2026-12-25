@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { StoredGame } from '../shared/types.ts';
 import { sanLine, sanOf } from '../src/chess/core.ts';
 import { ADVICE, HABIT_NAMES, clockAdvice, lessonOf, openingAdvice, stageAdvice } from '../src/you/advice.ts';
+import { addressOf, momentAt, notesOn, questionsOn, readPointers } from '../src/you/coach.ts';
 import { CAUSES, readGame, type CauseId } from '../src/you/facts.ts';
 import { examplesOf, familyOf, reportOf } from '../src/you/report.ts';
 import { MISTAKES, reviewedGame } from './reviewed.ts';
@@ -162,5 +163,53 @@ describe('the advice', () => {
     const cause = (id: CauseId, share: number) => ({ id, share, slips: [], trend: null });
     expect(lessonOf({ theirs: 0.2, causes: [cause('free', 0.4), cause('mate', 0.2), cause('hang', 0.2)] })).toMatch(/^60% .* chances of your own/);
     expect(lessonOf({ theirs: 0.3, causes: [cause('free', 0.3), cause('hang', 0.3), cause('other', 0.4)] })).toBeNull();
+  });
+});
+
+describe('what the coach is told', () => {
+  const report = reportOf(
+    read(
+      MISTAKES.hang({ day: '2026-12-01', opening: 'Italian Game: Two Knights', result: '0-1' }),
+      MISTAKES.trick({ day: '2026-12-02' }),
+      MISTAKES.mated({ day: '2026-12-03', opening: 'Italian Game', result: '0-1' }),
+      MISTAKES.mate({ day: '2026-12-04', opening: 'Italian Game', result: '0-1' }),
+    ),
+  )!;
+  const own = [{ name: 'Find their answer', about: 'Two moments.', to: '/practice/answer-hang', cause: 'hang' as const }];
+  const notes = notesOn(report, own, 'Practice so far: none.');
+
+  it('says every kind of mistake with moments and exercises that exist', () => {
+    const lines = notes.split('\n');
+    const line = (name: string) => lines.find((text) => text.startsWith(`- ${name}`))!;
+    for (const { id } of report.causes) expect(line(ADVICE[id].name)).toContain(ADVICE[id].ask);
+    expect(line('Pieces left to be taken')).toContain('Exercises: /practice/answer-hang, /practice/see/danger, /practice/see/safe.');
+    // Every address in the text is explained in the lists at the end.
+    const listed = new Set(lines.flatMap((text) => /^(\/\S+|game:\S+) /.exec(text)?.[1] ?? []));
+    for (const [address] of notes.matchAll(/(?<![\w/])(?:\/(?:practice|learn)\/[\w/-]*\w|game:[\w-]+)/g)) expect(listed).toContain(address);
+    expect(notes).toContain('White, Italian Game: 0 won, 0 drawn, 3 lost');
+    expect(notes).not.toMatch(/undefined|null|NaN/);
+  });
+
+  it('says what happened in a moment', () => {
+    const slip = (id: CauseId) => report.causes.find((cause) => cause.id === id)!.slips[0]!;
+    const said = (id: CauseId) => notes.split('\n').find((text) => text.startsWith(`${addressOf(slip(id))} `))!;
+    expect(said('hang')).toContain('1 December, playing White, move 3, a game the student lost. Played Nxe5. The opponent could answer dxe5. Takes back on e5 and comes out ahead: a knight for a pawn. Better was d4.');
+    expect(said('mated')).toContain('The opponent could answer Qh4#. It forces checkmate in 1. Better was e4.');
+    expect(said('mate')).toContain('Played d3. Better was Qxf7#. It forces checkmate in 1.');
+    expect(said('trick')).toContain('The opponent could answer Nxf7. Wins the pawn on f7. It also attacks the queen on d8 and the rook on h8. Better was d5.');
+    expect(momentAt(addressOf(slip('hang')), report)).toEqual({ slip: slip('hang'), path: `/review/${slip('hang').game.id}?ply=5` });
+    expect(momentAt('game:nobody-3', report)).toBeNull();
+    expect(momentAt('/practice/fork', report)).toBeNull();
+  });
+
+  it('offers questions about the opening that goes wrong', () => {
+    expect(questionsOn(report)[1]).toBe('Why do I lose so often with the Italian Game as White?');
+    expect(questionsOn({ ...report, openings: [] })).toHaveLength(3);
+  });
+
+  it('finds links in an answer, also while it is being written', () => {
+    expect(readPointers('Do [Fork](/practice/fork) and [this](game:abc-3).')).toEqual(['Do ', { text: 'Fork', to: '/practice/fork' }, ' and ', { text: 'this', to: 'game:abc-3' }, '.']);
+    for (const cut of ['Do [Fork', 'Do [Fork]', 'Do [Fork](', 'Do [Fork](/prac']) expect(readPointers(cut)).toEqual(['Do Fork']);
+    expect(readPointers('No links, but a list [1, 2] of them.')).toEqual(['No links, but a list [1, 2] of them.']);
   });
 });

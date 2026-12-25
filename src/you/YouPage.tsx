@@ -1,7 +1,7 @@
 import { Dumbbell, Lightbulb, Minus, Repeat, TrendingDown, TrendingUp } from 'lucide-react';
 import { useMemo, useRef, useState } from 'react';
 import type { Color } from '../../shared/types.ts';
-import { fenAfter, opposite, sanOf } from '../chess/core.ts';
+import { opposite } from '../chess/core.ts';
 import { LESSONS } from '../data/repertoire.ts';
 import { ChessCom } from '../games/ChessCom.tsx';
 import { leaveGame } from '../play/controller.ts';
@@ -12,12 +12,13 @@ import { useLibrary } from '../state/library.ts';
 import { navigate } from '../state/router.ts';
 import { useSettings } from '../state/settings.ts';
 import { Link, dayWithin } from '../ui/bits.tsx';
-import { MiniBoard } from '../ui/MiniBoard.tsx';
 import { ADVICE, clockAdvice, lessonOf, openingAdvice, stageAdvice, times } from './advice.ts';
 import { GameByGame, StageChart, StepChart } from './charts.tsx';
 import { deckId, toAnswer, toFix } from './decks.ts';
-import { isTheirs, type CauseId } from './facts.ts';
-import { FEWEST, examplesOf, type Cause, type Opening, type Report, type Seen } from './report.ts';
+import { AskCoach } from './AskCoach.tsx';
+import { Example } from './Example.tsx';
+import type { CauseId } from './facts.ts';
+import { FEWEST, examplesOf, type Cause, type Opening, type Report } from './report.ts';
 import { gamesToRead, useReport } from './store.ts';
 
 /** What the user's own games say about them, and what to do about it. */
@@ -100,6 +101,8 @@ function ReportPage({ report }: { report: Report }) {
           </div>
         </section>
       )}
+
+      <AskCoach report={report} />
 
       <div className="two">
         {next.steps.length > 0 && (
@@ -198,26 +201,6 @@ function Trend({ games, now, before }: NonNullable<Cause['trend']>) {
       <Icon aria-hidden />
       <span>{now < before ? 'Getting better' : now > before ? 'More often lately' : 'As often as before'}: {times(now)} in your last {games} games, {times(before)} in the {games} before.</span>
     </p>
-  );
-}
-
-/** One moment from a game. Pointing at it plays what the opponent could do, or what would have been better. */
-function Example({ slip }: { slip: Seen }) {
-  const { cause, fen, uci, reply, better, mateIn, ply, game } = slip;
-  const [played, setPlayed] = useState(false);
-  const theirs = isTheirs(cause);
-  const shown = theirs ? fenAfter(fen, [uci]) : fen;
-  const move = theirs ? reply[0]! : better!;
-  const name = sanOf(shown, move);
-  return (
-    <Link to={`/review/${game.id}?ply=${ply + 1}`} className="tile" onPointing={setPlayed}>
-      <MiniBoard fen={shown} orientation={game.side} move={move} played={played} />
-      <span>
-        <strong>You played {sanOf(fen, uci)}</strong>
-        <small className="tile-about">{theirs ? 'They could play' : mateIn ? 'There was' : 'Better was'} <b>{name}</b>{mateIn ? (mateIn === 1 ? ', checkmate' : `, checkmate in ${mateIn}`) : ''}</small>
-        <small>{game.opponent}, move {fen.split(' ')[5]}</small>
-      </span>
-    </Link>
   );
 }
 

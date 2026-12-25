@@ -1,21 +1,25 @@
-import type { StoredGame } from '../../shared/types.ts';
+import type { CoachRequest, StoredGame } from '../../shared/types.ts';
 import { importPgn } from '../../src/chess/pgn.ts';
 import type { Review } from '../../src/review/analyse.ts';
 import { reviewUpdate } from '../../src/review/summary.ts';
 import { MISTAKES } from '../reviewed.ts';
 import { expect, test } from './app.ts';
 import { clickMove, dragMove, pieceOn } from './board.ts';
+import { connect } from './chatgpt.ts';
 
-/** Puts games in the library that have been analysed already. */
-async function addReviewed(app: string, games: StoredGame[]) {
+/** Puts games in the library that have been analysed already, and says under which ids. */
+async function addReviewed(app: string, games: StoredGame[]): Promise<string[]> {
   const headers = { origin: app, 'content-type': 'application/json' };
+  const ids: string[] = [];
   for (const { id: identity, source, white, black, result, playedOn, opening, plies, side, pgn, review } of games) {
     const body = JSON.stringify({ source, white, black, result, playedOn, opening, plies, side, pgn, identity });
     const { id } = (await fetch(`${app}/api/games`, { method: 'POST', headers, body }).then((r) => r.json())) as { id: string };
     const update = reviewUpdate(importPgn(pgn).games[0]!.line, review as Review, side);
     const saved = await fetch(`${app}/api/games/${id}/review`, { method: 'PUT', headers, body: JSON.stringify(update) });
     expect(saved.ok).toBe(true);
+    ids.push(id);
   }
+  return ids;
 }
 
 const day = (n: number) => `2026-12-${String(n).padStart(2, '0')}`;
@@ -127,6 +131,49 @@ test('finds the opponent’s answer from their side, then the better move', asyn
   await page.locator('.own-openings li', { hasText: 'Philidor Defense' }).getByRole('button', { name: 'Practise' }).click();
   await expect(page.locator('.lesson-about')).toContainText('Your idea');
   await expect(page.locator('.board .cg-wrap')).toHaveClass(/orientation-white/);
+});
+
+test('the coach makes a plan with exercises to open and moments to look at', async ({ page, app }) => {
+  const ids = await addReviewed(app, GAMES);
+  const moment = `game:${ids[4]!.slice(0, 8)}-4`;
+  const asked: CoachRequest[] = [];
+  await connect(
+    page,
+    `Look at what they can take before you move.\n- Do [Is it safe there?](/practice/see/safe) every day.\n- Look at [move 3 on 5 December](${moment}) again, and not at [this](https://example.com) or [that](game:00000000-9).\nRemember: what can they take?`,
+    asked,
+  );
+  await page.goto('/you');
+  await expect(page.locator('.coach')).toBeVisible();
+  await page.getByRole('button', { name: 'What should I work on this week?' }).click();
+  await expect(page.locator('.plan .remember')).toHaveText('What can they take?');
+
+  const [first] = asked;
+  expect(first!.instructions).toContain('what their own games have in common');
+  const facts = first!.messages[0]!.text;
+  expect(facts).toContain('Pieces left to be taken');
+  expect(facts).toContain('/practice/answer-hang "Find their answer: pieces left to be taken": 2 of these moments');
+  expect(facts).toContain(`${moment} 5 December, playing White, move 3, a game the student won. Played Nxe5. The opponent could answer dxe5. Takes back on e5 and comes out ahead: a knight for a pawn. Better was d4.`);
+  expect(facts).toContain('My question: What should I work on this week?');
+
+  // Only addresses from the page become links. The moment is on a small board, which plays it.
+  await expect(page.locator('.plan .answer a')).toHaveText(['Is it safe there?', 'move 3 on 5 December']);
+  const tile = page.locator('.plan .tile');
+  await expect(tile).toHaveCount(1);
+  await expect(tile).toContainText('fifth, move 3');
+  await expect(tile.locator('.played')).toHaveCount(0);
+  await page.getByRole('link', { name: 'move 3 on 5 December' }).hover();
+  await expect(tile.locator('.played')).toHaveCount(1);
+
+  await page.getByRole('link', { name: 'Is it safe there?' }).last().click();
+  await expect(page).toHaveURL(/\/practice\/see\/safe$/);
+  await page.goBack();
+  await page.getByLabel('Your question').fill('And after that?');
+  await page.getByLabel('Your question').press('Enter');
+  await expect(page.locator('.plan')).toHaveCount(2);
+  expect(asked[1]!.messages.map(({ role }) => role)).toEqual(['user', 'assistant', 'user']);
+  await page.getByRole('button', { name: 'Start over' }).click();
+  await expect(page.locator('.plan')).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'What do I do well already?' })).toBeVisible();
 });
 
 test('without enough games it says what is missing', async ({ page, app }) => {

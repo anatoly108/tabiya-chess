@@ -47,7 +47,8 @@ The app opens at <http://127.0.0.1:4640>. Another port: `PORT=5000 npm start`.
 - **Your chess.** What your own games say about you: which kind of mistake costs you the most, with
   the moments to look at and the question to ask before a move; whether it gets better; what players
   of the next level do differently; when in a game it goes wrong, and whether that is haste. Then
-  practise exactly that, or turn the board round and find what they could have done to you.
+  practise exactly that, or turn the board round and find what they could have done to you. *Ask the
+  coach* knows all of it and makes a plan, with exercises to open and the moments it speaks of.
 - **Practice.** Those moments come back as exercises, spaced out as you get them right, next to
   990 puzzles on eleven basic patterns. Any move that forces checkmate counts, and you are told
   when there is a quicker one. Choose how long the checkmates may be (3 moves to start with).
@@ -84,9 +85,9 @@ Everything is in `~/.tabiya` (or `TABIYA_DATA_DIR`):
   at the choices in a position.
 
 The server listens on this computer only. What leaves it: what you ask the coach (your question and
-the position it is about, sent to OpenAI), usernames when it looks for games on chess.com, yours
-and those of the opponents you ask for a rematch, and the tournaments you open or search for on
-Lichess.
+the position it is about, or on *Your chess* the numbers on that page and the moments shown there,
+sent to OpenAI), usernames when it looks for games on chess.com, yours and those of the opponents
+you ask for a rematch, and the tournaments you open or search for on Lichess.
 
 ## Development
 

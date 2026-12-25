@@ -1,10 +1,18 @@
 import { create } from 'zustand';
 import type { CoachErrorCode, CoachMessage, CoachModel, CoachStatus } from '../../shared/types.ts';
-import { THREADS, liveEngine } from '../engine/browser.ts';
 import { ApiError, CoachFailure, api, askCoach } from '../state/api.ts';
-import { INSTRUCTIONS, gatherFacts, type CoachContext } from './facts.ts';
 
 export type Turn = { question: string; answer: string };
+
+/** What a conversation is about. */
+export type Topic = {
+  /** How to answer. */
+  instructions: string;
+  /** What the facts say something about, such as "the position". */
+  about: string;
+  /** Works out what the model has to know. */
+  facts: (signal: AbortSignal) => Promise<string>;
+};
 
 export type Thread = {
   turns: Turn[];
@@ -27,15 +35,18 @@ type CoachStore = {
   choose: (model: string, effort: string) => Promise<void>;
   signIn: (returnTo: string, switchAccount?: boolean) => Promise<void>;
   disconnect: () => Promise<boolean>;
-  ask: (key: string, context: CoachContext, question: string) => Promise<void>;
+  ask: (key: string, topic: Topic, question: string) => Promise<void>;
   stop: (key: string) => void;
+  /** Ends a conversation, so that the next question starts a new one. */
+  forget: (key: string) => void;
 };
 
 export const EMPTY_THREAD: Thread = { turns: [], pending: null, error: null, failed: null };
 const STORAGE = 'tabiya-answers';
 const KEEP = 80;
+/** How much of a long conversation goes along with the next question. */
+const LATEST = 12;
 
-const facts = new Map<string, string>();
 const aborts = new Map<string, AbortController>();
 
 function savedThreads(): Record<string, Thread> {
@@ -105,7 +116,7 @@ export const useCoach = create<CoachStore>((set, get) => {
       return revoked;
     },
 
-    async ask(key, context, question) {
+    async ask(key, topic, question) {
       if (get().threads[key]?.pending) return;
       const abort = new AbortController();
       aborts.set(key, abort);
@@ -114,24 +125,19 @@ export const useCoach = create<CoachStore>((set, get) => {
       const turns = get().threads[key]?.turns ?? [];
       let latest = '';
       try {
-        const about = `${key}|${context.user}`;
-        let known = facts.get(about);
-        if (!known) {
-          known = await gatherFacts(context, liveEngine, abort.signal, THREADS);
-          facts.set(about, known);
-        }
+        const facts = await topic.facts(abort.signal);
         patch(key, { pending: { ...pending, stage: 'thinking' } });
         // The facts lead the conversation once; later questions build on them.
         const messages: CoachMessage[] = [
-          ...turns.flatMap((turn): CoachMessage[] => [
+          ...turns.slice(-LATEST).flatMap((turn): CoachMessage[] => [
             { role: 'user', text: turn.question },
             { role: 'assistant', text: turn.answer },
           ]),
           { role: 'user', text: question },
         ];
-        messages[0] = { role: 'user', text: `Facts about the position:\n${known}\n\nMy question: ${messages[0]!.text}` };
+        messages[0] = { role: 'user', text: `Facts about ${topic.about}:\n${facts}\n\nMy question: ${messages[0]!.text}` };
         const answer = await askCoach(
-          { instructions: INSTRUCTIONS, messages },
+          { instructions: topic.instructions, messages },
           (text) => {
             latest = text;
             patch(key, { pending: { ...pending, text, stage: 'writing' } });
@@ -155,5 +161,11 @@ export const useCoach = create<CoachStore>((set, get) => {
     },
 
     stop: (key) => aborts.get(key)?.abort(),
+
+    forget(key) {
+      const { [key]: _, ...threads } = get().threads;
+      set({ threads });
+      saveThreads(threads);
+    },
   };
 });
