@@ -128,28 +128,34 @@ export function parseModels(body: unknown): CoachModel[] {
   });
 }
 
-let cache: { generation: number; expires: number; models: CoachModel[] } | null = null;
+let cache: { account: string; expires: number; models: CoachModel[] } | null = null;
 
 export async function models(): Promise<CoachModel[]> {
-  const { generation } = await readConnection();
-  if (cache && cache.generation === generation && cache.expires > Date.now()) return cache.models;
+  const { generation, subject } = await readConnection();
+  const account = `${generation} ${subject}`;
+  if (cache && cache.account === account && cache.expires > Date.now()) return cache.models;
   try {
     const response = await authorizedFetch('/models', { signal: AbortSignal.timeout(15_000) });
     if (!response.ok) throw coachFailure(response.status);
     const list = parseModels(await response.json());
     if (!list.length) throw new CoachError('model');
-    cache = { generation, expires: Date.now() + 10 * 60_000, models: list };
+    cache = { account, expires: Date.now() + 10 * 60_000, models: list };
     return list;
   } catch (error) {
     throw asCoachError(error);
   }
 }
 
-/** The saved choice when the account still offers it, otherwise the account's first model. */
+/** What the coach uses until the user picks something else in Settings. */
+const PREFERRED = { slug: 'gpt-6.2-sol', effort: 'high' };
+
+/** The saved choice when the account still offers it, then the preferred model, then the account's first. */
 export async function activeModel(): Promise<{ model: CoachModel; effort: string }> {
   const [list, { model: slug, effort }] = await Promise.all([models(), readConnection()]);
-  const model = list.find((m) => m.slug === slug) ?? list[0]!;
-  return { model, effort: effort && model.efforts.includes(effort) ? effort : model.defaultEffort };
+  const named = (name: string | undefined) => list.find((m) => m.slug === name);
+  const model = named(slug) ?? named(PREFERRED.slug) ?? list[0]!;
+  const wanted = effort ?? (model.slug === PREFERRED.slug ? PREFERRED.effort : undefined);
+  return { model, effort: wanted && model.efforts.includes(wanted) ? wanted : model.defaultEffort };
 }
 
 export async function chooseModel(slug: string, effort: string) {

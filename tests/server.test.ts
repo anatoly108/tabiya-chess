@@ -181,7 +181,7 @@ const stream = (events: unknown[]) =>
     headers: { 'Content-Type': 'text/event-stream' },
   });
 
-type Stub = { scope?: string; nonce?: string; sub?: string; responses?: () => Response; refresh?: () => Response };
+type Stub = { models?: unknown[]; scope?: string; nonce?: string; sub?: string; responses?: () => Response; refresh?: () => Response };
 const seen: { url: string; init: RequestInit | undefined }[] = [];
 
 function stubOpenAI(options: Stub = {}) {
@@ -206,7 +206,7 @@ function stubOpenAI(options: Stub = {}) {
     if (url === `${AUTH}/jwks`)
       return Response.json({ keys: [{ ...(await exportJWK(keys.publicKey)), kid: 'k1', alg: 'RS256', use: 'sig' }] });
     if (url === `${AUTH}/revoke`) return new Response(null, { status: 200 });
-    if (url === 'https://api.openai.com/v1/models') return Response.json(MODELS);
+    if (url === 'https://api.openai.com/v1/models') return Response.json(options.models ? { models: options.models } : MODELS);
     if (url === 'https://api.openai.com/v1/responses')
       return (
         options.responses?.() ??
@@ -308,6 +308,17 @@ describe('models and answers', () => {
     expect((await call('PUT', '/api/coach/model', { model: 'model-a', effort: 'high' })).status).toBe(200);
     expect((await call('PUT', '/api/coach/model', { model: 'made-up', effort: 'high' })).status).toBe(400);
     expect(await json(call('GET', '/api/coach/models'))).toMatchObject({ model: 'model-a', effort: 'high' });
+  });
+
+  it('starts with GPT-6.2 Sol at high effort where the account has it', async () => {
+    const sol = {
+      slug: 'gpt-6.2-sol', display_name: 'GPT-6.2 Sol', visibility: 'list',
+      supported_reasoning_levels: [{ effort: 'low' }, { effort: 'medium' }, { effort: 'high' }], default_reasoning_level: 'medium',
+    };
+    await signIn({ models: [...MODELS.models, sol], sub: 'user-sol' });
+    expect(await json(call('GET', '/api/coach/models'))).toMatchObject({ model: 'gpt-6.2-sol', effort: 'high' });
+    await call('PUT', '/api/coach/model', { model: 'gpt-6.2-sol', effort: 'low' });
+    expect(await json(call('GET', '/api/coach/models'))).toMatchObject({ model: 'gpt-6.2-sol', effort: 'low' });
   });
 
   it('streams an answer with the chosen model and effort, in the shape plan use needs', async () => {
