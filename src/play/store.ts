@@ -3,10 +3,10 @@
 import { create } from 'zustand';
 import { opposite, turnOf, type Color } from '../chess/core.ts';
 import { endOf, lastFen, makePly, newLine, resultOf, type GameEnd, type GameLine } from '../chess/game.ts';
-import { exportPgn, type Branch } from '../chess/pgn.ts';
+import { exportPgn } from '../chess/pgn.ts';
 import { levelFor, FULL_STRENGTH } from '../bot/bot.ts';
 import { useSettings, type Setup } from '../state/settings.ts';
-import type { Target } from './openings.ts';
+import { nextInLine, type Target } from './openings.ts';
 
 export type LiveGame = {
   id: string;
@@ -22,6 +22,13 @@ export type LiveGame = {
   both: boolean;
   /** Id in the games database once stored. */
   saved: string | null;
+  /** Where the opening lesson stands: being followed, left on purpose, or played to its end. */
+  lesson: 'none' | 'on' | 'left' | 'done';
+  /** No slips or hints so far while playing the line from memory. */
+  clean: boolean;
+  /** This game has counted towards knowing the opening. */
+  counted: boolean;
+  pause: Pause | null;
 };
 
 /** Something that holds the bot's reply until the user decides. */
@@ -33,10 +40,8 @@ export type Session = {
   setup: Setup;
   user: Color;
   target: Target | null;
-  /** The user is following the target line; ends when they choose to leave it. */
-  onLine: boolean;
-  /** No slips or hints so far while playing the line from memory. */
-  clean: boolean;
+  /** Where the game began, when it was not the first move. */
+  origin: GameLine | null;
   startedOn: string;
   games: Record<string, LiveGame>;
   order: string[];
@@ -47,13 +52,10 @@ type PlayStore = {
   session: Session | null;
   /** How far back the user is looking, or null for the current position. */
   viewing: number | null;
-  pause: Pause | null;
   thinking: boolean;
   /** The bot's engine failed; the user can ask it to try again. */
   engineError: boolean;
-  /** The opening line has just been completed. */
-  lessonDone: boolean;
-  start: (setup: Setup, target: Target | null, line?: GameLine) => void;
+  start: (setup: Setup, target: Target | null, options?: { user?: Color; line?: GameLine | null }) => void;
   quit: () => void;
   move: (uci: string) => boolean;
   takeBack: () => void;
@@ -64,13 +66,22 @@ type PlayStore = {
   switchTo: (id: string) => void;
   drop: (id: string) => void;
   setBoth: (both: boolean) => void;
-  setPause: (pause: Pause | null) => void;
-  patch: (patch: Partial<Session>) => void;
   patchGame: (id: string, patch: Partial<LiveGame>) => void;
   setThinking: (thinking: boolean) => void;
 };
 
-const STORAGE = 'tabiya-session';
+const STORAGE = 'tabiya-game';
+
+/** How far back moves can be taken: a parallel game keeps the position it was copied from. */
+export const floorOf = (session: Session, game: LiveGame) =>
+  game.parent ? game.fork : (session.origin?.plies.length ?? 0);
+
+/** How many moves two games share from the start. */
+export function sharedMoves(a: GameLine, b: GameLine): number {
+  let n = 0;
+  while (n < a.plies.length && a.plies[n]!.uci === b.plies[n]?.uci) n++;
+  return n;
+}
 
 export const activeGame = (session: Session): LiveGame => session.games[session.active]!;
 
@@ -81,6 +92,18 @@ const today = () => {
   const now = new Date();
   return [now.getFullYear(), now.getMonth() + 1, now.getDate()].map((n) => String(n).padStart(2, '0')).join('.');
 };
+
+/** Time as it was after the last moves, for a game that goes on after a clock ran out. */
+function clocksAt(line: GameLine, { setup, origin }: Session): Record<Color, number> {
+  const start = (setup.clock?.initial ?? 0) * 1000;
+  const clocks = { white: start, black: start };
+  let turn = turnOf(line.startFen);
+  line.plies.forEach((ply, i) => {
+    if (ply.clock !== undefined && i >= (origin?.plies.length ?? 0)) clocks[turn] = Math.max(5000, ply.clock * 1000);
+    turn = opposite(turn);
+  });
+  return clocks;
+}
 
 const restore = (): Session | null => {
   try {
@@ -102,13 +125,12 @@ export const usePlay = create<PlayStore>((set, get) => {
   return {
     session: restore(),
     viewing: null,
-    pause: null,
     thinking: false,
     engineError: false,
-    lessonDone: false,
 
-    start(setup, target, line = newLine()) {
-      const user: Color = setup.color === 'random' ? (Math.random() < 0.5 ? 'white' : 'black') : setup.color;
+    start(setup, target, { user: chosen, line: origin = null } = {}) {
+      const user = chosen ?? (setup.color === 'random' ? (Math.random() < 0.5 ? 'white' : 'black') : setup.color);
+      const line = origin ?? newLine();
       const time = setup.clock ? setup.clock.initial * 1000 : 0;
       const id = crypto.randomUUID();
       set({
@@ -116,8 +138,7 @@ export const usePlay = create<PlayStore>((set, get) => {
           setup,
           user,
           target,
-          onLine: target !== null && setup.guide !== 'off',
-          clean: true,
+          origin,
           startedOn: today(),
           games: {
             [id]: {
@@ -130,21 +151,22 @@ export const usePlay = create<PlayStore>((set, get) => {
               clocks: setup.clock ? { white: time, black: time } : null,
               both: false,
               saved: null,
+              lesson: setup.guide !== 'off' && nextInLine(line, target) ? 'on' : 'none',
+              clean: true,
+              counted: false,
+              pause: null,
             },
           },
           order: [id],
           active: id,
         },
         viewing: null,
-        pause: null,
         thinking: false,
         engineError: false,
-        lessonDone: false,
       });
     },
 
-    quit: () =>
-      set({ session: null, viewing: null, pause: null, thinking: false, engineError: false, lessonDone: false }),
+    quit: () => set({ session: null, viewing: null, thinking: false, engineError: false }),
 
     move(uci) {
       const { session } = get();
@@ -162,8 +184,8 @@ export const usePlay = create<PlayStore>((set, get) => {
         ply.clock = Math.round(left / 1000);
       }
       const line = { ...game.line, plies: [...game.line.plies, ply] };
-      updateGame(game.id, { line, clocks, end: endOf(line) });
-      set({ viewing: null, pause: null });
+      updateGame(game.id, { line, clocks, end: endOf(line), pause: null });
+      set({ viewing: null });
       return true;
     },
 
@@ -172,18 +194,28 @@ export const usePlay = create<PlayStore>((set, get) => {
       if (!session) return;
       const game = activeGame(session);
       const { plies } = game.line;
-      // Back to the user's last decision: their own move, plus the bot's reply if there was one.
+      // Resigning, agreeing to a draw or running out of time is taken back without undoing a move.
+      const onBoard = !game.end || endOf(game.line) !== null;
+      // Otherwise back to the user's last decision: their own move, plus the bot's reply if any.
       const botReplied = !game.both && turnOf(lastFen(game.line)) === session.user;
-      const floor = game.parent ? game.fork : 0;
-      const keep = Math.max(floor, plies.length - (botReplied ? 2 : 1));
-      updateGame(game.id, { line: { ...game.line, plies: plies.slice(0, keep) }, end: null, saved: null });
-      set({ viewing: null, pause: null });
+      const keep = onBoard ? Math.max(floorOf(session, game), plies.length - (botReplied ? 2 : 1)) : plies.length;
+      const line = { ...game.line, plies: plies.slice(0, keep) };
+      const flagged = game.clocks && Math.min(game.clocks.white, game.clocks.black) <= 0;
+      updateGame(game.id, {
+        line,
+        end: null,
+        saved: null,
+        pause: null,
+        ...(flagged ? { clocks: clocksAt(line, session) } : {}),
+        ...(game.lesson !== 'none' && nextInLine(line, session.target) ? { lesson: 'on' } : {}),
+      });
+      set({ viewing: null });
     },
 
     end(end) {
       const { session } = get();
-      if (session) updateGame(session.active, { end });
-      set({ pause: null, thinking: false });
+      if (session) updateGame(session.active, { end, pause: null });
+      set({ thinking: false });
     },
 
     look(ply) {
@@ -212,18 +244,21 @@ export const usePlay = create<PlayStore>((set, get) => {
         clocks: null,
         both: from.both,
         saved: null,
+        lesson: from.lesson !== 'none' && nextInLine(line, session.target) ? 'on' : 'none',
+        clean: false,
+        counted: true,
+        pause: null,
       };
       set({
         session: { ...session, games: { ...session.games, [id]: game }, order: [...session.order, id], active: id },
         viewing: null,
-        pause: null,
         thinking: false,
       });
     },
 
     switchTo(id) {
       update((s) => (s.games[id] ? { ...s, active: id } : s));
-      set({ viewing: null, pause: null, thinking: false });
+      set({ viewing: null, thinking: false });
     },
 
     drop(id) {
@@ -243,17 +278,15 @@ export const usePlay = create<PlayStore>((set, get) => {
           active: session.active === id ? game.parent : session.active,
         },
         viewing: null,
-        pause: null,
         thinking: false,
       });
     },
 
     setBoth: (both) => {
       const { session } = get();
-      if (session) updateGame(session.active, { both });
+      // Playing both sides leaves nobody to stop the user.
+      if (session) updateGame(session.active, { both, pause: null });
     },
-    setPause: (pause) => set({ pause }),
-    patch: (patch) => update((s) => ({ ...s, ...patch })),
     patchGame: updateGame,
     setThinking: (thinking) => set({ thinking }),
   };
@@ -296,11 +329,15 @@ export function headersFor(session: Session, game: LiveGame, opening: { eco: str
   };
 }
 
+const descendsFrom = (session: Session, game: LiveGame, id: string): boolean =>
+  game.parent !== null && (game.parent === id || descendsFrom(session, session.games[game.parent]!, id));
+
+/** A game with the parallel games that came out of it, as variations. */
 export function sessionPgn(session: Session, game: LiveGame, opening: { eco: string; name: string } | null): string {
-  const branches: Branch[] = session.order
+  const branches = session.order
     .map((id) => session.games[id]!)
-    .filter((other) => other.parent === game.id && other.line.plies.length > other.fork)
-    .map((other) => ({ fromPly: other.fork, plies: other.line.plies.slice(other.fork), label: other.name }));
+    .filter((other) => descendsFrom(session, other, game.id))
+    .map((other) => ({ plies: other.line.plies, label: other.name }));
   return exportPgn(headersFor(session, game, opening), game.line, branches);
 }
 

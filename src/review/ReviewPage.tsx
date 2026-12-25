@@ -3,8 +3,8 @@ import {
 } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { Color, StoredGame } from '../../shared/types.ts';
-import { opposite, sanLine, sanOf, turnOf } from '../chess/core.ts';
-import { epds, fenAt, lastFen, makePly, moveLabel, type GameLine, type Ply } from '../chess/game.ts';
+import { fenAfter, opposite, sanLine, sanOf, turnOf } from '../chess/core.ts';
+import { epds, extend, fenAt, lastFen, makePly, moveLabel, type GameLine, type Ply } from '../chess/game.ts';
 import { importPgn } from '../chess/pgn.ts';
 import { CoachPanel } from '../coach/CoachPanel.tsx';
 import { contextKey, type CoachContext } from '../coach/facts.ts';
@@ -12,7 +12,8 @@ import type { LinkedMove } from '../coach/links.ts';
 import { liveEngine } from '../engine/browser.ts';
 import { ImportBox } from '../games/ImportBox.tsx';
 import { useBook } from '../play/SetupView.tsx';
-import { usePlay } from '../play/store.ts';
+import { mayLeave } from '../play/controller.ts';
+import { sharedMoves, usePlay } from '../play/store.ts';
 import { ExerciseCard } from '../practice/ExerciseCard.tsx';
 import { mistakeExercise, useExercise } from '../practice/exercise.ts';
 import { api } from '../state/api.ts';
@@ -20,13 +21,13 @@ import { useLibrary } from '../state/library.ts';
 import { navigate, useRoute } from '../state/router.ts';
 import { useSettings } from '../state/settings.ts';
 import { Board, type Badge, type Shape } from '../ui/Board.tsx';
-import { Link, Segmented, copyText, pgnFileName, saveFile, useKeys } from '../ui/bits.tsx';
+import { Link, Segmented, copyText, pgnFileName, saveFile, toast, useKeys } from '../ui/bits.tsx';
 import { Glyph, LABELS, isError } from '../ui/labels.tsx';
 import { play, soundFor } from '../ui/sound.ts';
 import { EvalBar, EvalGraph, MoveList, PlayerStrip, StepButtons } from '../ui/table.tsx';
-import type { Label, Review } from './analyse.ts';
+import { finished, type Label, type Review } from './analyse.ts';
 import { explain } from './explain.ts';
-import { toWhite, type Score } from './score.ts';
+import { describeScore, toWhite, type Score } from './score.ts';
 import { habitsFor, kindOf, labelCounts } from './summary.ts';
 
 export function ReviewPage({ id }: { id: string | null }) {
@@ -105,6 +106,8 @@ function ReviewBoard({ game, line }: { game: StoredGame; line: GameLine }) {
   const [flipped, setFlipped] = useState(false);
   const [showBest, setShowBest] = useState(false);
   const [preview, setPreview] = useState<LinkedMove | null>(null);
+  /** The question being talked about while its moves are played through on the board. */
+  const [pinned, setPinned] = useState<CoachContext | null>(null);
   const orientation: Color = flipped ? opposite(side ?? 'white') : (side ?? 'white');
   const last = line.plies.length;
 
@@ -142,6 +145,7 @@ function ReviewBoard({ game, line }: { game: StoredGame; line: GameLine }) {
   const go = (to: number) => {
     const next = Math.max(0, Math.min(shownLine.plies.length, to));
     if (next === ply + 1) play(soundFor(shownLine.plies[ply]!.san));
+    if (!variation) setPinned(null);
     setTrying(null);
     setPreview(null);
     setShowBest(false);
@@ -150,6 +154,7 @@ function ReviewBoard({ game, line }: { game: StoredGame; line: GameLine }) {
   };
   const goMain = (to: number) => {
     setVariation(null);
+    setPinned(null);
     setTrying(null);
     setPreview(null);
     setShowBest(false);
@@ -165,17 +170,26 @@ function ReviewBoard({ game, line }: { game: StoredGame; line: GameLine }) {
     play(soundFor(made.san));
     setShowBest(false);
     setPreview(null);
+    setPinned(null);
     if (shownLine.plies[ply]?.uci === made.uci) return setPly(ply + 1);
     const base = variation ? Math.min(variation.base, ply) : ply;
     setVariation({ base, plies: [...shownLine.plies.slice(base, ply), made] });
     setPly(ply + 1);
   };
 
-  const errors = moments.map((m) => m.ply);
+  const errors = moments.filter((m) => isError(m.label)).map((m) => m.ply);
   const jump = (direction: 1 | -1) => {
     const here = trying ?? ply - 1;
     const target = direction === 1 ? errors.find((p) => p > here) : errors.findLast((p) => p < here);
     if (target !== undefined) goMain(target + 1);
+  };
+  const over = attempt?.status === 'solved' || attempt?.status === 'revealed';
+  const nextError = trying === null ? undefined : errors.find((p) => p > trying);
+  const next = () => {
+    if (nextError === undefined) return goMain(trying! + 1);
+    setTab('moments');
+    goMain(nextError + 1);
+    setTrying(nextError);
   };
   useKeys((event) => {
     const keys: Record<string, () => void> = {
@@ -187,9 +201,10 @@ function ReviewBoard({ game, line }: { game: StoredGame; line: GameLine }) {
       End: () => goMain(last),
       f: () => setFlipped(!flipped),
       Escape: () => (variation || trying !== null) && goMain(trying ?? variation!.base),
+      Enter: () => over && next(),
     };
     const action = keys[event.key];
-    if (!action) return;
+    if (!action || (event.key === 'Enter' && (event.target as HTMLElement).closest('button, a'))) return;
     event.preventDefault();
     action();
   });
@@ -231,6 +246,7 @@ function ReviewBoard({ game, line }: { game: StoredGame; line: GameLine }) {
           return {
             fen: fenAt(line, at),
             history: line.plies.slice(0, at).map((p) => p.san),
+            previous: at > 0 ? { fen: fenAt(line, at - 1), uci: line.plies[at - 1]!.uci } : null,
             user: side,
             opening: opening?.name ?? null,
             played: line.plies[at]!.uci,
@@ -241,13 +257,35 @@ function ReviewBoard({ game, line }: { game: StoredGame; line: GameLine }) {
         ? {
             fen: fenAt(shownLine, ply - 1),
             history: shownLine.plies.slice(0, ply - 1).map((p) => p.san),
+            previous: ply > 1 ? { fen: fenAt(shownLine, ply - 2), uci: shownLine.plies[ply - 2]!.uci } : null,
             user: side,
             opening: opening?.name ?? null,
             played: lastPly.uci,
             best: null,
             note: 'The student is trying out this move in an analysis; it was not played in the game.',
           }
-        : { fen, history: [], user: side, opening: opening?.name ?? null, played: null, best: null };
+        : { fen, history: shownLine.plies.slice(0, ply).map((p) => p.san), user: side, opening: opening?.name ?? null, played: null, best: null };
+  const talk = pinned ?? context;
+
+  /** Plays a line from the coach's answer on the board, and keeps the answer in view. */
+  const follow = (move: LinkedMove) => {
+    if (attempt) return;
+    const start = shownLine.plies.findIndex((_, i) => fenAt(shownLine, i) === talk.fen);
+    const at = start >= 0 ? start : lastFen(shownLine) === talk.fen ? shownLine.plies.length : null;
+    const reach = [[], [talk.played], [talk.best?.line[0]]].find(
+      (moves) => moves.every(Boolean) && fenAfter(talk.fen, moves as string[]) === move.from,
+    );
+    if (at === null || !reach) return;
+    const full = extend({ startFen: line.startFen, plies: shownLine.plies.slice(0, at) }, [...(reach as string[]), ...move.line]);
+    const base = sharedMoves(line, full);
+    play(soundFor(full.plies.at(-1)!.san));
+    setPinned(talk);
+    setPreview(null);
+    setShowBest(false);
+    setAutoAsk(false);
+    setVariation(base === full.plies.length ? null : { base, plies: full.plies.slice(base) });
+    setPly(full.plies.length);
+  };
 
   const why = () => {
     setAutoAsk(true);
@@ -263,11 +301,12 @@ function ReviewBoard({ game, line }: { game: StoredGame; line: GameLine }) {
       clock={clockAt(shownLine, ply, color)}
     />
   );
-  const playFromHere = () => {
+  const playFromHere = async () => {
+    if (!(await mayLeave())) return;
     const { setup } = useSettings.getState().settings;
     const from: GameLine = { startFen: shownLine.startFen, plies: shownLine.plies.slice(0, ply) };
     const color = side ?? turnOf(lastFen(from));
-    usePlay.getState().start({ ...setup, color, openings: [], guide: 'off' }, null, from);
+    usePlay.getState().start({ ...setup, color, openings: [], guide: 'off' }, null, { line: from });
     navigate('/');
   };
 
@@ -301,7 +340,7 @@ function ReviewBoard({ game, line }: { game: StoredGame; line: GameLine }) {
           <button className="icon-button" title="Save PGN file" aria-label="Save PGN file" onClick={() => saveFile(pgnFileName(game.white, game.black, game.playedOn), game.pgn)}><Download /></button>
         </header>
 
-        {review ? <EvalGraph review={review} ply={trying ?? (variation ? Math.min(ply, variation.base) : ply)} onSelect={goMain} side={side} /> : <Progress id={game.id} />}
+        {review ? <EvalGraph review={review} line={line} ply={trying ?? (variation ? Math.min(ply, variation.base) : ply)} onSelect={goMain} side={side} /> : <Progress id={game.id} />}
 
         {attempt ? (
           <ExerciseCard
@@ -309,11 +348,9 @@ function ReviewBoard({ game, line }: { game: StoredGame; line: GameLine }) {
             task={<TryTask review={review!} line={line} ply={trying!} mine={side === null || turnOf(fenAt(line, trying!)) === side} />}
             onAsk={why}
             after={
-              errors.some((p) => p > trying!) ? (
-                <button className="button primary" onClick={() => { const n = errors.find((p) => p > trying!)!; setTab('moments'); goMain(n + 1); setTrying(n); }}>Next moment <ArrowRight aria-hidden /></button>
-              ) : (
-                <button className="button primary" onClick={() => goMain(trying! + 1)}><Check aria-hidden /> Done</button>
-              )
+              <button className="button primary" onClick={next}>
+                {nextError === undefined ? <><Check aria-hidden /> Done</> : <>Next moment <ArrowRight aria-hidden /></>}
+              </button>
             }
           />
         ) : variation ? (
@@ -321,10 +358,10 @@ function ReviewBoard({ game, line }: { game: StoredGame; line: GameLine }) {
             <p>
               <b>{shownLine.plies.slice(variation.base).map((p, i) => (i === 0 || turnOf(fenAt(shownLine, variation.base + i)) === 'white' ? `${moveLabel(shownLine, variation.base + i)}${p.san}` : p.san)).join(' ')}</b>
             </p>
-            {live && ply > variation.base && <p className="hint">{live.line.length ? `Stockfish would go on with ${sanLine(fen, live.line, 3).join(' ')}.` : 'The game would be over.'}</p>}
+            {live && ply > variation.base && <p className="hint">{live.line.length ? `Stockfish would go on with ${sanLine(fen, live.line, 3).join(' ')}.` : `${describeScore(live.score)}. The game would end here.`}</p>}
             <div className="row">
               <button className="button" onClick={() => goMain(variation.base)}><RotateCcw aria-hidden /> Back to the game</button>
-              <button className="button" onClick={playFromHere} disabled={live?.line.length === 0}><Swords aria-hidden /> Play it out</button>
+              <button className="button" onClick={() => void playFromHere()} disabled={finished(fen) !== null}><Swords aria-hidden /> Play it out</button>
             </div>
           </div>
         ) : move && lastPly ? (
@@ -358,18 +395,18 @@ function ReviewBoard({ game, line }: { game: StoredGame; line: GameLine }) {
         ) : tab === 'ask' ? (
           <div className="panel-scroll">
             <CoachPanel
-              key={contextKey(context)}
-              threadKey={`review|${contextKey(context)}`}
-              context={context}
-              suggestions={context.played ? ['What was the idea behind the best move?', 'How could I have spotted this?'] : ['What is the plan here?']}
+              key={contextKey(talk)}
+              threadKey={`review|${contextKey(talk)}`}
+              context={talk}
+              suggestions={talk.played ? ['What was the idea behind the best move?', 'How could I have spotted this?'] : ['What is the plan here?']}
               onPreview={setPreview}
-              onPlay={(m) => !attempt && m.before === fen && explore(m.uci)}
+              onPlay={follow}
               autoAsk={autoAsk}
             />
           </div>
         ) : (
           <div className="panel-scroll">
-            {side === null && <WhoAreYou game={game} line={line} review={review} />}
+            {side === null && <WhoAreYou game={game} />}
             {review && (
               <Moments
                 line={line}
@@ -384,6 +421,7 @@ function ReviewBoard({ game, line }: { game: StoredGame; line: GameLine }) {
                 onHabit={(p) => goMain(p + 1)}
               />
             )}
+            {side && review && <SideNote game={game} side={side} />}
           </div>
         )}
         <div className="panel-foot"><StepButtons ply={ply} last={shownLine.plies.length} onStep={go} /></div>
@@ -405,8 +443,9 @@ function clockAt(line: GameLine, ply: number, color: Color): number | null {
 /** Stockfish's opinion of a position that is not part of the reviewed game. */
 function useLiveScore(fen: string | null): { score: Score; line: string[] } | null {
   const [result, setResult] = useState<{ fen: string; score: Score; line: string[] } | null>(null);
+  const over = useMemo(() => (fen ? finished(fen) : null), [fen]);
   useEffect(() => {
-    if (!fen) return;
+    if (!fen || over) return;
     const abort = new AbortController();
     const turn = turnOf(fen);
     liveEngine
@@ -421,7 +460,8 @@ function useLiveScore(fen: string | null): { score: Score; line: string[] } | nu
       })
       .catch(() => undefined);
     return () => abort.abort();
-  }, [fen]);
+  }, [fen, over]);
+  if (over) return { score: over, line: [] };
   return result?.fen === fen ? result : null;
 }
 
@@ -444,9 +484,38 @@ function Progress({ id }: { id: string }) {
   );
 }
 
-function WhoAreYou({ game, line, review }: { game: StoredGame; line: GameLine; review: Review | null }) {
+const isName = (name: string) => !/^(white|black|\?|unknown)$/i.test(name);
+
+/** The way out when the app, or the user, picked the wrong player. */
+function SideNote({ game, side }: { game: StoredGame; side: Color }) {
   const setSide = useLibrary((s) => s.setSide);
+  const { addName, removeName, settings } = useSettings();
+  const other = opposite(side);
+  const change = () => {
+    const wrong = settings.names.find((name) => name.toLowerCase() === game[side].toLowerCase());
+    if (wrong) {
+      removeName(wrong);
+      if (isName(game[other])) addName(game[other]);
+    }
+    setSide(game.id, other).catch((error: Error) => toast(error.message, true));
+  };
+  return (
+    <p className="hint side-note">
+      You are {game[side]}, playing {side}. <button className="text-link" onClick={change}>I was {other}</button>
+    </p>
+  );
+}
+
+function WhoAreYou({ game }: { game: StoredGame }) {
+  const { setSide, claim } = useLibrary();
   const addName = useSettings((s) => s.addName);
+  const choose = async (color: Color) => {
+    await setSide(game.id, color);
+    if (!isName(game[color])) return;
+    addName(game[color]);
+    const more = await claim(game[color]);
+    if (more) toast(`Found you in ${more} more ${more === 1 ? 'game' : 'games'}`);
+  };
   return (
     <div className="card">
       <h3>Which player is you?</h3>
@@ -455,10 +524,7 @@ function WhoAreYou({ game, line, review }: { game: StoredGame; line: GameLine; r
           <button
             key={color}
             className="button"
-            onClick={() => {
-              if (!/^(white|black|\?|unknown)$/i.test(game[color])) addName(game[color]);
-              void setSide(game.id, color, line, review);
-            }}
+            onClick={() => void choose(color).catch((error: Error) => toast(error.message, true))}
           >
             <span className={`disc ${color}`} aria-hidden /> {game[color]}
           </button>

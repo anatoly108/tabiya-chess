@@ -12,7 +12,7 @@ import { useLibrary } from './state/library.ts';
 import { navigate, useRoute } from './state/router.ts';
 import { useSettings } from './state/settings.ts';
 import { PieceStyles } from './ui/Board.tsx';
-import { Dialog, Link, Toasts, toast } from './ui/bits.tsx';
+import { Dialog, Link, Questions, Toasts, toast } from './ui/bits.tsx';
 
 const PAGES = [
   { id: 'play', path: '/', label: 'Play', Icon: Swords },
@@ -59,6 +59,17 @@ export function App() {
       live = false;
     };
   }, []);
+
+  // Another window may have imported games or changed settings in the meantime.
+  useEffect(() => {
+    if (state !== 'ready') return;
+    const catchUp = () => {
+      void useSettings.getState().load().catch(() => undefined);
+      void useLibrary.getState().refresh().catch(() => undefined);
+    };
+    addEventListener('focus', catchUp);
+    return () => removeEventListener('focus', catchUp);
+  }, [state]);
 
   if (state === 'loading') return <div className="boot" aria-busy="true" />;
   if (state !== 'ready')
@@ -108,6 +119,7 @@ export function App() {
         )}
       </main>
       <Toasts />
+      <Questions />
       {dropping && <div className="drop-here" aria-hidden><p>Drop your PGN files</p></div>}
       {planNotice && (
         <Dialog title="You’re using your ChatGPT plan" onClose={() => setPlanNotice(false)}>

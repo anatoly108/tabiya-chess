@@ -4,6 +4,7 @@ import { Chess } from 'chessops/chess';
 import { Book, type BookData } from '../src/chess/book.ts';
 import { INITIAL_FEN, epdOf, fenOf, legalMove, parseSanLine } from '../src/chess/core.ts';
 import { LESSONS, noteFor } from '../src/data/repertoire.ts';
+import { toWhite, winChance } from '../src/review/score.ts';
 import { nodeEngine } from '../src/engine/node.ts';
 
 const book = new Book(JSON.parse(readFileSync('src/data/openings.json', 'utf8')) as BookData);
@@ -53,10 +54,11 @@ describe('the moves we teach', () => {
           const limit = { nodes: 120_000 };
           const best = (await engine.search({ fen, limit })).lines[0]!.score;
           const mine = (await engine.search({ fen, limit, searchMoves: [job.uci] })).lines[0]!.score;
-          const value = (s: typeof best) => ('mate' in s ? Math.sign(s.mate) * 2000 : s.cp);
-          const loss = value(best) - value(mine);
+          // In chances rather than pawns: half a pawn matters in an equal game, not in a won one.
+          const chance = (s: typeof best) => winChance(toWhite(s, 'white'), 'white');
+          const loss = chance(best) - chance(mine);
           const move = `${job.lesson} ${job.ply + 1}.${job.san}`;
-          if (loss > 60 && !SAFER_ON_PURPOSE.has(move)) poor.push(`${move} loses ${loss}`);
+          if (loss > 5.5 && !SAFER_ON_PURPOSE.has(move)) poor.push(`${move} loses ${loss.toFixed(1)}%`);
         }
         engine.dispose();
       }),

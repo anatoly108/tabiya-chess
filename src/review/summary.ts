@@ -1,8 +1,7 @@
 import type { Color, GameSummary, MistakeKind, NewMistake, ReviewUpdate } from '../../shared/types.ts';
-import { positionFromFen, turnOf } from '../chess/core.ts';
+import { INITIAL_FEN, positionFromFen, turnOf } from '../chess/core.ts';
 import { fenAt, moveNumber, type GameLine } from '../chess/game.ts';
-import { VALUE, balance, moveFacts } from '../chess/tactics.ts';
-import { fenAfter } from '../chess/core.ts';
+import { moveFacts } from '../chess/tactics.ts';
 import { isSide, type Label, type MoveReview, type Review } from './analyse.ts';
 
 export const kindOf = (move: MoveReview): MistakeKind | null =>
@@ -79,18 +78,21 @@ export function habitsFor(line: GameLine, review: Review, side: Color): Habit[] 
   const mine = line.plies.map((_, ply) => ply).filter((ply) => isSide(line, ply, side));
   const habits: Habit[] = [];
 
-  const castled = mine.find((ply) => line.plies[ply]!.san.startsWith('O-O'));
-  const castledAt = castled === undefined ? null : moveNumber(line, castled);
-  habits.push({
-    id: 'castle',
-    good: castledAt !== null && castledAt <= 10,
-    text: castledAt === null ? 'You never castled' : `Castled on move ${castledAt}`,
-    ply: castled ?? null,
-  });
+  // A game that starts from a set position has no opening to judge.
+  if (line.startFen === INITIAL_FEN) {
+    const castled = mine.find((ply) => line.plies[ply]!.san.startsWith('O-O'));
+    const castledAt = castled === undefined ? null : moveNumber(line, castled);
+    habits.push({
+      id: 'castle',
+      good: castledAt !== null && castledAt <= 10,
+      text: castledAt === null ? 'You never castled' : `Castled on move ${castledAt}`,
+      ply: castled ?? null,
+    });
 
-  const moved = new Set(mine.filter((ply) => moveNumber(line, ply) <= 10).map((ply) => line.plies[ply]!.uci.slice(0, 2)));
-  const out = HOMES[side].filter((square) => moved.has(square)).length;
-  habits.push({ id: 'develop', good: out >= 3, text: `${out} of 4 knights and bishops out by move 10`, ply: null });
+    const moved = new Set(mine.filter((ply) => moveNumber(line, ply) <= 10).map((ply) => line.plies[ply]!.uci.slice(0, 2)));
+    const out = HOMES[side].filter((square) => moved.has(square)).length;
+    habits.push({ id: 'develop', good: out >= 3, text: `${out} of 4 knights and bishops out by move 10`, ply: null });
+  }
 
   // A gift: the opponent's best answer simply takes material.
   const gifts = mine.filter((ply) => {
@@ -122,13 +124,3 @@ export function habitsFor(line: GameLine, review: Review, side: Color): Habit[] 
   });
   return habits;
 }
-
-/** Material the side to move wins or loses along a line, in pawns. */
-export function materialSwing(fen: string, line: readonly string[], plies = 6): number {
-  const side = turnOf(fen);
-  const before = balance(positionFromFen(fen));
-  const after = balance(positionFromFen(fenAfter(fen, line.slice(0, plies))));
-  return side === 'white' ? after - before : before - after;
-}
-
-export { VALUE };

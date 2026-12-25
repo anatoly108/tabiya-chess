@@ -1,7 +1,6 @@
 import type { CoachEvent, CoachRequest } from '../../shared/types.ts';
-import { RESOURCE } from './auth.ts';
 import { CoachError, asCoachError, coachFailure } from './errors.ts';
-import { accessToken, activeModel } from './session.ts';
+import { activeModel, authorizedFetch } from './session.ts';
 
 type StreamEvent = {
   type?: string;
@@ -42,10 +41,10 @@ export async function* ask(
   signal: AbortSignal,
 ): AsyncGenerator<CoachEvent> {
   try {
-    const [token, { model, effort }] = await Promise.all([accessToken(), activeModel()]);
-    const response = await fetch(`${RESOURCE}/responses`, {
+    const { model, effort } = await activeModel();
+    const response = await authorizedFetch('/responses', {
       method: 'POST',
-      headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+      headers: { 'Content-Type': 'application/json' },
       // Plan usage requires store:false and stream:true, and rejects sampling and length limits.
       body: JSON.stringify({
         model: model.slug,

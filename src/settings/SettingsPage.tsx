@@ -2,6 +2,7 @@ import { ExternalLink, Plus, X } from 'lucide-react';
 import { useState } from 'react';
 import { ConnectButton } from '../coach/CoachPanel.tsx';
 import { useCoach } from '../coach/store.ts';
+import { useLibrary } from '../state/library.ts';
 import { useSettings, type Settings } from '../state/settings.ts';
 import { BOARDS, PIECE_SETS, PieceIcon } from '../ui/Board.tsx';
 import { Segmented, Switch, toast } from '../ui/bits.tsx';
@@ -37,6 +38,7 @@ function CoachSettings() {
               : 'Connect your ChatGPT account so the coach can explain moves. It uses your own plan and limits, and nothing else.'}
           </p>
           <ConnectButton consent={status.state === 'consent_required'} />
+          {status.email && <p className="hint">Last used with {status.email}. <ConnectButton switchAccount /></p>}
         </div>
       ) : (
         <>
@@ -103,7 +105,8 @@ function CoachSettings() {
 
 function Names() {
   const { names } = useSettings((s) => s.settings);
-  const { change, addName } = useSettings();
+  const { addName, removeName } = useSettings();
+  const claim = useLibrary((s) => s.claim);
   const [name, setName] = useState('');
   return (
     <section>
@@ -111,12 +114,16 @@ function Names() {
       <p className="hint">Tabiya looks for these in imported games to know which side was you.</p>
       <div className="names">
         {names.map((n) => (
-          <span key={n}>{n}<button aria-label={`Remove ${n}`} onClick={() => change({ names: names.filter((x) => x !== n) })}><X /></button></span>
+          <span key={n}>{n}<button aria-label={`Remove ${n}`} onClick={() => removeName(n)}><X /></button></span>
         ))}
         <form
           onSubmit={(event) => {
             event.preventDefault();
             addName(name.trim());
+            void claim(name.trim()).then(
+              (n) => n > 0 && toast(`Found you in ${n} ${n === 1 ? 'game' : 'games'} you already had`),
+              (e: Error) => toast(e.message, true),
+            );
             setName('');
           }}
         >

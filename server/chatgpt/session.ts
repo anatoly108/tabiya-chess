@@ -1,7 +1,7 @@
 import type { CoachModel, CoachStatus } from '../../shared/types.ts';
 import { AUTH_ORIGIN, PLAN_SCOPE, RESOURCE, discover, parseTokens, postToken } from './auth.ts';
 import { CoachError, asCoachError, coachFailure } from './errors.ts';
-import { readConnection, updateConnection } from './store.ts';
+import { readConnection, updateConnection, type Tokens } from './store.ts';
 
 const DEAD_REFRESH_TOKEN = new Set([
   'invalid_grant',
@@ -26,23 +26,24 @@ export async function accessToken(): Promise<string> {
   }
   if (!tokens.refreshToken) throw new CoachError('connect');
   // Refresh tokens rotate, so concurrent requests must share one refresh.
-  refreshing ??= refresh(clientId, tokens.refreshToken, tokens.idToken, generation).finally(() => {
+  refreshing ??= refresh(clientId, tokens, generation).finally(() => {
     refreshing = null;
   });
   return refreshing;
 }
 
-async function refresh(clientId: string, token: string, idToken: string, generation: number) {
+async function refresh(clientId: string, tokens: Tokens, generation: number) {
   try {
     const response = await postToken({
       grant_type: 'refresh_token',
       client_id: clientId,
-      refresh_token: token,
+      refresh_token: tokens.refreshToken!,
       resource: RESOURCE,
     });
     if (!response.ok) {
-      const body = (await response.json().catch(() => ({}))) as { error?: unknown };
-      if (typeof body.error === 'string' && DEAD_REFRESH_TOKEN.has(body.error)) {
+      const { error } = (await response.json().catch(() => ({}))) as { error?: string | { code?: string } };
+      const code = typeof error === 'string' ? error : error?.code;
+      if (code && DEAD_REFRESH_TOKEN.has(code)) {
         await updateConnection((c) => {
           if (c.generation === generation) c.tokens = undefined;
         });
@@ -50,16 +51,39 @@ async function refresh(clientId: string, token: string, idToken: string, generat
       }
       throw coachFailure(response.status);
     }
-    const next = parseTokens(await response.json(), idToken);
+    const next = parseTokens(await response.json(), tokens);
     await updateConnection((c) => {
       if (c.generation !== generation) throw new CoachError('connect');
-      c.tokens = { ...next, refreshToken: next.refreshToken ?? token };
+      c.tokens = next;
     });
     if (!next.scopes.includes(PLAN_SCOPE)) throw new CoachError('consent');
     return next.accessToken;
   } catch (error) {
     throw asCoachError(error);
   }
+}
+
+/**
+ * Calls OpenAI with the user's own access. A token can be withdrawn before it runs out, so a refusal
+ * gets one new token; if that is refused too, the user has to sign in again.
+ */
+export async function authorizedFetch(path: string, init: RequestInit = {}): Promise<Response> {
+  const send = async () => {
+    const token = await accessToken();
+    const headers = { ...(init.headers as Record<string, string>), Authorization: `Bearer ${token}` };
+    return { token, response: await fetch(`${RESOURCE}${path}`, { ...init, headers }) };
+  };
+  const first = await send();
+  if (first.response.status !== 401) return first.response;
+  await updateConnection((c) => {
+    if (c.tokens?.accessToken === first.token) c.tokens = { ...c.tokens, expiresAt: 0, earliestRefreshAt: undefined };
+  });
+  const second = await send();
+  if (second.response.status === 401)
+    await updateConnection((c) => {
+      if (c.tokens?.accessToken === second.token) c.tokens = undefined;
+    });
+  return second.response;
 }
 
 export async function status(): Promise<CoachStatus> {
@@ -70,7 +94,7 @@ export async function status(): Promise<CoachStatus> {
       : tokens.scopes.includes(PLAN_SCOPE)
         ? 'connected'
         : 'consent_required',
-    email: tokens ? (email ?? null) : null,
+    email: email ?? null,
     model: model ?? null,
     effort: effort ?? null,
   };
@@ -109,12 +133,8 @@ let cache: { generation: number; expires: number; models: CoachModel[] } | null 
 export async function models(): Promise<CoachModel[]> {
   const { generation } = await readConnection();
   if (cache && cache.generation === generation && cache.expires > Date.now()) return cache.models;
-  const token = await accessToken();
   try {
-    const response = await fetch(`${RESOURCE}/models`, {
-      headers: { Authorization: `Bearer ${token}` },
-      signal: AbortSignal.timeout(15_000),
-    });
+    const response = await authorizedFetch('/models', { signal: AbortSignal.timeout(15_000) });
     if (!response.ok) throw coachFailure(response.status);
     const list = parseModels(await response.json());
     if (!list.length) throw new CoachError('model');
@@ -145,7 +165,11 @@ export async function chooseModel(slug: string, effort: string) {
 export async function disconnect(): Promise<boolean> {
   const { tokens, clientId } = await readConnection();
   await updateConnection((c) => {
+    // Forget the account as well, so that another one can be used next.
     c.tokens = undefined;
+    c.clientId = undefined;
+    c.subject = undefined;
+    c.email = undefined;
     c.generation++;
   });
   if (!tokens?.refreshToken || !clientId) return true;

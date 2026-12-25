@@ -1,4 +1,4 @@
-import { expect, test } from '@playwright/test';
+import { expect, test } from './app.ts';
 import { chessComGame, clickMove, dragMove } from './board.ts';
 
 test('finds a missed checkmate in a pasted game, and brings it back in practice', async ({ page }) => {
@@ -19,7 +19,9 @@ test('finds a missed checkmate in a pasted game, and brings it back in practice'
   await page.waitForTimeout(700); // the wrong move goes back
   await clickMove(page, 'h5f7');
   await expect(page.getByText('Found it.')).toBeVisible();
-  await page.getByRole('button', { name: 'Done' }).click();
+  // White also walked into a checkmate later on.
+  await page.getByRole('button', { name: 'Next moment' }).click();
+  await expect(page.getByText('You played dxe5 here. Find something better.')).toBeVisible();
 
   // Any other move can be tried on the board, and the game itself stays as it was.
   await page.getByText('Moves', { exact: true }).click();
@@ -70,4 +72,35 @@ test('goes through pattern puzzles', async ({ page }) => {
   await expect(page.getByText(/The answer is/)).toBeVisible();
   await page.getByRole('button', { name: /Next/ }).click();
   await expect(page.locator('.session-dots .wrong')).toHaveCount(1);
+});
+
+test('lets the user take over from the shown answer', async ({ page }) => {
+  await page.goto('/practice/mateIn3');
+  await page.waitForTimeout(900);
+  await page.getByRole('button', { name: 'Show me' }).click();
+  await page.getByRole('button', { name: 'Play it myself' }).click();
+  const pieces = () => page.locator('cg-board piece:not(.ghost)').evaluateAll((all) => all.map((e) => `${e.className} ${(e as HTMLElement).style.transform}`).sort());
+  await page.waitForTimeout(400);
+  const before = await pieces();
+  await page.waitForTimeout(1800);
+  expect(await pieces()).toEqual(before);
+});
+
+test('corrects the side, and shows the result of a tried checkmate', async ({ page }) => {
+  await page.goto('/games');
+  await page.getByLabel('PGN', { exact: true }).fill('[White "wrong_way"]\n[Black "rival_c"]\n[Result "*"]\n\n1. f3 e5 2. g4 Nc6 3. h3 d6 *');
+  await page.getByRole('button', { name: 'Add and analyse' }).click();
+  await expect(page).toHaveURL(/\/review\/.+/);
+  await page.getByRole('button', { name: 'wrong_way' }).click();
+  await expect(page.locator('.graph')).toBeVisible({ timeout: 30_000 });
+  await expect(page.locator('.side-note')).toContainText('You are wrong_way, playing white.');
+  await page.getByRole('button', { name: 'I was black' }).click();
+  await expect(page.locator('.side-note')).toContainText('You are rival_c, playing black.');
+  await expect(page.locator('.moments button').first()).toContainText('Missed checkmate in 1');
+
+  await page.getByText('Moves', { exact: true }).click();
+  await page.locator('.moves button', { hasText: 'g4' }).click();
+  await clickMove(page, 'd8h4');
+  await expect(page.locator('.variation')).toContainText('Black won. The game would end here.');
+  await expect(page.getByRole('button', { name: 'Play it out' })).toBeDisabled();
 });

@@ -1,4 +1,3 @@
-import type { Position } from 'chessops/chess';
 import { makeSanAndPlay } from 'chessops/san';
 import { INITIAL_FEN, epdOfFen, fenOf, legalMove, opposite, positionFromFen, turnOf, uciOf, type Color } from './core.ts';
 
@@ -85,5 +84,3 @@ export const moveNumber = (line: GameLine, ply: number): number =>
 /** "12." for White's move, "12..." for Black's, for the move that starts at `ply`. */
 export const moveLabel = (line: GameLine, ply: number): string =>
   `${moveNumber(line, ply)}${sideAt(line, ply) === 'white' ? '.' : '...'}`;
-
-export const isCheck = (pos: Position) => pos.isCheck();

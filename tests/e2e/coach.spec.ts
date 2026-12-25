@@ -1,4 +1,4 @@
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test, type Page } from './app.ts';
 import type { CoachRequest } from '../../shared/types.ts';
 import { openPosition } from './board.ts';
 
@@ -93,4 +93,38 @@ test('confirms the connection once', async ({ page }) => {
   await page.goto('/settings?chatgpt=connected');
   await expect(page.getByText('ChatGPT connected')).toBeVisible();
   await expect(page.getByRole('dialog')).toHaveCount(0);
+});
+
+test('keeps a question that got no answer, and asks the same one again', async ({ page }) => {
+  const asked: CoachRequest[] = [];
+  await connect(page, '', asked, 'unavailable');
+  await openPosition(page, SCHOLAR);
+  await page.getByRole('button', { name: 'Ask', exact: true }).click();
+  await page.getByLabel('Your question').fill('Is my queen safe?');
+  await page.getByLabel('Your question').press('Enter');
+  await expect(page.locator('.asked')).toHaveText('Is my queen safe?');
+  await page.getByRole('button', { name: 'Try again' }).click();
+  await expect.poll(() => asked.length).toBe(2);
+  expect(asked[1]!.messages[0]!.text).toContain('My question: Is my queen safe?');
+});
+
+test('plays the moves of a long answer in a review without covering or losing it', async ({ page }) => {
+  await connect(page, `${'The queen and the bishop both look at the pawn on f7, which only the king protects. '.repeat(14)}\n4.Qxf7# ends the game. The move played, 4.Nf3 Nxh5, loses the queen.`, []);
+  await page.goto('/games');
+  await page.getByLabel('PGN', { exact: true }).fill('[White "learner_three"]\n[Black "rival_d"]\n[Result "*"]\n\n1. e4 e5 2. Bc4 Nc6 3. Qh5 Nf6 4. Nf3 Nxh5 *');
+  await page.getByRole('button', { name: 'Add and analyse' }).click();
+  await expect(page.locator('.graph')).toBeVisible({ timeout: 30_000 });
+  await page.getByText('Moves', { exact: true }).click();
+  await page.locator('.moves button', { hasText: 'Nf3' }).click();
+  await page.getByRole('button', { name: 'Why?' }).click();
+  await expect(page.locator('.answer')).toContainText('loses the queen');
+  const [answer, input] = await Promise.all([page.locator('.answer').boundingBox(), page.locator('.coach-input').boundingBox()]);
+  expect(answer!.y + answer!.height).toBeLessThanOrEqual(input!.y);
+
+  await page.locator('.answer').getByRole('button', { name: '4.Qxf7#' }).click();
+  await expect(page.locator('.variation')).toContainText('4.Qxf7#');
+  await expect(page.locator('.answer')).toContainText('loses the queen');
+  await page.locator('.answer').getByRole('button', { name: 'Nxh5' }).click();
+  await expect(page.locator('.variation')).toHaveCount(0);
+  await expect(page.locator('piece.queen.white')).toHaveCount(0);
 });

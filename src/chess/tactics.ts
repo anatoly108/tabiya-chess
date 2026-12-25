@@ -59,7 +59,9 @@ export type Loose = { square: string; role: Role; gain: number };
 /** Pieces of `color` the opponent could win material by capturing, if it were their move. */
 export function loosePieces(pos: Position, color: Color): Loose[] {
   const attacker = opposite(color);
-  const view = pos.turn === attacker ? pos : passMove(pos);
+  // A side in check can hardly capture anything this moment. What it attacks still counts, so the
+  // legal moves rule a capture out only when the attacker is free to move.
+  const view = pos.isCheck() ? null : pos.turn === attacker ? pos : passMove(pos);
   const captures = new Set(
     view ? legalMoves(view).map(({ uci }) => parseSquare(uci.slice(2, 4))!) : [],
   );
@@ -80,12 +82,14 @@ export type MoveFacts = NamedMove & {
   mate: boolean;
   check: boolean;
   capture: Role | null;
-  /** Material won by the capture after the best recapture; negative when it loses material. */
+  promotes: Role | null;
+  /** Material won by the move after the best recapture; negative when it loses material. */
   gain: number;
-  /** Enemy pieces newly in danger after the move, the king included when in check. */
+  /** Enemy pieces this move puts in danger. */
   attacks: Loose[];
   /** The move leaves the moved piece where it can be won. */
   risky: number;
+  /** A checkmate that this move prepares, unless there was one to play already. */
   threatensMate: string | null;
   castles: boolean;
 };
@@ -97,7 +101,8 @@ const mateMoves = (pos: Position): NamedMove[] =>
     return next.isCheckmate();
   });
 
-export function moveFacts(pos: Position, uci: string): MoveFacts | null {
+/** `canMate`: whether there is a mate in one already; worked out here unless the caller knows. */
+export function moveFacts(pos: Position, uci: string, canMate?: boolean): MoveFacts | null {
   const move = legalMove(pos, uci);
   if (!move || !isNormal(move)) return null;
   const me = pos.turn;
@@ -107,17 +112,20 @@ export function moveFacts(pos: Position, uci: string): MoveFacts | null {
   const castles = named.san.startsWith('O-O');
   const victim = castles ? undefined : enPassant ? ('pawn' as Role) : pos.board.getRole(move.to);
 
-  const before = new Set(loosePieces(pos, opposite(me)).map((p) => p.square));
   const next = pos.clone();
   next.play(move);
-  const moved = VALUE[next.board.getRole(move.to) ?? piece];
   const lost = castles ? 0 : exchange(next, move.to, opposite(me));
-  const gain = victim ? VALUE[victim] - Math.min(lost, piece === 'king' ? 0 : moved) : 0;
+  const promoted = move.promotion ? VALUE[move.promotion] - VALUE.pawn : 0;
+  const gain = (victim ? VALUE[victim] : 0) + promoted - lost;
 
   const check = next.isCheck();
-  const attacksNow = loosePieces(next, opposite(me)).filter((p) => !before.has(p.square));
-  const again = passMove(next);
-  const mateNext = !check && again ? (mateMoves(again)[0]?.san ?? null) : null;
+  const before = new Set(loosePieces(pos, opposite(me)).map((p) => p.square));
+  const attackers = (on: Position, square: string) => on.kingAttackers(parseSquare(square)!, me, on.board.occupied);
+  const attacksNow = loosePieces(next, opposite(me)).filter(
+    // In danger because of this move, not only because a defender was already missing.
+    (p) => !before.has(p.square) && attackers(next, p.square).diff(attackers(pos, p.square)).nonEmpty(),
+  );
+  const again = check || (canMate ?? mateMoves(pos).length > 0) ? null : passMove(next);
   return {
     ...named,
     piece,
@@ -126,10 +134,11 @@ export function moveFacts(pos: Position, uci: string): MoveFacts | null {
     mate: next.isCheckmate(),
     check,
     capture: victim ?? null,
+    promotes: move.promotion ?? null,
     gain,
     attacks: attacksNow,
-    risky: victim ? Math.max(0, -gain) : lost,
-    threatensMate: mateNext,
+    risky: Math.max(0, -gain),
+    threatensMate: again ? (mateMoves(again)[0]?.san ?? null) : null,
     castles,
   };
 }
@@ -138,7 +147,8 @@ export type Scan = { checks: MoveFacts[]; captures: MoveFacts[]; attacks: MoveFa
 
 /** Checks, captures and attacks for the side to move: the scan to run before every move. */
 export function scan(pos: Position): Scan {
-  const facts = legalMoves(pos).flatMap(({ uci }) => moveFacts(pos, uci) ?? []);
+  const canMate = mateMoves(pos).length > 0;
+  const facts = legalMoves(pos).flatMap(({ uci }) => moveFacts(pos, uci, canMate) ?? []);
   // Promotions repeat the same move; the queen stands for all of them.
   const main = facts.filter((f) => f.uci.length === 4 || f.uci.endsWith('q'));
   return {
@@ -168,37 +178,135 @@ const list = (items: string[]) =>
 
 const at = (piece: Loose) => `the ${piece.role} on ${piece.square}`;
 
-/** One plain sentence on what a move does, or null when nothing concrete stands out. */
-export function describeMove(fen: string, uci: string): string | null {
+/** The opponent's move just before, needed to tell a recapture from a win. */
+export type Previous = { fen: string; uci: string } | null | undefined;
+
+const capturedBy = (previous: Previous, square: string): Role | null => {
+  if (!previous || previous.uci.slice(2, 4) !== square) return null;
+  const pos = positionFromFen(previous.fen);
+  const move = legalMove(pos, previous.uci);
+  if (!move || !isNormal(move)) return null;
+  if (pos.board.getRole(move.from) === 'pawn' && move.to === pos.epSquare) return 'pawn';
+  return pos.board.get(move.to)?.color === opposite(pos.turn) ? pos.board.getRole(move.to)! : null;
+};
+
+const TAKES: Record<Role, string> = { pawn: 'a pawn', knight: 'a knight', bishop: 'a bishop', rook: 'a rook', queen: 'the queen', king: 'the king' };
+
+/** One plain sentence on what a move does by force, or null when nothing concrete stands out. */
+export function describeMove(fen: string, uci: string, previous?: Previous): string | null {
   const pos = positionFromFen(fen);
   const facts = moveFacts(pos, uci);
   if (!facts) return null;
   if (facts.mate) return 'It is checkmate.';
 
+  const me = pos.turn;
   const next = pos.clone();
   next.play(legalMove(pos, uci)!);
-  const targets = facts.attacks.filter((p) => p.gain >= 2 || p.role !== 'pawn');
-  const pinned = pinsFrom(next, parseSquare(facts.to)!).filter((s) => !pinsFrom(pos, parseSquare(facts.from)!).includes(s));
+  const to = parseSquare(facts.to)!;
+  const withCheck = facts.check ? ' with check' : '';
 
+  if (facts.promotes && facts.risky === 0)
+    return `Turns the pawn into a ${facts.promotes}${facts.capture ? ` and takes the ${facts.capture}` : ''}${withCheck}.`;
+  const taken = facts.capture ? capturedBy(previous, facts.to) : null;
+  if (facts.capture && taken && facts.gain >= 0) {
+    const net = facts.gain - VALUE[taken];
+    return net > 0
+      ? `Takes back on ${facts.to}${withCheck} and comes out ahead: ${TAKES[facts.capture]} for ${TAKES[taken]}.`
+      : `Takes back on ${facts.to}${withCheck}.`;
+  }
   if (facts.capture && facts.gain > 0) {
-    const what = facts.gain >= VALUE[facts.capture] ? `Wins the ${facts.capture} on ${facts.to}` : `Comes out ahead in the trade on ${facts.to}`;
-    return `${what}${facts.check ? ' with check' : ''}.`;
+    const what = `the ${facts.capture} on ${facts.to}`;
+    const price = VALUE[facts.capture] - facts.gain;
+    if (price <= 0) return `Wins ${what}${withCheck}.`;
+    return price === VALUE[facts.piece] ? `Wins ${what} for a ${facts.piece}.` : `Comes out ahead in the trade on ${facts.to}.`;
   }
-  if (facts.check && targets.length)
-    return `A fork: check, and it attacks ${list(targets.map(at))} at the same time.`;
-  if (targets.length >= 2) return `A fork: it attacks ${list(targets.map(at))} at the same time.`;
+
+  const safe = facts.risky === 0;
+  const targets = safe ? facts.attacks.filter((p) => p.gain >= 2 || p.role !== 'pawn') : [];
+  const reach = attacks(next.board.get(to)!, to, next.board.occupied);
+  const direct = targets.filter((p) => reach.has(parseSquare(p.square)!));
+  const king = next.board.kingOf(opposite(me))!;
+  // A fork works when the piece stays on the board and does the attacking itself.
+  const stays = !legalMoves(next).some((m) => m.uci.slice(2, 4) === facts.to);
+  if (stays && facts.check && reach.has(king) && direct.length)
+    return `A fork: check, and it attacks ${list(direct.map(at))} at the same time.`;
+  if (stays && direct.length >= 2) return `A fork: it attacks ${list(direct.map(at))} at the same time.`;
   if (facts.threatensMate) return `Threatens checkmate with ${facts.threatensMate}.`;
-  if (targets.length === 1) return `Attacks ${at(targets[0]!)}.`;
-  if (pinned.length) {
-    const role = next.board.getRole(parseSquare(pinned[0]!)!)!;
-    return `Pins the ${role} on ${pinned[0]} to the king.`;
-  }
-  const saved = loosePieces(pos, pos.turn).filter((p) => p.gain >= 2);
-  const still = new Set(loosePieces(next, pos.turn).map((p) => p.square));
-  const rescued = saved.find((p) => (p.square === facts.from ? facts.risky === 0 : !still.has(p.square)));
+  if (facts.check && targets.length) return `Gives check and attacks ${list(targets.map(at))}.`;
+  if (targets.length) return `Attacks ${list(targets.map(at))}.`;
+  const pinnedBefore = pinsFrom(pos, parseSquare(facts.from)!);
+  const pinned = safe ? pinsFrom(next, to).find((s) => !pinnedBefore.includes(s)) : undefined;
+  if (pinned && next.board.getRole(parseSquare(pinned)!) !== 'pawn')
+    return `Pins the ${next.board.getRole(parseSquare(pinned)!)} on ${pinned} to the king.`;
+  const still = new Set(loosePieces(next, me).map((p) => p.square));
+  const rescued = loosePieces(pos, me)
+    .filter((p) => p.gain >= 2)
+    .find((p) => (p.square === facts.from ? safe : !still.has(p.square)));
   if (rescued) return `Saves ${at(rescued)}, which was in danger.`;
   if (facts.castles) return 'Brings the king to safety and the rook into play.';
   if (facts.capture && facts.gain === 0) return `Trades on ${facts.to}.`;
   if (facts.check) return 'Gives check.';
   return null;
+}
+
+/** What a quiet move is for: the opening rules of thumb, a passed pawn, an open file. */
+export function describePlan(fen: string, uci: string): string | null {
+  const pos = positionFromFen(fen);
+  const move = legalMove(pos, uci);
+  if (!move || !isNormal(move)) return null;
+  const me = pos.turn;
+  const role = pos.board.getRole(move.from)!;
+  const [from, to] = [makeSquare(move.from), makeSquare(move.to)];
+  const home = me === 'white' ? '1' : '8';
+  if (pos.fullmoves <= 12) {
+    if ((role === 'knight' || role === 'bishop') && from[1] === home && to[1] !== home)
+      return `Brings the ${role} into the game.`;
+    if (role === 'pawn' && ['d4', 'e4', 'd5', 'e5'].includes(to)) return 'Takes space in the centre.';
+  }
+  const pawns = (color: Color, files: number[]) =>
+    [...pos.board.pieces(color, 'pawn')].filter((square) => files.includes(square & 7));
+  const file = move.to & 7;
+  if (role === 'pawn') {
+    const ahead = pawns(opposite(me), [file - 1, file, file + 1]).some((square) =>
+      me === 'white' ? square >> 3 > move.to >> 3 : square >> 3 < move.to >> 3,
+    );
+    if (!ahead && (move.from & 7) === file) return 'Pushes a passed pawn: no enemy pawn can stop it any more.';
+  }
+  if (role === 'rook' && (move.from & 7) !== file && !pawns('white', [file]).length && !pawns('black', [file]).length)
+    return 'Puts the rook on an open file.';
+  return null;
+}
+
+/** The sentence for a move, concrete if possible and about the plan if not. */
+export const describe = (fen: string, uci: string, previous?: Previous): string | null =>
+  describeMove(fen, uci, previous) ?? describePlan(fen, uci);
+
+const WORTH = [
+  [9, 'a queen'],
+  [5, 'a rook'],
+  [3, 'a piece'],
+  [2, 'two pawns'],
+  [1, 'a pawn'],
+] as const;
+/** A number of points in pieces a beginner knows. */
+export const pointsInWords = (points: number) => WORTH.find(([value]) => points >= value)?.[1] ?? 'nothing';
+
+/**
+ * Material the side to move wins or loses along a line, in points. If the line stops in the middle
+ * of an exchange, the pending recapture is counted too.
+ */
+export function materialSwing(fen: string, line: readonly string[]): number {
+  const pos = positionFromFen(fen);
+  const side = pos.turn;
+  const lead = () => material(pos, side) - material(pos, opposite(side));
+  const before = lead();
+  let pending = 0;
+  for (const uci of line) {
+    const move = legalMove(pos, uci);
+    if (!move || !isNormal(move)) break;
+    const took = pos.board.get(move.to) !== undefined && pos.board.get(move.to)!.color !== pos.turn;
+    pos.play(move);
+    pending = took ? exchange(pos, move.to, pos.turn) * (pos.turn === side ? 1 : -1) : 0;
+  }
+  return lead() - before + pending;
 }

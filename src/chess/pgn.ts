@@ -11,6 +11,8 @@ export type ImportedGame = {
   result: string;
   playedOn: string | null;
   line: GameLine;
+  /** The game as text, with its comments and variations. */
+  pgn: string;
   /** Set when the text stopped making sense part-way; the moves before that are kept. */
   problem: string | null;
 };
@@ -26,6 +28,12 @@ const formatClock = (seconds: number) => {
 };
 
 const known = (value: string | undefined) => (value && !/^[?.*\s]+$/.test(value) ? value.trim() : null);
+
+/** "2024.05.??" becomes "2024-05"; anything that is not a date is dropped. */
+const dateOf = (value: string | undefined) => {
+  const [, year, month, day] = /^\s*(\d{4})(?:[.\-/](\d{2}))?(?:[.\-/](\d{2}))?/.exec(value ?? '') ?? [];
+  return year ? [year, month, month && day].filter(Boolean).join('-') : null;
+};
 
 /** Reads every game in a PGN text. Games without moves are left out. */
 export function importPgn(text: string): { games: ImportedGame[]; skipped: string[] } {
@@ -73,17 +81,22 @@ export function importPgn(text: string): { games: ImportedGame[]; skipped: strin
       white,
       black,
       result: known(headers['Result']) ?? '*',
-      playedOn: known(headers['UTCDate'] ?? headers['Date'])?.replaceAll('.', '-') ?? null,
+      playedOn: dateOf(headers['UTCDate']) ?? dateOf(headers['Date']),
       line,
+      pgn: problem ? exportPgn(headers, line) : makePgn(game),
       problem,
     });
   }
   return { games, skipped };
 }
 
-export type Branch = { fromPly: number; plies: Ply[]; label?: string };
+/** Another way the game went, from the same starting position. */
+export type Branch = { plies: readonly Ply[]; label?: string };
 
-/** Writes a PGN. Branches become variations of the main line. */
+/**
+ * Writes a PGN. Branches become variations, starting where they leave what is written already.
+ * One that only plays on from the last move is left out: it would read as part of the game.
+ */
 export function exportPgn(
   headers: Record<string, string>,
   line: GameLine,
@@ -98,21 +111,27 @@ export function exportPgn(
     ply.clock === undefined
       ? { san: ply.san }
       : { san: ply.san, comments: [`[%clk ${formatClock(ply.clock)}]`] };
-  const append = (from: Node<PgnNodeData>, plies: readonly Ply[]) => {
-    const nodes: Node<PgnNodeData>[] = [];
-    for (const ply of plies) {
-      const child = new ChildNode(data(ply));
-      from.children.push(child);
-      nodes.push(child);
-      from = child;
+  let end: Node<PgnNodeData> = game.moves;
+  for (const ply of line.plies) {
+    const child = new ChildNode(data(ply));
+    end.children.push(child);
+    end = child;
+  }
+  for (const { plies, label } of branches) {
+    let node: Node<PgnNodeData> = game.moves;
+    let shared = 0;
+    for (; shared < plies.length; shared++) {
+      const known = node.children.find((child) => child.data.san === plies[shared]!.san);
+      if (!known) break;
+      node = known;
     }
-    return nodes;
-  };
-  const trunk = [game.moves, ...append(game.moves, line.plies)];
-  for (const branch of branches) {
-    if (!branch.plies.length || !trunk[branch.fromPly]) continue;
-    const [first] = append(trunk[branch.fromPly]!, branch.plies);
-    if (branch.label) (first as ChildNode<PgnNodeData>).data.startingComments = [branch.label];
+    if (shared === plies.length || node === end) continue;
+    plies.slice(shared).forEach((ply, i) => {
+      const child = new ChildNode(data(ply));
+      if (i === 0 && label && node.children.length) child.data.startingComments = [label];
+      node.children.push(child);
+      node = child;
+    });
   }
   return makePgn(game);
 }
@@ -121,14 +140,14 @@ export function exportPgn(
 export function toNewGame(game: ImportedGame, side: Color | null, opening: string | null): NewGame {
   return {
     source: 'imported',
-    white: game.white,
-    black: game.black,
-    result: game.result,
+    white: game.white.slice(0, 200),
+    black: game.black.slice(0, 200),
+    result: game.result.slice(0, 10),
     playedOn: game.playedOn,
     opening,
     plies: game.line.plies.length,
     side,
-    pgn: exportPgn(game.headers, game.line),
+    pgn: game.pgn,
     identity: [
       game.white,
       game.black,

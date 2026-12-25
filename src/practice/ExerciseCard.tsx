@@ -2,7 +2,7 @@ import { Lightbulb, MessageCircleQuestion } from 'lucide-react';
 import type { ReactNode } from 'react';
 import { positionFromFen, sanOf } from '../chess/core.ts';
 import { lastFen } from '../chess/game.ts';
-import { describeMove } from '../chess/tactics.ts';
+import { describe } from '../chess/tactics.ts';
 import type { ExerciseState } from './exercise.ts';
 
 const roleOn = (fen: string, square: string) =>
@@ -24,7 +24,7 @@ export function ExerciseCard({
   const { status, wrong, hint, next, exercise, line, side } = state;
   const over = status === 'solved' || status === 'revealed';
   const first = exercise.solution[0]!;
-  const said = describeMove(exercise.fen, first);
+  const said = describe(exercise.fen, first, exercise.lead);
   // The notation already says as much.
   const what = said === 'Gives check.' || said === 'It is checkmate.' ? null : said;
   return (

@@ -55,7 +55,8 @@ const NODES: Record<Depth, { scan: number; confirm: number }> = {
   deep: { scan: 1_000_000, confirm: 4_000_000 },
 };
 
-function finished(fen: string): Score | null {
+/** The result when a position ends the game by itself. */
+export function finished(fen: string): Score | null {
   const pos = positionFromFen(fen);
   if (pos.isCheckmate()) return { over: opposite(pos.turn) };
   if (pos.isStalemate() || pos.isInsufficientMaterial()) return { over: 'draw' };
@@ -111,7 +112,9 @@ function judge(
       if (gifted && before >= 60 && after >= 45) return 'missed-chance';
       return loss >= 20 || (allowedMate !== null && before > 10) ? 'blunder' : 'mistake';
     }
-    if (loss >= 5) return 'inaccuracy';
+    // Already losing, so the numbers hardly move, but walking into a short mate is still a mistake.
+    if (allowedMate !== null && allowedMate <= QUICK_MATE && !isBest) return 'mistake';
+    if (loss >= 5 || allowedMate !== null) return 'inaccuracy';
     if (isBest) {
       const other = here.second ? winChance(here.second, side) : before;
       const useful = after >= 45 && other < 95;

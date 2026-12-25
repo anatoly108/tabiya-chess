@@ -79,19 +79,20 @@ const tokenSchema = z.object({
   refresh_token: z.string().optional(),
   id_token: z.string().optional(),
   expires_in: z.number().positive(),
-  scope: z.string(),
+  /** Left out when it is what was asked for, or had before. */
+  scope: z.string().optional(),
   earliest_refresh_at: z.number().optional(),
 });
 
-export function parseTokens(value: unknown, previousIdToken?: string): Tokens {
+export function parseTokens(value: unknown, previous?: Tokens): Tokens {
   const token = tokenSchema.parse(value);
-  const idToken = token.id_token ?? previousIdToken;
+  const idToken = token.id_token ?? previous?.idToken;
   if (!idToken) throw new Error('Missing identity token.');
   return {
     accessToken: token.access_token,
-    refreshToken: token.refresh_token,
+    refreshToken: token.refresh_token ?? previous?.refreshToken,
     idToken,
-    scopes: token.scope.split(/\s+/).filter(Boolean),
+    scopes: token.scope?.split(/\s+/).filter(Boolean) ?? previous?.scopes ?? SCOPES.split(' '),
     expiresAt: Date.now() + token.expires_in * 1000,
     earliestRefreshAt: token.earliest_refresh_at ? token.earliest_refresh_at * 1000 : undefined,
   };
@@ -169,10 +170,6 @@ export async function finishSignIn(callback: URL): Promise<string | null> {
     if (attempt.subject && attempt.subject !== payload.sub) throw new Error('Account changed.');
 
     await updateConnection((connection) => {
-      if (connection.subject !== payload.sub) {
-        connection.model = undefined;
-        connection.effort = undefined;
-      }
       connection.clientId = clientId;
       connection.subject = payload.sub;
       connection.email = typeof payload['email'] === 'string' ? payload['email'] : undefined;

@@ -17,11 +17,18 @@ export function commitClocks() {
 }
 
 let before = performance.now();
-function tick() {
+let wasOnScreen = false;
+
+/** Time runs only while the game is on screen, has begun, and is not waiting for a decision. */
+function tick(onFlag: (winner: Color | null) => void) {
   const now = performance.now();
-  const passed = now - before;
+  // A longer gap means the computer was asleep, and that is nobody's thinking time.
+  const passed = Math.min(1000, now - before);
   before = now;
-  const { session, pause, end } = usePlay.getState();
+  const onScreen = document.visibilityState === 'visible' && /^\/(play)?$/.test(location.pathname);
+  const counts = onScreen && wasOnScreen;
+  wasOnScreen = onScreen;
+  const { session } = usePlay.getState();
   const game = session ? activeGame(session) : null;
   const clocks = useClocks.getState();
   if (!game?.clocks) {
@@ -30,9 +37,7 @@ function tick() {
   }
   const fresh = clocks.game !== game.id || !clocks.left;
   const left = fresh ? { ...game.clocks } : { ...clocks.left! };
-  // Time runs only while the game is on screen, has begun, and is not waiting for a decision.
-  const onScreen = document.visibilityState === 'visible' && /^\/(play)?$/.test(location.pathname);
-  if (!game.end && !pause && game.line.plies.length > 0 && onScreen && !fresh) {
+  if (!game.end && !game.pause && game.line.plies.length > 0 && counts && !fresh) {
     const turn = turnOf(lastFen(game.line));
     left[turn] = Math.max(0, left[turn] - passed);
     if (left[turn] === 0) {
@@ -40,7 +45,7 @@ function tick() {
       commitClocks();
       const pos = positionFromFen(lastFen(game.line));
       const winner = opposite(turn);
-      return end({ winner: pos.hasInsufficientMaterial(winner) ? null : winner, reason: 'timeout' });
+      return onFlag(pos.hasInsufficientMaterial(winner) ? null : winner);
     }
   }
   useClocks.setState({ game: game.id, left });
@@ -53,7 +58,9 @@ export function resetClocks() {
   useClocks.setState({ game: game?.id ?? null, left: game?.clocks ? { ...game.clocks } : null });
 }
 
-export function startClocks() {
-  setInterval(tick, 100);
+export function startClocks(onFlag: (winner: Color | null) => void) {
+  setInterval(tick, 100, onFlag);
+  // Hidden pages tick rarely, so close the account at the moment the page goes away.
+  document.addEventListener('visibilitychange', () => tick(onFlag));
   addEventListener('pagehide', commitClocks);
 }

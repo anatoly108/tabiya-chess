@@ -176,11 +176,13 @@ const H = 84;
 /** White's winning chances over the game. Click anywhere to go there. */
 export function EvalGraph({
   review,
+  line,
   ply,
   onSelect,
   side,
 }: {
   review: Review;
+  line: GameLine;
   ply: number;
   onSelect: (ply: number) => void;
   side: Color | null;
@@ -213,7 +215,7 @@ export function EvalGraph({
         <line className="graph-now" x1={x(ply)} x2={x(ply)} y1="0" y2={H} />
       </svg>
       {review.moves.map((move, i) => {
-        const mine = side === null || (i % 2 === 0) === (side === 'white');
+        const mine = side === null || turnOf(fenAt(line, i)) === side;
         return isError(move.label) && move.label !== 'inaccuracy' ? (
           <i
             key={i}

@@ -234,7 +234,9 @@ export function useExercise(exercise: Exercise | null, onDone?: (clean: boolean)
       setWrong(null);
       setStatus('revealed');
       report(false);
-      // Show the whole idea, from the position it starts in.
+      // Show the whole idea, from the position it starts in, until the user takes over.
+      abort.current.abort();
+      abort.current = new AbortController();
       const count = exercise.rule === 'mate' ? (exercise.mateIn ?? 1) * 2 - 1 : exercise.rule === 'line' ? exercise.solution.length : 1;
       const full = extend(start!, exercise.solution.slice(0, count));
       const { signal } = abort.current;
@@ -248,6 +250,8 @@ export function useExercise(exercise: Exercise | null, onDone?: (clean: boolean)
       show(Math.min(shared, full.plies.length - 1));
     },
     retry: () => {
+      abort.current.abort();
+      abort.current = new AbortController();
       setLine(start);
       setStatus('your-turn');
       setWrong(null);

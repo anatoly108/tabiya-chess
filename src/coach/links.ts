@@ -3,7 +3,15 @@
 import { parseSan, makeSanAndPlay } from 'chessops/san';
 import { fenOf, positionFromFen, uciOf } from '../chess/core.ts';
 
-export type LinkedMove = { text: string; uci: string; before: string; after: string };
+export type LinkedMove = {
+  text: string;
+  uci: string;
+  before: string;
+  after: string;
+  /** How the move is reached: a starting position and every move from there, this one included. */
+  from: string;
+  line: string[];
+};
 export type Piece = string | LinkedMove;
 
 const MOVE = /(\d+)(\.{1,3}|…)\s?(?=[KQRBNOa-h])|\b(O-O-O|O-O|0-0-0|0-0|[KQRBN][a-h]?[1-8]?x?[a-h][1-8]|[a-h](?:x[a-h])?[1-8](?:=[QRBN])?)([+#])?(?![A-Za-z0-9])/g;
@@ -11,6 +19,7 @@ const MOVE = /(\d+)(\.{1,3}|…)\s?(?=[KQRBNOa-h])|\b(O-O-O|O-O|0-0-0|0-0|[KQRBN
 export function linkMoves(text: string, starts: readonly string[]): Piece[] {
   const out: Piece[] = [];
   const reachable = [...starts];
+  const paths = new Map<string, { from: string; line: string[] }>();
   let current: string | null = null;
   let from = 0;
   let number: { value: number; black: boolean } | null = null;
@@ -43,7 +52,15 @@ export function linkMoves(text: string, starts: readonly string[]): Piece[] {
       if (!move) return null;
       const uci = uciOf(pos, move);
       makeSanAndPlay(pos, move);
-      return { text: text.slice(numbered ? from : match.index, end), uci, before: fen, after: fenOf(pos) };
+      const path = paths.get(fen) ?? { from: fen, line: [] };
+      return {
+        text: text.slice(numbered ? from : match.index, end),
+        uci,
+        before: fen,
+        after: fenOf(pos),
+        from: path.from,
+        line: [...path.line, uci],
+      };
     };
     const candidates = [...(line || numbered ? [current] : []), ...starts, current, ...reachable].filter(
       (fen): fen is string => fen !== null,
@@ -57,6 +74,7 @@ export function linkMoves(text: string, starts: readonly string[]): Piece[] {
       push(linked);
       current = linked.after;
       reachable.unshift(linked.after);
+      if (!starts.includes(linked.after)) paths.set(linked.after, { from: linked.from, line: linked.line });
     } else current = null;
     number = null;
     last = end;

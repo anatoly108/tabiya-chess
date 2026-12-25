@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { epdOfFen, legalMoves, parseSanLine, numberedLine, positionFromFen, INITIAL_FEN } from '../src/chess/core.ts';
 import { endOf, epds, extend, lastFen, newLine } from '../src/chess/game.ts';
 import { detectSide, exportPgn, importPgn, toNewGame } from '../src/chess/pgn.ts';
-import { describeMove, exchange, loosePieces, scan } from '../src/chess/tactics.ts';
+import { describeMove, describePlan, exchange, loosePieces, materialSwing, moveFacts, scan } from '../src/chess/tactics.ts';
 import { LESSONS } from '../src/data/repertoire.ts';
 import { lineFromSan, loadBook } from './helpers.ts';
 import { parseSquare } from 'chessops/util';
@@ -54,10 +54,33 @@ describe('PGN', () => {
     const line = lineFromSan('e4 e5 Nf3 Nc6');
     const other = lineFromSan('e4 e5 f4 exf4');
     const pgn = exportPgn({ White: 'A', Black: 'B', Result: '*' }, line, [
-      { fromPly: 2, plies: other.plies.slice(2), label: 'Parallel game 1' },
+      { plies: other.plies, label: 'Parallel 1' },
     ]);
-    expect(pgn).toContain('( { Parallel game 1 } 2. f4 exf4 )');
+    expect(pgn).toContain('( { Parallel 1 } 2. f4 exf4 )');
     expect(importPgn(pgn).games[0]!.line.plies.map((p) => p.san)).toEqual(['e4', 'e5', 'Nf3', 'Nc6']);
+  });
+
+  it('never lets a parallel game run on from the end of the real one', () => {
+    const line = lineFromSan('e4 e5');
+    const pgn = (moves: string[]) =>
+      exportPgn({}, line, moves.map((text, i) => ({ plies: lineFromSan(text).plies, label: `Parallel ${i + 1}` })));
+    const main = (text: string) => importPgn(text).games[0]!.line.plies.map((p) => p.san).join(' ');
+    expect(main(pgn(['e4 e5 Nf3 Nc6']))).toBe('e4 e5');
+    // One that came from another parallel game hangs under it, and one from the start replaces nothing.
+    const nested = pgn(['e4 c5 Nf3', 'e4 c5 Nf3 d6', 'd4 d5']);
+    expect(main(nested)).toBe('e4 e5');
+    expect(nested).toMatch(/1\. e4 \( \{ Parallel 3 \} 1\. d4 d5 \) 1\.\.\. e5 \( \{ Parallel 1 \} 1\.\.\. c5 2\. Nf3 d6 \)/);
+  });
+
+  it('keeps the comments and variations of an imported game, and only real dates', () => {
+    const text = '[White "A"]\n[Black "B"]\n[Date "2024.05.??"]\n\n1. e4 { best by test } 1... e5 ( 1... c5 2. Nf3 ) 2. Nf3 *';
+    const game = importPgn(text).games[0]!;
+    expect(game.playedOn).toBe('2024-05');
+    const { pgn } = toNewGame(game, null, null);
+    expect(pgn).toContain('best by test');
+    expect(pgn).toContain('( 1... c5 2. Nf3 )');
+    expect(importPgn(pgn).games[0]!.line).toEqual(game.line);
+    expect(importPgn(text.replace('2024.05.??', 'the day after my birthday')).games[0]!.playedOn).toBeNull();
   });
 
   it('keeps the legal part of a broken game and explains the rest', () => {
@@ -123,6 +146,58 @@ describe('tactics', () => {
     expect(describeMove('6k1/5ppp/8/8/8/8/8/3R2K1 w - - 0 1', 'd1d8')).toBe('It is checkmate.');
     expect(describeMove('r3k3/8/8/3N4/8/8/8/4K3 w - - 0 1', 'd5c7')).toBe('A fork: check, and it attacks the rook on a8 at the same time.');
     expect(describeMove(lastFen(lineFromSan('e4 e5 Qh5 Nc6')), 'f1c4')).toBe('Threatens checkmate with Qxf7#.');
+  });
+
+  it('does not call a king that steps out of check a fork, or a check a rescue', () => {
+    // The rook gives check; the knight and bishop were loose all along.
+    const inCheck = '4k3/8/8/2n1b3/3K4/8/8/3r4 w - - 0 1';
+    expect(describeMove(inCheck, 'd4c5')).toBe('Wins the knight on c5.');
+    expect(describeMove('4k3/8/8/2n1b3/8/3K4/8/3r4 w - - 0 1', 'd3c2') ?? '').not.toContain('fork');
+    // White's bishop on c4 hangs before and after the check.
+    expect(describeMove('4k3/8/8/1p6/2B5/8/8/R3K3 w - - 0 1', 'a1a8')).toBe('Gives check.');
+  });
+
+  it('only calls it a fork when the piece can stay and attacks both itself', () => {
+    // The knight lands where the c-pawn takes it.
+    expect(describeMove('r3k3/2p5/1p6/8/2N5/8/8/4K3 w - - 0 1', 'c4b6') ?? '').not.toContain('fork');
+    expect(describeMove('r3k2r/8/8/3N4/8/8/8/4K3 w - - 0 1', 'd5c7')).toContain('A fork: check');
+  });
+
+  it('tells a recapture from a win', () => {
+    const before = lastFen(lineFromSan('e4 e5 Nf3 Nc6 d4 exd4'));
+    const taken = { fen: lastFen(lineFromSan('e4 e5 Nf3 Nc6 d4')), uci: 'e5d4' };
+    expect(describeMove(before, 'f3d4', taken)).toBe('Takes back on d4.');
+    const line = lineFromSan('e4 d5 exd5 Qxd5');
+    expect(describeMove(lastFen(lineFromSan('e4 d5 exd5')), 'd8d5', { fen: lastFen(lineFromSan('e4 d5')), uci: 'e4d5' })).toBe('Takes back on d5.');
+    expect(line.plies).toHaveLength(4);
+  });
+
+  it('names what was won and what it cost', () => {
+    const fen = '3qk3/8/8/8/8/8/8/3RK3 w - - 0 1';
+    expect(describeMove(fen, 'd1d8')).toBe('Wins the queen on d8 for a rook.');
+    expect(describeMove('1r2k3/P7/8/8/8/8/8/4K3 w - - 0 1', 'a7b8q')).toBe('Turns the pawn into a queen and takes the rook with check.');
+    // Taken back at once: a rook and a queen for a pawn and that queen is still a rook for a pawn.
+    expect(moveFacts(positionFromFen('1r1r2k1/P7/8/8/8/8/8/4K3 w - - 0 1'), 'a7b8q')?.gain).toBe(4);
+  });
+
+  it('counts the recapture that is still to come at the end of a line', () => {
+    const fen = lastFen(lineFromSan('e4 e5 Nf3 Nc6 d4 exd4'));
+    expect(materialSwing(fen, ['f3d4'])).toBe(1);
+    expect(materialSwing(fen, ['f3d4', 'c6d4'])).toBe(1);
+    expect(materialSwing(fen, ['f3d4', 'c6d4', 'd1d4'])).toBe(1);
+  });
+
+  it('explains quiet moves by the rules of thumb', () => {
+    expect(describePlan(INITIAL_FEN, 'g1f3')).toBe('Brings the knight into the game.');
+    expect(describePlan(INITIAL_FEN, 'e2e4')).toBe('Takes space in the centre.');
+    expect(describePlan(INITIAL_FEN, 'a2a3')).toBeNull();
+    expect(describePlan('4k3/8/8/2P5/8/8/8/4K3 w - - 0 40', 'c5c6')).toContain('passed pawn');
+  });
+
+  it('does not count every quiet move as an attack when there is a checkmate to play', () => {
+    const { attacks } = scan(positionFromFen(lastFen(lineFromSan('e4 e5 Qh5 Nc6 Bc4 Nf6'))));
+    expect(attacks.every((move) => move.attacks.length > 0)).toBe(true);
+    expect(attacks.length).toBeLessThan(6);
   });
 
   it('scans checks, captures and attacks', () => {

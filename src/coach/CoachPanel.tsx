@@ -48,7 +48,7 @@ export function CoachPanel({
   }, [context]);
 
   const send = (question: string) => {
-    if (!question.trim()) return;
+    if (!question.trim() || thread.pending) return;
     setText('');
     void ask(threadKey, context, question.trim());
   };
@@ -71,6 +71,7 @@ export function CoachPanel({
         <h3>Ask why, in your own words</h3>
         <p>Connect your ChatGPT account and a coach explains any move. It uses your own plan.</p>
         <ConnectButton consent={status.state === 'consent_required'} />
+        {status.email && <ConnectButton switchAccount />}
       </div>
     );
 
@@ -98,6 +99,7 @@ export function CoachPanel({
             )}
           </>
         )}
+        {error && thread.failed && <p className="asked">{thread.failed}</p>}
         {error && (
           <div className="coach-error" role="alert">
             <p>{error.text}</p>
@@ -106,7 +108,7 @@ export function CoachPanel({
             ) : error.action === 'settings' ? (
               <Link className="button" to="/settings">Open settings</Link>
             ) : (
-              <button className="button" onClick={() => send(main)}>Try again</button>
+              <button className="button" onClick={() => send(thread.failed ?? main)}>Try again</button>
             )}
           </div>
         )}
@@ -182,7 +184,7 @@ function Answer({
               onPointerLeave={() => onPreview(null)}
               onFocus={() => onPreview(piece)}
               onBlur={() => onPreview(null)}
-              onClick={() => onPlay?.(piece)}
+              onClick={() => (onPlay ?? onPreview)(piece)}
             >
               {piece.text}
             </button>
@@ -204,7 +206,7 @@ export function ConnectButton({ consent = false, switchAccount = false }: { cons
   return (
     <>
       <button
-        className="button chatgpt"
+        className={switchAccount ? 'text-link' : 'button chatgpt'}
         disabled={state === 'busy'}
         onClick={() => {
           setState('busy');

@@ -8,27 +8,31 @@ import { contextKey, type CoachContext } from '../coach/facts.ts';
 import type { LinkedMove } from '../coach/links.ts';
 import { FULL_STRENGTH, levelFor } from '../bot/bot.ts';
 import { INITIAL_FEN, opposite, parseSanLine, positionFromFen, sanOf, turnOf, type Color } from '../chess/core.ts';
-import { epds, fenAt, lastFen, moveLabel, type GameEnd } from '../chess/game.ts';
-import { describeMove, loosePieces, passMove, scan, type MoveFacts } from '../chess/tactics.ts';
+import { epds, fenAt, lastFen, moveLabel, type GameEnd, type GameLine } from '../chess/game.ts';
+import { describe, describeMove, loosePieces, passMove, scan, type MoveFacts, type Previous } from '../chess/tactics.ts';
 import { liveEngine } from '../engine/browser.ts';
 import { navigate } from '../state/router.ts';
 import { Board, type Shape } from '../ui/Board.tsx';
-import { Dialog, Switch, copyText, pgnFileName, saveFile, toast, useKeys } from '../ui/bits.tsx';
+import { Switch, ask, copyText, pgnFileName, saveFile, toast, useKeys } from '../ui/bits.tsx';
 import { MoveList, PlayerStrip, StepButtons } from '../ui/table.tsx';
 import { useClocks } from './clock.ts';
-import { endGame, keepMove, offerDraw, store, switchGame, takeBack, userMove, worthKeeping } from './controller.ts';
-import { nextInLine, noteAt } from './openings.ts';
-import { useBook } from './SetupView.tsx';
-import { activeGame, botName, sessionPgn, usePlay, type LiveGame, type Session } from './store.ts';
+import { endGame, keepMove, mayLeave, offerDraw, store, switchGame, takeBack, userMove, worthKeeping } from './controller.ts';
+import { loadBook, nextInLine, noteAt } from './openings.ts';
+import { deal, useBook } from './SetupView.tsx';
+import { activeGame, botName, floorOf, sessionPgn, sharedMoves, usePlay, type LiveGame, type Session } from './store.ts';
 
 type Tool = 'none' | 'look' | 'ask';
 type Hint = { fen: string; uci: string; step: 1 | 2 };
 
+/** The move before `ply`, with the position it was played in. */
+const moveBefore = (line: GameLine, ply: number): Previous =>
+  ply > 0 ? { fen: fenAt(line, ply - 1), uci: line.plies[ply - 1]!.uci } : null;
+
 export function GameView({ session }: { session: Session }) {
-  const { viewing, pause, thinking, engineError, lessonDone, look, setPause } = usePlay();
+  const { viewing, thinking, engineError, look } = usePlay();
   const book = useBook();
   const game = activeGame(session);
-  const { line } = game;
+  const { line, pause } = game;
   const count = line.plies.length;
   const ply = viewing ?? count;
   const fen = fenAt(line, ply);
@@ -41,8 +45,12 @@ export function GameView({ session }: { session: Session }) {
   const [hint, setHint] = useState<Hint | null>(null);
   const [shown, setShown] = useState<MoveFacts[] | null>(null);
   const [preview, setPreview] = useState<LinkedMove | null>(null);
-  const [asking, setAsking] = useState<'resign' | 'new' | null>(null);
   const orientation = flipped ? opposite(session.user) : session.user;
+
+  // On a phone the page is still scrolled down to where the Start button was.
+  useEffect(() => {
+    scrollTo(0, 0);
+  }, []);
 
   // Anything drawn for one position makes no sense in the next.
   useEffect(() => {
@@ -52,24 +60,25 @@ export function GameView({ session }: { session: Session }) {
   }, [fen, game.id]);
 
   const opening = useMemo(() => book?.nameOf(epds(line).slice(0, ply + 1)) ?? null, [book, line, ply]);
-  const next = session.onLine && live && !pause ? nextInLine(line, session.target) : null;
+  const next = game.lesson === 'on' && live && !pause ? nextInLine(line, session.target) : null;
   const usersTurn = !game.end && (game.both || turn === session.user);
   const lessonMove = next && usersTurn ? (parseSanLine(fen, [next.san])?.[0] ?? null) : null;
 
+  const showing = lessonMove && session.setup.guide === 'show';
+
   const shapes: Shape[] = [];
   if (preview) shapes.push({ from: preview.uci.slice(0, 2), to: preview.uci.slice(2, 4), kind: 'idea' });
-  else if (shown) for (const m of shown.slice(0, 8)) shapes.push({ from: m.from, to: m.to, kind: turnOf(fen) === session.user ? 'hint' : 'threat' });
+  else if (shown) for (const m of shown) shapes.push({ from: m.from, to: m.to, kind: turnOf(fen) === session.user ? 'hint' : 'threat' });
   else if (pause?.kind === 'left-line') shapes.push({ from: line.plies.at(-1)!.uci.slice(2, 4), kind: 'played' });
   else if (pause?.kind === 'blunder') shapes.push({ from: line.plies.at(-1)!.uci.slice(2, 4), kind: 'threat' });
+  else if (showing) shapes.push({ from: lessonMove.uci.slice(0, 2), to: lessonMove.uci.slice(2, 4), kind: 'best' });
   else if (hint && hint.fen === fen)
     shapes.push({ from: hint.uci.slice(0, 2), ...(hint.step === 2 ? { to: hint.uci.slice(2, 4) } : {}), kind: 'hint' });
-  else if (lessonMove && session.setup.guide === 'show')
-    shapes.push({ from: lessonMove.uci.slice(0, 2), to: lessonMove.uci.slice(2, 4), kind: 'best' });
 
   const askHint = async () => {
     if (hint && hint.fen === fen) return setHint({ ...hint, step: 2 });
     if (lessonMove) {
-      usePlay.getState().patch({ clean: false });
+      usePlay.getState().patchGame(game.id, { clean: false });
       return setHint({ fen, uci: lessonMove.uci, step: 1 });
     }
     try {
@@ -96,9 +105,23 @@ export function GameView({ session }: { session: Session }) {
     action();
   });
 
+  const resign = async () => {
+    const sure = await ask({
+      title: 'Resign this game?',
+      text: 'Lost positions are often saved at this level, and defending is good practice.',
+      yes: 'Resign',
+      no: 'Play on',
+    });
+    if (sure) endGame({ winner: opposite(session.user), reason: 'resignation' });
+  };
+  const newGame = async () => {
+    if (await mayLeave()) usePlay.getState().quit();
+  };
+
   const context: CoachContext = {
     fen,
     history: line.plies.slice(0, ply).map((p) => p.san),
+    previous: moveBefore(line, ply),
     user: session.user,
     opening: opening?.name ?? null,
     played: null,
@@ -125,6 +148,7 @@ export function GameView({ session }: { session: Session }) {
         <div className={`table-in${game.parent ? ' parallel' : ''}`}>
         {strip(opposite(orientation))}
         <Board
+          key={game.id}
           fen={preview ? preview.after : fen}
           orientation={orientation}
           lastMove={preview ? preview.uci : (line.plies[ply - 1]?.uci ?? null)}
@@ -142,7 +166,7 @@ export function GameView({ session }: { session: Session }) {
         <GameTabs session={session} />
         {game.parent && <ParallelBar session={session} game={game} />}
         <div className="opening-name">
-          <span>{opening?.name ?? (line.startFen !== INITIAL_FEN ? 'From a set position' : count ? 'Out of the book' : 'Starting position')}</span>
+          <span>{opening?.name ?? (line.startFen !== INITIAL_FEN ? 'From a set position' : ply ? 'Out of the book' : 'Starting position')}</span>
           {session.target && <TargetNote session={session} />}
         </div>
 
@@ -165,23 +189,34 @@ export function GameView({ session }: { session: Session }) {
                   <button className="button" onClick={() => usePlay.setState({ engineError: false })}>Start it again</button>
                 </div>
               )}
-              {pause && <PauseCard />}
-              {!pause && game.end && <ResultCard session={session} game={game} end={game.end} opening={opening} onNew={() => usePlay.getState().quit()} />}
-              {!pause && !game.end && session.onLine && live && (
-                <LessonCard session={session} next={next} usersTurn={usersTurn} hint={hint} />
-              )}
-              {!pause && !game.end && lessonDone && (
-                <div className="card good">
-                  <h3>That is the whole line.</h3>
-                  <p>{session.target?.lesson ? `From here: ${session.target.lesson.yourPlan}` : 'From here you play on your own.'}</p>
+              {!live && (
+                <div className="card past">
+                  <p>{ply ? <>You are looking at the position after <b>{moveLabel(line, ply - 1)}{line.plies[ply - 1]!.san}</b>.</> : 'You are looking at the start of the game.'}</p>
+                  <button className="button" onClick={() => look(null)}>Back to now</button>
                 </div>
               )}
-              {hint && hint.fen === fen && !session.onLine && (
+              {live && pause && <PauseCard session={session} />}
+              {live && !pause && game.end && <ResultCard session={session} game={game} end={game.end} opening={opening} onNew={() => void newGame()} />}
+              {next && !game.end && <LessonCard session={session} next={next} usersTurn={usersTurn} hint={hint} />}
+              {live && !pause && !game.end && game.lesson === 'done' && session.target && count >= session.target.moves.length && count < session.target.moves.length + 2 && (
+                <div className="card good">
+                  <h3>That is the whole line.</h3>
+                  {session.target.lesson ? (
+                    <>
+                      <p>The idea to remember: {session.target.lesson.yourPlan}</p>
+                      {session.target.lesson.watchOut && <p className="watch-out">{session.target.lesson.watchOut}</p>}
+                    </>
+                  ) : (
+                    <p>From here you play on your own.</p>
+                  )}
+                </div>
+              )}
+              {hint && hint.fen === fen && !next && (
                 <div className="card">
                   <p>
                     {hint.step === 1
                       ? `Look at your ${positionFromFen(fen).board.getRole(squareIndex(hint.uci))} on ${hint.uci.slice(0, 2)}.`
-                      : `${sanOf(fen, hint.uci)}. ${describeMove(fen, hint.uci) ?? 'It improves your position more than anything else.'}`}
+                      : `${sanOf(fen, hint.uci)}. ${describe(fen, hint.uci, moveBefore(line, ply)) ?? 'It improves your position more than anything else.'}`}
                   </p>
                   <div className="row">
                     {hint.step === 1 && <button className="button" onClick={() => void askHint()}>Show the move</button>}
@@ -204,41 +239,22 @@ export function GameView({ session }: { session: Session }) {
         <div className="panel-foot tools">
           <StepButtons ply={ply} last={count} onStep={(n) => look(n)} />
           <div className="tool-row">
-            <button onClick={takeBack} disabled={count <= (game.parent ? game.fork : 0)}><Undo2 aria-hidden />Take back</button>
-            <button onClick={() => void askHint()} disabled={!usersTurn || !live || !!pause}><Lightbulb aria-hidden />Hint</button>
+            <button onClick={takeBack} disabled={count <= floorOf(session, game) && !game.end}><Undo2 aria-hidden />Take back</button>
+            <button onClick={() => void askHint()} disabled={!usersTurn || !live || !!pause || !!showing}><Lightbulb aria-hidden />Hint</button>
             <button aria-pressed={tool === 'look'} onClick={() => { setTool(tool === 'look' ? 'none' : 'look'); setShown(null); }} disabled={!!game.end}><Eye aria-hidden />Look</button>
             <button aria-pressed={tool === 'ask'} onClick={() => setTool(tool === 'ask' ? 'none' : 'ask')}><MessageCircleQuestion aria-hidden />Ask</button>
             <button onClick={() => switchGame(usePlay.getState().split)} title="Copy this position and play it separately"><GitFork aria-hidden />Parallel</button>
             <MoreMenu
               game={game}
               onFlip={() => setFlipped(!flipped)}
-              onResign={() => setAsking('resign')}
-              onNew={() => (game.end && !game.parent ? usePlay.getState().quit() : setAsking('new'))}
+              onResign={() => void resign()}
+              onNew={() => void newGame()}
               onCopy={() => void copyText(sessionPgn(session, game, opening), 'PGN copied')}
               onSave={() => saveFile(pgnFileName(session.user === 'white' ? 'You' : botName(session.setup), session.user === 'black' ? 'You' : botName(session.setup), session.startedOn), sessionPgn(session, game, opening))}
             />
           </div>
         </div>
       </aside>
-
-      {asking === 'resign' && (
-        <Dialog title="Resign this game?" onClose={() => setAsking(null)}>
-          <p>Lost positions are often saved at this level, and defending is good practice.</p>
-          <div className="row end">
-            <button className="button" autoFocus onClick={() => setAsking(null)}>Play on</button>
-            <button className="button danger" onClick={() => { setAsking(null); setPause(null); endGame({ winner: opposite(session.user), reason: 'resignation' }); }}>Resign</button>
-          </div>
-        </Dialog>
-      )}
-      {asking === 'new' && (
-        <Dialog title="Leave this game?" onClose={() => setAsking(null)}>
-          <p>The unfinished game{session.order.length > 1 ? ' and its parallel games' : ''} will not be kept. Copy the PGN first if you want it.</p>
-          <div className="row end">
-            <button className="button" autoFocus onClick={() => setAsking(null)}>Stay</button>
-            <button className="button danger" onClick={() => { setAsking(null); usePlay.getState().quit(); }}>Leave game</button>
-          </div>
-        </Dialog>
-      )}
     </div>
   );
 }
@@ -249,15 +265,24 @@ function forksOf(session: Session, game: LiveGame): Record<number, number> {
   const forks: Record<number, number> = {};
   for (const id of session.order) {
     const other = session.games[id]!;
-    if (other.parent === game.id) forks[other.fork] = (forks[other.fork] ?? 0) + 1;
+    // After a take back the position it was copied from may be gone from this game.
+    if (other.parent === game.id && sharedMoves(game.line, other.line) >= other.fork)
+      forks[other.fork] = (forks[other.fork] ?? 0) + 1;
   }
   return forks;
 }
 
 function GameTabs({ session }: { session: Session }) {
-  if (session.order.length < 2) return null;
+  const tabs = useRef<HTMLDivElement>(null);
+  const { active, order } = session;
+  useEffect(() => {
+    const tab = tabs.current?.querySelector<HTMLElement>('[aria-selected=true]');
+    // Leave room for the "+" that stays in view at the end of the row.
+    if (tab) tabs.current!.scrollTo({ left: tab.offsetLeft - tabs.current!.clientWidth + tab.offsetWidth + 64 });
+  }, [active, order.length]);
+  if (order.length < 2) return null;
   return (
-    <div className="game-tabs" role="tablist" aria-label="Games">
+    <div className="game-tabs" role="tablist" aria-label="Games" ref={tabs}>
       {session.order.map((id) => {
         const game = session.games[id]!;
         return (
@@ -291,13 +316,11 @@ function ParallelBar({ session, game }: { session: Session; game: LiveGame }) {
 }
 
 function TargetNote({ session }: { session: Session }) {
-  const { target, onLine, setup } = session;
-  if (!target) return null;
-  // With several openings in play, finding out which one it is belongs to the exercise.
-  if (setup.openings.length > 1 && !onLine) return null;
-  if (setup.openings.length > 1 && setup.guide === 'test') return <small>One of your {setup.openings.length} openings</small>;
-  if (!onLine) return null;
+  const { target, setup } = session;
   const game = activeGame(session);
+  if (!target || game.lesson !== 'on') return null;
+  // With several openings in play, finding out which one it is belongs to the exercise.
+  if (setup.openings.length > 1 && setup.guide === 'test') return <small>One of your {setup.openings.length} openings</small>;
   return (
     <small className="progress" title={`${target.name}: ${game.line.plies.length} of ${target.moves.length} moves`}>
       <i style={{ width: `${(game.line.plies.length / target.moves.length) * 100}%` }} />
@@ -312,7 +335,7 @@ function LessonCard({
   hint,
 }: {
   session: Session;
-  next: { san: string; note: string | null } | null;
+  next: { san: string; note: string | null };
   usersTurn: boolean;
   hint: Hint | null;
 }) {
@@ -322,10 +345,16 @@ function LessonCard({
   const lastNote = last ? noteAt(game.line, ply - 1) : null;
   const { target, setup } = session;
   const show = setup.guide === 'show';
-  if (!next) return null;
   return (
     <div className="card lesson">
-      {ply < 2 && target?.lesson && show && <p className="lesson-about">{target.lesson.theirPlan} <strong>{target.lesson.yourPlan}</strong></p>}
+      {ply < 2 && target?.lesson && show && (
+        <dl className="lesson-about">
+          <dt>Their idea</dt>
+          <dd>{target.lesson.theirPlan}</dd>
+          <dt>Your idea</dt>
+          <dd>{target.lesson.yourPlan}</dd>
+        </dl>
+      )}
       {last && usersTurn && (
         <p className="their-move">
           <b>{last.san}</b> {lastNote}
@@ -337,21 +366,20 @@ function LessonCard({
             <b>{next.san}</b> {next.note ?? 'The next move of this line.'}
           </p>
         ) : (
-          <p className="your-move">{hint ? `Look at the piece on ${hint.uci.slice(0, 2)}.` : 'Your move. What comes next?'}</p>
+          <p className="your-move">
+            {!hint ? 'Your move. What comes next?' : hint.step === 1 ? `Look at the piece on ${hint.uci.slice(0, 2)}.` : <><b>{next.san}</b> {next.note ?? 'The next move of this line.'}</>}
+          </p>
         ))}
       {!usersTurn && <p className="their-move">{lastNote ? <><b>{last?.san}</b> {lastNote}</> : 'Your opponent is moving.'}</p>}
-      {target?.lesson?.watchOut && ply >= 3 && ply <= 8 && usersTurn && show && <p className="watch-out">{target.lesson.watchOut}</p>}
     </div>
   );
 }
 
-function PauseCard() {
-  const { pause } = usePlay();
-  const session = usePlay((s) => s.session)!;
+function PauseCard({ session }: { session: Session }) {
+  const { pause, line } = activeGame(session);
   const [revealed, setRevealed] = useState(false);
   useEffect(() => setRevealed(false), [pause]);
   if (!pause) return null;
-  const { line } = activeGame(session);
   if (pause.kind === 'left-line') {
     const note = noteAt({ ...line, plies: [...line.plies.slice(0, -1), { ...line.plies.at(-1)!, san: pause.expected }] }, line.plies.length - 1);
     return (
@@ -366,7 +394,7 @@ function PauseCard() {
       </div>
     );
   }
-  const why = pause.answer ? describeMove(lastFen(line), pause.answer) : null;
+  const why = pause.answer ? describeMove(lastFen(line), pause.answer, moveBefore(line, line.plies.length)) : null;
   return (
     <div className="card bad">
       <h3>Wait. Look at {pause.san} again.</h3>
@@ -389,6 +417,8 @@ function PauseCard() {
 /** Checks, captures, attacks: the scan worth doing before every move. */
 function LookCard({ fen, user, onShow }: { fen: string; user: Color; onShow: (moves: MoveFacts[] | null) => void }) {
   const pos = useMemo(() => positionFromFen(fen), [fen]);
+  // Nobody can skip a turn while in check, so there is nothing to scan for the other side then.
+  const checked = pos.isCheck() ? (pos.turn === user ? 'you' : 'them') : null;
   const mine = useMemo(() => {
     const view = pos.turn === user ? pos : passMove(pos);
     return view ? scan(view) : null;
@@ -418,15 +448,14 @@ function LookCard({ fen, user, onShow }: { fen: string; user: Color; onShow: (mo
   return (
     <div className="card look">
       <h3>Before you move</h3>
-      {mine ? (
+      {checked && <p>{checked === 'you' ? 'You are in check. Move the king, block, or take the attacker.' : 'They are in check and have to answer it.'}</p>}
+      {mine && (
         <div className="look-row" aria-label="Your options">
           <span>You</span>
           {row('checks', 'checks', mine.checks)}
           {row('captures', 'captures', mine.captures)}
           {row('attacks', 'attacks', mine.attacks)}
         </div>
-      ) : (
-        <p>You are in check. Move the king, block, or take the attacker.</p>
       )}
       {theirs && (
         <div className="look-row" aria-label="Their options">
@@ -470,8 +499,13 @@ function ResultCard({
   opening: { eco: string; name: string } | null;
   onNew: () => void;
 }) {
-  const start = usePlay((s) => s.start);
   const [busy, setBusy] = useState(false);
+  const rematch = async () => {
+    if (!(await mayLeave())) return;
+    const book = await loadBook().catch(() => null);
+    const { target, user } = session.origin ? { target: null, user: session.user } : deal(session.setup, book);
+    usePlay.getState().start(session.setup, target, { ...(user ? { user } : {}), line: session.origin });
+  };
   const won = end.winner === session.user;
   const title = end.winner === null ? 'Draw' : game.both ? `${end.winner === 'white' ? 'White' : 'Black'} wins` : won ? 'You won' : 'You lost';
   const review = async () => {
@@ -493,7 +527,7 @@ function ResultCard({
       <div className="row">
         {!game.parent && (
           <>
-            <button className="button" onClick={() => start(session.setup, session.target)}><RotateCcw aria-hidden /> Rematch</button>
+            <button className="button" onClick={() => void rematch()}><RotateCcw aria-hidden /> Rematch</button>
             <button className="button" onClick={onNew}>New game</button>
           </>
         )}

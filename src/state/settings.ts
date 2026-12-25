@@ -54,25 +54,21 @@ const DEFAULTS: Settings = {
   },
 };
 
-type Store = {
+type Memory = {
   settings: Settings;
   openings: Record<string, OpeningProgress>;
   patterns: Record<string, PatternProgress>;
+};
+
+type Store = Memory & {
   load: () => Promise<void>;
   change: (patch: Partial<Settings>) => void;
   changeSetup: (patch: Partial<Setup>) => void;
   addName: (name: string) => void;
-  recordOpening: (key: string, clean: boolean) => void;
+  removeName: (name: string) => void;
+  /** `clean` is whether the line was played from memory without a slip, or null with help on. */
+  recordOpening: (key: string, clean: boolean | null) => void;
   recordPattern: (theme: string, id: string, solved: boolean) => void;
-};
-
-const timers = new Map<string, number>();
-const save = (key: string, value: unknown) => {
-  clearTimeout(timers.get(key));
-  timers.set(
-    key,
-    window.setTimeout(() => void api.remember(key, value).catch(() => undefined), 250),
-  );
 };
 
 const darkMode = matchMedia('(prefers-color-scheme: dark)');
@@ -83,62 +79,100 @@ export function applyTheme(theme: Settings['theme']) {
     theme === 'auto' ? (darkMode.matches ? 'dark' : 'light') : theme;
 }
 
-export const useSettings = create<Store>((set, get) => ({
-  settings: DEFAULTS,
-  openings: {},
-  patterns: {},
+async function stored(): Promise<Memory> {
+  const memory = await api.memory();
+  const saved = (memory['settings'] ?? {}) as Partial<Settings>;
+  return {
+    settings: { ...DEFAULTS, ...saved, setup: { ...DEFAULTS.setup, ...saved.setup } },
+    openings: (memory['openings'] ?? {}) as Memory['openings'],
+    patterns: (memory['patterns'] ?? {}) as Memory['patterns'],
+  };
+}
 
-  async load() {
-    const memory = await api.memory();
-    const saved = (memory['settings'] ?? {}) as Partial<Settings>;
-    const settings = { ...DEFAULTS, ...saved, setup: { ...DEFAULTS.setup, ...saved.setup } };
-    set({
-      settings,
-      openings: (memory['openings'] ?? {}) as Store['openings'],
-      patterns: (memory['patterns'] ?? {}) as Store['patterns'],
-    });
-    applyTheme(settings.theme);
-  },
+type Change = (memory: Memory) => Partial<Memory>;
+const apply = (memory: Memory, changes: readonly Change[]) =>
+  changes.reduce<Memory>((now, change) => ({ ...now, ...change(now) }), memory);
 
-  change(patch) {
-    const settings = { ...get().settings, ...patch };
-    set({ settings });
-    if (patch.theme) applyTheme(patch.theme);
-    save('settings', settings);
-  },
+export const useSettings = create<Store>((set, get) => {
+  // Changes not on disk yet. They are made again on top of whatever is stored by then, so two
+  // open windows never undo each other's.
+  let waiting: Change[] = [];
+  let timer: number | undefined;
 
-  changeSetup(patch) {
-    get().change({ setup: { ...get().settings.setup, ...patch } });
-  },
+  async function save() {
+    const changes = waiting;
+    waiting = [];
+    try {
+      const before = await stored();
+      const after = apply(before, changes);
+      for (const key of ['settings', 'openings', 'patterns'] as const)
+        if (JSON.stringify(after[key]) !== JSON.stringify(before[key])) await api.remember(key, after[key]);
+      set(apply(after, waiting));
+      applyTheme(get().settings.theme);
+    } catch {
+      // The local server is away; try again together with the next change.
+      waiting = [...changes, ...waiting];
+    }
+  }
 
-  addName(name) {
-    const { names } = get().settings;
-    if (name && !names.some((n) => n.toLowerCase() === name.toLowerCase()))
-      get().change({ names: [...names, name] });
-  },
+  const make = (change: Change) => {
+    set(change(get()));
+    waiting.push(change);
+    clearTimeout(timer);
+    timer = window.setTimeout(() => void save(), 200);
+  };
 
-  recordOpening(key, clean) {
-    const old = get().openings[key] ?? { runs: 0, clean: 0, last: 0 };
-    const openings = {
-      ...get().openings,
-      [key]: { runs: old.runs + 1, clean: clean ? old.clean + 1 : 0, last: Date.now() },
-    };
-    set({ openings });
-    save('openings', openings);
-  },
+  return {
+    settings: DEFAULTS,
+    openings: {},
+    patterns: {},
 
-  recordPattern(theme, id, solved) {
-    const old = get().patterns[theme] ?? { solved: [], tries: 0 };
-    const patterns = {
-      ...get().patterns,
-      [theme]: {
-        solved: solved && !old.solved.includes(id) ? [...old.solved, id] : old.solved,
-        tries: old.tries + 1,
-      },
-    };
-    set({ patterns });
-    save('patterns', patterns);
-  },
-}));
+    async load() {
+      set(apply(await stored(), waiting));
+      applyTheme(get().settings.theme);
+    },
+
+    change(patch) {
+      make(({ settings }) => ({ settings: { ...settings, ...patch } }));
+      if (patch.theme) applyTheme(patch.theme);
+    },
+
+    changeSetup: (patch) =>
+      make(({ settings }) => ({ settings: { ...settings, setup: { ...settings.setup, ...patch } } })),
+
+    addName(name) {
+      if (!name) return;
+      make(({ settings }) =>
+        settings.names.some((n) => n.toLowerCase() === name.toLowerCase())
+          ? {}
+          : { settings: { ...settings, names: [...settings.names, name] } },
+      );
+    },
+
+    removeName: (name) =>
+      make(({ settings }) => ({ settings: { ...settings, names: settings.names.filter((n) => n !== name) } })),
+
+    recordOpening: (key, clean) =>
+      make(({ openings }) => {
+        const old = openings[key] ?? { runs: 0, clean: 0, last: 0 };
+        const streak = clean === null ? old.clean : clean ? old.clean + 1 : 0;
+        return { openings: { ...openings, [key]: { runs: old.runs + 1, clean: streak, last: Date.now() } } };
+      }),
+
+    recordPattern: (theme, id, solved) =>
+      make(({ patterns }) => {
+        const old = patterns[theme] ?? { solved: [], tries: 0 };
+        return {
+          patterns: {
+            ...patterns,
+            [theme]: {
+              solved: solved && !old.solved.includes(id) ? [...old.solved, id] : old.solved,
+              tries: old.tries + 1,
+            },
+          },
+        };
+      }),
+  };
+});
 
 darkMode.addEventListener('change', () => applyTheme(useSettings.getState().settings.theme));

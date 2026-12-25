@@ -109,14 +109,6 @@ export class UciEngine {
     if (changed) await this.sync();
   }
 
-  /** Forget everything learned in the previous game. */
-  newGame(): Promise<void> {
-    return this.enqueue(async () => {
-      this.transport.send('ucinewgame');
-      await this.sync();
-    });
-  }
-
   search(request: SearchRequest): Promise<SearchResult> {
     return this.enqueue(() => this.run(request));
   }

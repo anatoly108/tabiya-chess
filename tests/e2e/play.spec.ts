@@ -1,4 +1,4 @@
-import { expect, test } from '@playwright/test';
+import { expect, test } from './app.ts';
 import { clickMove, dragMove, expectMoves, moves, openPosition, squareAt } from './board.ts';
 
 test('sets up a game against a chosen opening and learns the line', async ({ page }) => {
@@ -120,4 +120,140 @@ test('asks before resigning', async ({ page }) => {
   await page.getByRole('menuitem', { name: 'Resign' }).click();
   await page.getByRole('button', { name: 'Resign', exact: true }).click();
   await expect(page.getByRole('heading', { name: 'You lost' })).toBeVisible();
+});
+
+const START = 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1';
+
+test('forgets a queued move when the user takes back or changes games', async ({ page }) => {
+  await openPosition(page, START);
+  await clickMove(page, 'e2e4');
+  await clickMove(page, 'd2d4');
+  await expect(page.locator('cg-board square.current-premove:visible')).toHaveCount(2);
+  await page.getByRole('button', { name: 'Take back' }).click();
+  await expect(page.locator('cg-board square.current-premove:visible')).toHaveCount(0);
+  await page.waitForTimeout(1200);
+  await expectMoves(page, []);
+
+  await clickMove(page, 'e2e4');
+  await clickMove(page, 'd2d4');
+  await page.getByRole('button', { name: 'Parallel', exact: true }).click();
+  await expect.poll(async () => (await moves(page)).length).toBe(2);
+  await page.waitForTimeout(800);
+  expect(await moves(page)).toHaveLength(2);
+});
+
+test('keeps a warning through a reload and a look at another game', async ({ page }) => {
+  await openPosition(page, 'rnbqkbnr/pppp1ppp/8/4p3/4P3/8/PPPP1PPP/RNBQKBNR w KQkq - 0 2', { alarm: true });
+  await clickMove(page, 'd2d3');
+  await expect.poll(async () => (await moves(page)).length).toBe(2);
+  await page.getByRole('button', { name: 'Parallel', exact: true }).click();
+  await page.getByRole('tab', { name: 'Original' }).click();
+  await clickMove(page, 'd1h5');
+  await clickMove(page, 'h5h7');
+  await page.getByRole('tab', { name: 'Original' }).click();
+  // Whatever the bot answered, giving the queen away rings the alarm.
+  const card = page.getByRole('heading', { name: /^Wait\. Look at/ });
+  if (!(await card.isVisible())) await clickMove(page, 'h5f7');
+  await expect(card).toBeVisible();
+  const count = (await moves(page)).length;
+  await page.reload();
+  await expect(card).toBeVisible();
+  await page.getByRole('tab', { name: 'Parallel 1' }).click();
+  await expect(card).toHaveCount(0);
+  await page.getByRole('tab', { name: 'Original' }).click();
+  await expect(card).toBeVisible();
+  await page.waitForTimeout(900);
+  expect(await moves(page)).toHaveLength(count);
+});
+
+test('saves a game lost on time, and gives the time back with a take back', async ({ page }) => {
+  await openPosition(page, START, { clock: { initial: 2, increment: 0 } });
+  await clickMove(page, 'e2e4');
+  await expect.poll(async () => (await moves(page)).length).toBe(2);
+  await expect(page.getByText('on time')).toBeVisible();
+  const saved = await page.request.get('/api/games').then((r) => r.json() as Promise<{ source: string; plies: number }[]>);
+  expect(saved.some((g) => g.source === 'played' && g.plies === 2)).toBe(true);
+  await page.getByRole('button', { name: 'Take back' }).click();
+  await expect(page.getByText('on time')).toHaveCount(0);
+  expect(await moves(page)).toHaveLength(2);
+  await expect(page.locator('.clock.running')).not.toHaveText('0:00.0');
+});
+
+test('asks before a running game is thrown away', async ({ page }) => {
+  await openPosition(page, START);
+  await clickMove(page, 'e2e4');
+  await expect.poll(async () => (await moves(page)).length).toBe(2);
+  await page.getByRole('button', { name: 'More' }).click();
+  await page.getByRole('menuitem', { name: 'New game' }).click();
+  await expect(page.getByRole('dialog')).toContainText('will not be kept');
+  await page.getByRole('button', { name: 'Stay' }).click();
+  expect(await moves(page)).toHaveLength(2);
+  await page.getByRole('button', { name: 'More' }).click();
+  await page.getByRole('menuitem', { name: 'New game' }).click();
+  await page.getByRole('button', { name: 'Leave', exact: true }).click();
+  await expect(page.getByRole('heading', { name: 'New game' })).toBeVisible();
+});
+
+test('says when an earlier position is on the board', async ({ page }) => {
+  await openPosition(page, START);
+  await clickMove(page, 'e2e4');
+  await expect.poll(async () => (await moves(page)).length).toBe(2);
+  await page.keyboard.press('ArrowLeft');
+  await expect(page.locator('.past')).toContainText('1.e4');
+  await page.getByRole('button', { name: 'Back to now' }).click();
+  await expect(page.locator('.past')).toHaveCount(0);
+});
+
+test('closes the promotion choice with Escape and keeps the pawn', async ({ page }) => {
+  await openPosition(page, '8/P6k/8/8/8/8/8/K7 w - - 0 1');
+  await clickMove(page, 'a7a8');
+  await expect(page.getByRole('dialog', { name: 'Choose a piece' })).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(page.getByRole('dialog', { name: 'Choose a piece' })).toHaveCount(0);
+  await expect(page.locator('piece.pawn.white:not(.ghost)')).toHaveCount(1);
+  await expectMoves(page, []);
+});
+
+test('finds openings however their names are typed', async ({ page }) => {
+  await page.goto('/');
+  await page.locator('.choice').click();
+  for (const [typed, name] of [['queens gambit', 'Queen'], ['caro kann', 'Caro-Kann'], ['petroff', 'Petrov'], ['sicilian dragon', 'Dragon'], ['grunfeld', 'Grünfeld']] as const) {
+    await page.getByLabel('Search openings').fill(typed);
+    await expect(page.locator('.opening', { hasText: name }).first()).toBeVisible();
+  }
+});
+
+test.describe('on a phone', () => {
+  test.use({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
+
+  test('keeps the board in view and everything inside the screen', async ({ page }) => {
+    const fits = () => page.evaluate(() => document.documentElement.scrollWidth <= innerWidth);
+    await page.goto('/');
+    expect(await fits()).toBe(true);
+    await page.getByRole('button', { name: 'Start game' }).scrollIntoViewIfNeeded();
+    await page.evaluate(() => scrollTo(0, document.body.scrollHeight));
+    await page.getByRole('button', { name: 'Start game' }).click();
+    await expect(page.locator('.tools')).toBeVisible();
+    await expect.poll(() => page.evaluate(() => scrollY)).toBe(0);
+
+    await openPosition(page, 'rnb1kbnr/pppp1ppp/8/4p3/4P2q/2N5/PPPP1PPP/R1BQKBNR w KQkq - 2 3');
+    for (let i = 0; i < 4; i++) await page.getByRole('button', { name: 'Parallel', exact: true }).click();
+    expect(await fits()).toBe(true);
+    const tab = await page.getByRole('tab', { selected: true }).boundingBox();
+    expect(tab!.x).toBeGreaterThanOrEqual(0);
+    expect(tab!.x + tab!.width).toBeLessThanOrEqual(390);
+
+    // The answer to a button shows up between the board and the buttons.
+    await page.getByRole('button', { name: 'Look', exact: true }).click();
+    const card = (await page.locator('.look').boundingBox())!;
+    const foot = (await page.locator('.tools').boundingBox())!;
+    expect(card.y).toBeLessThan(foot.y - 60);
+
+    await page.getByRole('tab', { name: 'Original' }).click();
+    const from = await squareAt(page, 'g1');
+    const to = await squareAt(page, 'f3');
+    await page.touchscreen.tap(from.x, from.y);
+    await page.touchscreen.tap(to.x, to.y);
+    await expect.poll(async () => (await moves(page))[0]).toBe('Nf3');
+  });
 });

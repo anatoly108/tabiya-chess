@@ -192,13 +192,14 @@ input[type='range']::-moz-range-thumb { width: 0.9rem; height: 0.9rem; border-ra
 .panel-foot { padding: 0.75rem 1.15rem 1.15rem; border-top: 1px solid var(--line); }
 
 .player { display: flex; align-items: center; gap: 0.6rem; min-height: 2.6rem; }
-.player-name { display: flex; align-items: baseline; gap: 0.5rem; min-width: 0; white-space: nowrap; }
-.player-name strong { overflow: hidden; text-overflow: ellipsis; }
+.player-name { display: flex; align-items: baseline; gap: 0.5rem; min-width: 5rem; white-space: nowrap; }
+.player-name strong { overflow: hidden; text-overflow: ellipsis; min-width: 3.5rem; }
+.player-name small { overflow: hidden; text-overflow: ellipsis; flex-shrink: 3; }
 .player-name .dots { align-self: center; color: var(--wood); }
 .player .disc { width: 1rem; height: 1rem; transition: box-shadow 0.2s; }
 .player.active .disc { box-shadow: 0 0 0 2px var(--bg), 0 0 0 4px var(--wood); }
-.taken { display: flex; align-items: center; margin-left: auto; color: var(--muted); font-size: 0.8125rem; }
-.taken span { width: 0.8rem; }
+.taken { display: flex; align-items: center; margin-left: auto; min-width: 0; overflow: hidden; color: var(--muted); font-size: 0.8125rem; }
+.taken span { flex: 0 1 0.8rem; min-width: 0.35rem; }
 .taken span.first:not(:first-child) { margin-left: 0.35rem; }
 .taken .piece-icon { width: 1.35rem; height: 1.35rem; max-width: none; }
 .taken span:last-of-type { margin-right: 0.55rem; }
@@ -237,13 +238,16 @@ input[type='range']::-moz-range-thumb { width: 0.9rem; height: 0.9rem; border-ra
 .card { display: grid; gap: 0.6rem; padding: 0.9rem 1rem; border-radius: var(--radius); background: var(--raised); animation: rise 0.2s ease-out; }
 .card.good { background: var(--good-wash); }
 .card.bad { background: var(--bad-wash); }
+.card.past { grid-template-columns: 1fr auto; align-items: center; padding: 0.6rem 0.6rem 0.6rem 1rem; box-shadow: inset 0 0 0 1px var(--line); }
 .card > p b { color: var(--wood); font-stretch: 106%; }
 .card.bad > p b, .card.good > p b { color: inherit; }
 .lesson .your-move { font-size: 1rem; }
 .lesson .your-move b { font-size: 1.2rem; margin-right: 0.15rem; }
 .lesson .their-move, .lesson .lesson-about { color: var(--muted); font-size: 0.875rem; }
 .lesson .their-move b { color: var(--ink); }
-.lesson-about strong { color: var(--ink); font-weight: 560; }
+.lesson-about { display: grid; gap: 0.1rem; }
+.lesson-about dt { font-weight: 620; color: var(--ink); }
+.lesson-about dd + dt { margin-top: 0.35rem; }
 .watch-out { font-size: 0.875rem; padding-top: 0.6rem; border-top: 1px solid var(--line); }
 .result { justify-items: center; text-align: center; padding: 1.35rem 1rem 1.15rem; gap: 0.25rem; }
 .result h2 { font-size: 1.9rem; font-stretch: 122%; font-weight: 740; }
@@ -299,11 +303,12 @@ input[type='range']::-moz-range-thumb { width: 0.9rem; height: 0.9rem; border-ra
 .pips i.on { background: var(--good); box-shadow: none; }
 
 /* ---- Playing ------------------------------------------------------------------------------------ */
-.game-tabs { display: flex; gap: 0.2rem; padding: 0.6rem 0.75rem 0; overflow-x: auto; scrollbar-width: none; flex: none; }
+.game-tabs { position: relative; display: flex; gap: 0.2rem; padding: 0.6rem 0.75rem 0; overflow-x: auto; scrollbar-width: none; flex: none; }
 .game-tabs button { display: flex; align-items: center; gap: 0.35rem; padding: 0.45rem 0.75rem; border-radius: 0.5rem; color: var(--muted); font-weight: 600; font-size: 0.8438rem; white-space: nowrap; }
 .game-tabs button:hover { color: var(--ink); background: var(--wood-wash); }
 .game-tabs [aria-selected='true'] { background: var(--wood); color: var(--on-wood); }
-.game-tabs .add { padding-inline: 0.55rem; }
+.game-tabs .add { padding-inline: 0.55rem; position: sticky; right: 0; background: var(--panel); color: var(--ink); }
+.game-tabs .add:hover { background: var(--raised); }
 .parallel-bar { display: grid; gap: 0.6rem; margin: 0.6rem 1.15rem 0; padding: 0.8rem 0.9rem; border-radius: var(--radius); border: 1.5px dashed var(--line); font-size: 0.875rem; }
 .parallel-bar > p { color: var(--muted); }
 .parallel-bar .row { justify-content: space-between; }
@@ -329,6 +334,7 @@ input[type='range']::-moz-range-thumb { width: 0.9rem; height: 0.9rem; border-ra
 /* ---- Coach ----------------------------------------------------------------------------------------- */
 .coach { display: flex; flex-direction: column; gap: 0.75rem; min-height: 0; }
 .coach-thread { flex: 1; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; gap: 0.75rem; scrollbar-width: thin; scrollbar-color: var(--line) transparent; }
+.panel-scroll > .coach { flex: none; }
 .panel-scroll > .coach > .coach-thread { overflow: visible; }
 .asked { align-self: flex-end; max-width: 88%; padding: 0.5rem 0.8rem; border-radius: 0.875rem 0.875rem 0.2rem 0.875rem; background: var(--wood-wash); font-weight: 540; }
 .answer { display: grid; gap: 0.6rem; line-height: 1.55; }
@@ -502,9 +508,19 @@ a.deck:hover { box-shadow: inset 0 0 0 1px var(--wood); }
   .preview { width: min(100cqw, 68dvh); padding-top: 0; }
   .preview-line { padding: 0 1rem; }
   .player { padding: 0 0.75rem; min-height: 2.5rem; }
+  /* The copy cannot peek out from behind a board that fills the screen. */
+  .parallel .board::before { display: none; }
+  .table-in.parallel { border-block: 3px dashed var(--muted); }
+  .stage { overflow-anchor: none; }
   .board, .board .cg-wrap { border-radius: 0; }
   .panel { border-radius: 0; background: none; overflow: visible; }
   .panel-scroll { overflow: visible; }
+  /* What needs an answer comes right under the board, above the buttons that stay in view. */
+  .game-tabs { order: -2; }
+  .cards { order: -1; }
+  .cards:not(:empty) { padding-top: 0.75rem; }
+  .game-tabs .add { background: var(--bg); }
+  .steps button { height: 2rem; }
   .panel-foot { position: sticky; bottom: calc(3.6rem + env(safe-area-inset-bottom)); background: var(--bg); z-index: 10; padding-bottom: 0.75rem; }
   .moves { max-height: 14rem; }
   .segmented { background: var(--panel); }

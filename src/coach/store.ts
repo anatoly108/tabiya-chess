@@ -11,6 +11,8 @@ export type Thread = {
   /** The question being answered right now. */
   pending: { question: string; text: string; stage: 'engine' | 'thinking' | 'writing' } | null;
   error: CoachErrorCode | null;
+  /** The question that got no answer, kept so it can be asked again. */
+  failed: string | null;
 };
 
 type Models = { list: CoachModel[]; model: string; effort: string };
@@ -29,7 +31,7 @@ type CoachStore = {
   stop: (key: string) => void;
 };
 
-export const EMPTY_THREAD: Thread = { turns: [], pending: null, error: null };
+export const EMPTY_THREAD: Thread = { turns: [], pending: null, error: null, failed: null };
 const STORAGE = 'tabiya-answers';
 const KEEP = 80;
 
@@ -108,15 +110,17 @@ export const useCoach = create<CoachStore>((set, get) => {
       const abort = new AbortController();
       aborts.set(key, abort);
       const pending = { question, text: '', stage: 'engine' as const };
-      patch(key, { pending, error: null });
+      patch(key, { pending, error: null, failed: null });
+      const turns = get().threads[key]?.turns ?? [];
+      let latest = '';
       try {
-        let known = facts.get(key);
+        const about = `${key}|${context.user}`;
+        let known = facts.get(about);
         if (!known) {
           known = await gatherFacts(context, liveEngine, abort.signal);
-          facts.set(key, known);
+          facts.set(about, known);
         }
         patch(key, { pending: { ...pending, stage: 'thinking' } });
-        const turns = get().threads[key]?.turns ?? [];
         // The facts lead the conversation once; later questions build on them.
         const messages: CoachMessage[] = [
           ...turns.flatMap((turn): CoachMessage[] => [
@@ -128,15 +132,22 @@ export const useCoach = create<CoachStore>((set, get) => {
         messages[0] = { role: 'user', text: `Facts about the position:\n${known}\n\nMy question: ${messages[0]!.text}` };
         const answer = await askCoach(
           { instructions: INSTRUCTIONS, messages },
-          (text) => patch(key, { pending: { ...pending, text, stage: 'writing' } }),
+          (text) => {
+            latest = text;
+            patch(key, { pending: { ...pending, text, stage: 'writing' } });
+          },
           abort.signal,
         );
         patch(key, { turns: [...turns, { question, answer }], pending: null });
         saveThreads(get().threads);
       } catch (error) {
-        if (abort.signal.aborted) return patch(key, { pending: null });
+        if (abort.signal.aborted) {
+          // Stopped by the user: what was written so far is still worth reading.
+          patch(key, { pending: null, ...(latest ? { turns: [...turns, { question, answer: `${latest.trimEnd()} …` }] } : {}) });
+          return saveThreads(get().threads);
+        }
         const code = error instanceof CoachFailure ? error.code : 'unavailable';
-        patch(key, { pending: null, error: code });
+        patch(key, { pending: null, error: code, failed: question });
         if (code === 'connect' || code === 'consent') void get().refresh();
       } finally {
         aborts.delete(key);

@@ -2,15 +2,17 @@
 // finished games. It watches the store, so it works the same after a reload.
 import { engineMove, type Style } from '../bot/bot.ts';
 import { INITIAL_FEN, opposite, parseSanLine, turnOf, type Color } from '../chess/core.ts';
-import { epds, fenAt, lastFen, resultOf, type GameLine } from '../chess/game.ts';
+import { epds, fenAt, lastFen, resultOf, type GameEnd, type GameLine } from '../chess/game.ts';
+import { exportPgn } from '../chess/pgn.ts';
 import { botEngine, liveEngine } from '../engine/browser.ts';
 import { toWhite, winChance } from '../review/score.ts';
 import { useLibrary } from '../state/library.ts';
 import { useSettings } from '../state/settings.ts';
 import { play, soundFor } from '../ui/sound.ts';
+import { ask } from '../ui/bits.tsx';
 import { commitClocks, resetClocks, startClocks } from './clock.ts';
-import { loadBook, nextInLine } from './openings.ts';
-import { activeGame, botName, sessionPgn, usePlay, type LiveGame, type Session } from './store.ts';
+import { loadBook, nextInLine, playedLine } from './openings.ts';
+import { activeGame, botName, floorOf, headersFor, usePlay, type LiveGame, type Session } from './store.ts';
 
 /** What each style likes to steer for when the user did not pick an opening. */
 const FAVOURITES: Record<Style, Record<Color, string[]>> = {
@@ -37,18 +39,20 @@ const wait = (ms: number, signal: AbortSignal) =>
     });
   });
 
-async function chooseMove(session: Session, line: GameLine, signal: AbortSignal): Promise<string> {
+async function chooseMove(session: Session, game: LiveGame, signal: AbortSignal): Promise<string> {
   const { setup, target } = session;
+  const { line } = game;
   const side = turnOf(lastFen(line));
   if (line.startFen === INITIAL_FEN) {
-    if (session.onLine) {
+    const path = epds(line);
+    const book = await loadBook().catch(() => null);
+    signal.throwIfAborted();
+    // Without the lesson the bot still takes the main road into the opening, then goes its own way.
+    if (target && (game.lesson === 'on' || !book?.isInside(path, target.families))) {
       const next = nextInLine(line, target);
       const move = next && parseSanLine(lastFen(line), [next.san])?.[0];
       if (move) return move.uci;
     }
-    const path = epds(line);
-    const book = await loadBook().catch(() => null);
-    signal.throwIfAborted();
     if (book && target) {
       const move = book.pick(path, side, { families: target.families });
       if (move) return move;
@@ -64,7 +68,7 @@ async function chooseMove(session: Session, line: GameLine, signal: AbortSignal)
       if (move) return move;
     }
   }
-  return engineMove(botEngine as never, line, setup, { signal });
+  return engineMove(botEngine, line, setup, { signal });
 }
 
 /** Moves the user has insisted on, so the alarm does not ring twice for the same one. */
@@ -102,16 +106,16 @@ async function answer(session: Session, game: LiveGame, signal: AbortSignal) {
   store().setThinking(true);
   try {
     const last = line.plies.at(-1);
-    if (session.setup.alarm && !session.onLine && last && line.plies.length > game.fork && !accepted.has(keyOf(game))) {
+    if (session.setup.alarm && game.lesson !== 'on' && last && line.plies.length > game.fork && !accepted.has(keyOf(game))) {
       const blunder = await findBlunder(line, signal);
       if (blunder) {
         play('wrong');
-        store().setPause({ kind: 'blunder', san: last.san, answer: blunder.answer });
+        store().patchGame(game.id, { pause: { kind: 'blunder', san: last.san, answer: blunder.answer } });
         return;
       }
     }
     const started = performance.now();
-    const uci = await chooseMove(session, line, signal);
+    const uci = await chooseMove(session, game, signal);
     // A reply that comes back instantly feels like a machine. Leave a beat, less in fast games.
     const pace = game.clocks && Math.min(game.clocks.white, game.clocks.black) < 60_000 ? 0.4 : 1;
     const beat = (450 + Math.random() * 450) * pace;
@@ -138,10 +142,10 @@ function schedule() {
 }
 
 function react() {
-  const { session, pause, thinking, setThinking, engineError } = usePlay.getState();
+  const { session, thinking, setThinking, engineError } = usePlay.getState();
   const game = session ? activeGame(session) : null;
   const botToMove =
-    session && game && !game.end && !game.both && !pause && !engineError && turnOf(lastFen(game.line)) !== session.user;
+    session && game && !game.end && !game.both && !game.pause && !engineError && turnOf(lastFen(game.line)) !== session.user;
   const key = botToMove ? keyOf(game) : '';
   if ((job?.key ?? '') !== key) {
     job?.abort.abort();
@@ -166,14 +170,13 @@ function afterMove() {
 
 /** Once the whole line has been played, the lesson is over and the game carries on. */
 function finishLesson() {
-  const { session, patch } = usePlay.getState();
-  if (!session?.onLine || !session.target) return;
+  const { session, patchGame } = usePlay.getState();
+  if (!session?.target) return;
   const game = activeGame(session);
-  if (game.parent) return;
-  if (game.line.plies.length < session.target.moves.length || nextInLine(game.line, session.target)) return;
-  useSettings.getState().recordOpening(session.target.key, session.setup.guide === 'test' && session.clean);
-  patch({ onLine: false });
-  usePlay.setState({ lessonDone: true });
+  if (game.lesson !== 'on' || !playedLine(game.line, session.target)) return;
+  // Parallel games and second goes at the same game do not count towards knowing the opening.
+  if (!game.counted) useSettings.getState().recordOpening(session.target.key, session.setup.guide === 'test' ? game.clean : null);
+  patchGame(game.id, { lesson: 'done', counted: true });
   play('right');
 }
 
@@ -195,7 +198,7 @@ export async function store(id: string): Promise<string | null> {
   const { session, patchGame } = usePlay.getState();
   const game = session?.games[id];
   if (!session || !game || !worthKeeping(game)) return null;
-  if (game.saved) return game.saved;
+  if (game.saved && useLibrary.getState().games.some((g) => g.id === game.saved)) return game.saved;
   const book = await loadBook().catch(() => null);
   const opening = book?.nameOf(epds(game.line)) ?? null;
   const you = useSettings.getState().settings.names[0] ?? 'You';
@@ -209,7 +212,8 @@ export async function store(id: string): Promise<string | null> {
     opening: opening?.name ?? null,
     plies: game.line.plies.length,
     side: session.user,
-    pgn: sessionPgn(session, game, opening),
+    // Parallel games stay out: the library holds what was really played.
+    pgn: exportPgn(headersFor(session, game, opening), game.line),
     identity: keyOf(game),
   });
   patchGame(id, { saved });
@@ -219,20 +223,22 @@ export async function store(id: string): Promise<string | null> {
 // ---- What the user can do ------------------------------------------------------------------
 
 export function userMove(uci: string) {
-  const { session, move, setPause, patch } = usePlay.getState();
+  const { session, move, patchGame } = usePlay.getState();
   if (!session) return;
   const game = activeGame(session);
-  const expected = session.onLine && !game.both ? nextInLine(game.line, session.target) : null;
+  const expected = game.lesson === 'on' && !game.both ? nextInLine(game.line, session.target) : null;
   commitClocks();
   if (!move(uci)) return;
-  usePlay.setState({ lessonDone: false });
   const played = activeGame(usePlay.getState().session!).line.plies.at(-1)!;
   if (expected && played.san !== expected.san) {
     play('wrong');
     resetClocks();
-    setPause({ kind: 'left-line', expected: expected.san, played: played.san });
-    patch({ clean: false });
-    if (activeGame(usePlay.getState().session!).end) finish();
+    const over = activeGame(usePlay.getState().session!).end !== null;
+    patchGame(game.id, {
+      clean: false,
+      ...(over ? { lesson: 'left' } : { pause: { kind: 'left-line', expected: expected.san, played: played.san } }),
+    });
+    if (over) finish();
     return;
   }
   afterMove();
@@ -240,21 +246,20 @@ export function userMove(uci: string) {
 
 /** The user keeps the move the app warned about. */
 export function keepMove() {
-  const { session, pause, setPause, patch } = usePlay.getState();
+  const { session, patchGame } = usePlay.getState();
   if (!session) return;
-  accepted.add(keyOf(activeGame(session)));
-  if (pause?.kind === 'left-line') patch({ onLine: false });
-  setPause(null);
+  const game = activeGame(session);
+  accepted.add(keyOf(game));
+  patchGame(game.id, { pause: null, ...(game.pause?.kind === 'left-line' ? { lesson: 'left' } : {}) });
 }
 
 export function takeBack() {
   commitClocks();
   usePlay.getState().takeBack();
-  usePlay.setState({ lessonDone: false });
   resetClocks();
 }
 
-export function endGame(end: { winner: Color | null; reason: 'resignation' | 'agreement' }) {
+export function endGame(end: GameEnd) {
   commitClocks();
   usePlay.getState().end(end);
   finish();
@@ -284,8 +289,30 @@ export function switchGame(change: () => void) {
   resetClocks();
 }
 
+/** Asks before a game that is still going, or parallel games, are thrown away. */
+export async function mayLeave(): Promise<boolean> {
+  const { session } = usePlay.getState();
+  if (!session) return true;
+  const root = session.games[session.order[0]!]!;
+  const running = !root.end && root.line.plies.length > floorOf(session, root);
+  const parallels = session.order.filter((id) => {
+    const game = session.games[id]!;
+    return game.parent && game.line.plies.length > game.fork;
+  }).length;
+  if (!running && !parallels) return true;
+  const side = parallels === 1 ? 'its parallel game' : `its ${parallels} parallel games`;
+  return ask({
+    title: running ? 'Leave this game?' : 'Leave the parallel games?',
+    text: running
+      ? `The unfinished game${parallels ? ` and ${side}` : ''} will not be kept. Copy the PGN first if you want it.`
+      : `Your game is saved, but ${side} will not be kept. Copy the PGN first if you want ${parallels === 1 ? 'it' : 'them'}.`,
+    yes: 'Leave',
+    no: 'Stay',
+  });
+}
+
 export function startController() {
   usePlay.subscribe(schedule);
-  startClocks();
+  startClocks((winner) => endGame({ winner, reason: 'timeout' }));
   schedule();
 }

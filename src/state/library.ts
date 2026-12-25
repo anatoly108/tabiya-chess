@@ -1,13 +1,13 @@
 // Every game the user has played here or imported, and the queue that analyses them.
 import { create } from 'zustand';
 import type { Color, GameSummary, Mistake, NewGame } from '../../shared/types.ts';
-import { epds, type GameLine } from '../chess/game.ts';
+import { epds } from '../chess/game.ts';
 import { detectSide, importPgn, toNewGame } from '../chess/pgn.ts';
 import { reviewEngines } from '../engine/browser.ts';
 import { loadBook } from '../play/openings.ts';
 import { analyseGame, type Review } from '../review/analyse.ts';
 import { reviewUpdate } from '../review/summary.ts';
-import { api } from './api.ts';
+import { ApiError, api } from './api.ts';
 import { useSettings } from './settings.ts';
 
 export type ImportReport = {
@@ -33,7 +33,10 @@ type LibraryStore = {
   /** Analyses a game next, ahead of everything waiting. */
   analyseNow: (id: string) => void;
   setPaused: (paused: boolean) => void;
-  setSide: (id: string, side: Color, line: GameLine, review: Review | null) => Promise<void>;
+  setSide: (id: string, side: Color) => Promise<void>;
+  /** Finds the games of a player whose side was not known yet. Returns how many. */
+  claim: (name: string) => Promise<number>;
+  refresh: () => Promise<void>;
   remove: (id: string) => Promise<void>;
   attempt: (id: string, solved: boolean) => Promise<void>;
 };
@@ -44,6 +47,14 @@ export const useLibrary = create<LibraryStore>((set, get) => {
   const refresh = async () => {
     const [games, mistakes] = await Promise.all([api.games(), api.mistakes()]);
     set({ games, mistakes, loaded: true });
+  };
+
+  /** Says which side the user was, and works out their mistakes again if the review is there. */
+  const assign = async (id: string, side: Color) => {
+    await api.setSide(id, side);
+    const game = await api.game(id);
+    const line = importPgn(game.pgn).games[0]?.line;
+    if (line && game.review) await api.saveReview(id, reviewUpdate(line, game.review as Review, side));
   };
 
   const finished = async (id: string) => {
@@ -130,11 +141,17 @@ export const useLibrary = create<LibraryStore>((set, get) => {
       const book = await loadBook().catch(() => null);
       for (const game of games) {
         const opening = book?.nameOf(epds(game.line))?.name ?? null;
-        const { id, existed } = await api.addGame(toNewGame(game, sideOf(game), opening));
-        report.ids.push(id);
-        if (existed) report.known++;
-        else report.added++;
-        if (game.problem) report.problems.push(`${game.white} vs ${game.black}: ${game.problem}`);
+        try {
+          const { id, existed } = await api.addGame(toNewGame(game, sideOf(game), opening));
+          report.ids.push(id);
+          if (existed) report.known++;
+          else report.added++;
+          if (game.problem) report.problems.push(`${game.white} vs ${game.black}: ${game.problem}`);
+        } catch (error) {
+          // One odd game must not cost the user the rest of the file.
+          if (error instanceof ApiError && error.status === 0) throw error;
+          report.skipped.push(`${game.white} vs ${game.black}: ${(error as Error).message}`);
+        }
       }
       await refresh();
       const fresh = report.ids.filter((id) => !get().games.find((g) => g.id === id)?.reviewed);
@@ -154,11 +171,24 @@ export const useLibrary = create<LibraryStore>((set, get) => {
       else void work();
     },
 
-    async setSide(id, side, line, review) {
-      await api.setSide(id, side);
-      if (review) await api.saveReview(id, reviewUpdate(line, review, side));
+    async setSide(id, side) {
+      await assign(id, side);
       await refresh();
     },
+
+    async claim(name) {
+      const mine = name.toLowerCase();
+      const found = get().games.flatMap((game) => {
+        const white = game.white.toLowerCase() === mine;
+        const black = game.black.toLowerCase() === mine;
+        return !game.side && white !== black ? [{ id: game.id, side: white ? ('white' as const) : ('black' as const) }] : [];
+      });
+      for (const { id, side } of found) await assign(id, side);
+      if (found.length) await refresh();
+      return found.length;
+    },
+
+    refresh,
 
     async remove(id) {
       if (running?.id === id) running.abort.abort();

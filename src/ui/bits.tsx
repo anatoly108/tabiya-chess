@@ -112,6 +112,39 @@ export function Dialog({
   );
 }
 
+type Question = { title: string; text: string; yes: string; no: string };
+const useQuestion = create<{ question: Question | null; answer: (yes: boolean) => void }>(() => ({
+  question: null,
+  answer: () => undefined,
+}));
+
+/** Asks before something that cannot be undone. */
+export const ask = (question: Question): Promise<boolean> =>
+  new Promise((resolve) => {
+    useQuestion.getState().answer(false);
+    useQuestion.setState({
+      question,
+      answer: (yes) => {
+        useQuestion.setState({ question: null, answer: () => undefined });
+        resolve(yes);
+      },
+    });
+  });
+
+export function Questions() {
+  const { question, answer } = useQuestion();
+  if (!question) return null;
+  return (
+    <Dialog title={question.title} onClose={() => answer(false)}>
+      <p>{question.text}</p>
+      <div className="row end">
+        <button className="button" autoFocus onClick={() => answer(false)}>{question.no}</button>
+        <button className="button danger" onClick={() => answer(true)}>{question.yes}</button>
+      </div>
+    </Dialog>
+  );
+}
+
 type Toast = { id: number; text: string; bad: boolean };
 const useToasts = create<{ toasts: Toast[] }>(() => ({ toasts: [] }));
 let nextToast = 1;
@@ -168,6 +201,8 @@ export function useKeys(handler: (event: KeyboardEvent) => void) {
       const target = event.target as HTMLElement;
       if (event.metaKey || event.ctrlKey || event.altKey) return;
       if (target.closest('input:not([type=radio]):not([type=checkbox]), textarea, select, dialog')) return;
+      // Arrow keys belong to a group of choices while it has the focus.
+      if (event.key.startsWith('Arrow') && target.matches('input[type=radio], [role=tab]')) return;
       latest.current(event);
     };
     addEventListener('keydown', listen);

@@ -7,7 +7,8 @@ import { importPgn } from '../chess/pgn.ts';
 import { CoachPanel } from '../coach/CoachPanel.tsx';
 import { contextKey, type CoachContext } from '../coach/facts.ts';
 import type { LinkedMove } from '../coach/links.ts';
-import { lessonById } from '../data/repertoire.ts';
+import { lessonById, type Lesson } from '../data/repertoire.ts';
+import { mayLeave } from '../play/controller.ts';
 import { targetFor } from '../play/openings.ts';
 import { usePlay } from '../play/store.ts';
 import { api } from '../state/api.ts';
@@ -52,6 +53,11 @@ function Decks() {
   const { patterns, openings } = useSettings();
   const start = usePlay((s) => s.start);
   const { setup } = useSettings((s) => s.settings);
+  const test = async (lesson: Lesson) => {
+    if (!(await mayLeave())) return;
+    start({ ...setup, color: opposite(lesson.bot), openings: [lesson.id], guide: 'test' }, targetFor(lesson.id, null));
+    navigate('/');
+  };
   const waiting = due(mistakes).length;
   const learned = Object.entries(openings)
     .flatMap(([key, progress]) => {
@@ -141,13 +147,7 @@ function Decks() {
                 </span>
                 <button
                   className="button"
-                  onClick={() => {
-                    start(
-                      { ...setup, color: opposite(lesson.bot), openings: [lesson.id], guide: 'test' },
-                      targetFor(lesson.id, null),
-                    );
-                    navigate('/');
-                  }}
+                  onClick={() => void test(lesson)}
                 >
                   Test me
                 </button>
@@ -227,7 +227,7 @@ function Session({ deck }: { deck: string }) {
       <div className="page finished">
         <Trophy aria-hidden />
         <h1>{cards.length ? `${results.filter(Boolean).length} of ${cards.length} at the first try` : 'Nothing to practise here'}</h1>
-        <p>{cards.length ? (results.every(Boolean) ? 'They will come back later, to make sure they stick.' : 'The ones you missed will come back sooner.') : 'Import some games, or pick a pattern instead.'}</p>
+        <p>{!cards.length ? 'Import some games, or pick a pattern instead.' : !cards.some((c) => c.from === 'game') ? 'The ones you missed stay in the deck until you solve them.' : results.every(Boolean) ? 'Your own positions come back later, to make sure they stick.' : 'The ones you missed will come back sooner.'}</p>
         <div className="row">
           {cards.length > 0 && <button className="button primary" onClick={() => setRound(round + 1)}>Keep going</button>}
           <Link to="/practice" className="button">All practice</Link>
@@ -317,6 +317,7 @@ function CardView({
   const context: CoachContext | null = exercise && {
     fen: exercise.fen,
     history,
+    previous: exercise.lead,
     user: side,
     opening: null,
     played: card.from === 'game' ? card.mistake.played : null,

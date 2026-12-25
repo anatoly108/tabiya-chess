@@ -47,10 +47,11 @@ export async function openPosition(page: Page, fen: string, setup: Record<string
       const game = {
         id: crypto.randomUUID(), name: 'Original', parent: null, fork: 0, line: { startFen, plies: [] }, end: null,
         clocks: clock ? { white: clock.initial * 1000, black: clock.initial * 1000 } : null, both: false, saved: null,
+        lesson: 'none', clean: true, counted: false, pause: null,
       };
-      localStorage.setItem('tabiya-session', JSON.stringify({
+      localStorage.setItem('tabiya-game', JSON.stringify({
         setup: { color: user, openings: [], guide: 'off', elo: 500, style: 'balanced', clock: null, alarm: false, ...extra },
-        user, target: null, onLine: false, clean: true, startedOn: '2026.12.25', games: { [game.id]: game }, order: [game.id], active: game.id,
+        user, target: null, origin: null, startedOn: '2026.12.25', games: { [game.id]: game }, order: [game.id], active: game.id,
       }));
     },
     [fen, setup] as [string, Record<string, unknown>],

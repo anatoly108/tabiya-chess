@@ -1,4 +1,4 @@
-import { mkdtempSync, readFileSync, statSync } from 'node:fs';
+import { copyFileSync, mkdtempSync, readFileSync, statSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { SignJWT, exportJWK, generateKeyPair } from 'jose';
@@ -55,7 +55,7 @@ const review = (plies: number[]): ReviewUpdate => ({
   mistakes: plies.map((ply) => ({
     ply,
     kind: 'missed-mate',
-    fen: 'fen',
+    fen: `fen ${ply}`,
     played: 'g1f3',
     best: 'h5f7',
     line: ['h5f7'],
@@ -112,6 +112,31 @@ describe('games and practice', () => {
 
     await call('DELETE', `/api/games/${id}`);
     expect(await json<Mistake[]>(call('GET', '/api/mistakes'))).toHaveLength(0);
+  });
+
+  it('asks about a position once, however many stored games went through it', async () => {
+    const first = await json<{ id: string }>(call('POST', '/api/games', game('one')));
+    await call('PUT', `/api/games/${first.id}/review`, review([4]));
+    const [mistake] = await json<Mistake[]>(call('GET', '/api/mistakes'));
+    await call('POST', `/api/mistakes/${mistake!.id}/attempt`, { solved: true });
+    const second = await json<{ id: string }>(call('POST', '/api/games', game('two')));
+    await call('PUT', `/api/games/${second.id}/review`, review([4, 8]));
+    expect((await json<Mistake[]>(call('GET', '/api/mistakes'))).map((m) => [m.ply, m.box])).toEqual([[8, 0], [4, 1]]);
+    // The progress outlives the game it was made in.
+    await call('DELETE', `/api/games/${first.id}`);
+    const left = await json<Mistake[]>(call('GET', '/api/mistakes'));
+    expect(left.find((m) => m.ply === 4)).toMatchObject({ gameId: second.id, box: 1 });
+  });
+
+  it('keeps everything in one file, so a copy is a backup', () => {
+    const path = join(directory, 'tabiya.db');
+    const live = new Database(path);
+    live.addGame(game());
+    copyFileSync(path, join(directory, 'copy.db'));
+    const copy = new Database(join(directory, 'copy.db'));
+    expect(copy.listGames()).toHaveLength(1);
+    copy.close();
+    live.close();
   });
 
   it('keeps settings', async () => {
@@ -266,6 +291,9 @@ describe('sign in with ChatGPT', () => {
     expect(await json(call('POST', '/api/chatgpt/disconnect', {}))).toEqual({ revoked: true });
     expect(seen.at(-1)!.url).toBe(`${AUTH}/revoke`);
     expect(await json(call('GET', '/api/coach'))).toMatchObject({ state: 'disconnected', email: null });
+    // The next sign-in starts afresh, so it may be another account.
+    const { url } = await json<{ url: string }>(call('POST', '/api/chatgpt/sign-in', {}));
+    expect(new URL(url).searchParams.get('client_id')).toBe('dynamic_agent_client');
   });
 });
 
@@ -334,8 +362,27 @@ describe('models and answers', () => {
     expect(tokens).toMatchObject({ accessToken: 'fresh', refreshToken: 'refresh-1' });
   });
 
-  it('asks to connect again when the refresh token is dead', async () => {
-    await signIn({ refresh: () => Response.json({ error: 'invalid_grant' }, { status: 400 }) });
+  it('gets a new token when the old one was withdrawn early', async () => {
+    let refused = 0;
+    await signIn({
+      responses: () =>
+        refused++ ? stream([{ type: 'response.completed' }]) : Response.json({ error: { code: 'invalid_token' } }, { status: 401 }),
+      // No scope in the reply means the scopes stay the same.
+      refresh: () => Response.json({ access_token: 'fresh', expires_in: 3600 }),
+    });
+    expect((await ask()).at(-1)).toEqual({ type: 'done' });
+    expect(new Headers(seen.at(-1)!.init!.headers).get('authorization')).toBe('Bearer fresh');
+  });
+
+  it('says it is disconnected once OpenAI refuses for good', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    await signIn({ responses: () => Response.json({}, { status: 401 }) });
+    expect((await ask()).at(-1)).toEqual({ type: 'error', code: 'connect' });
+    expect(await json(call('GET', '/api/coach'))).toMatchObject({ state: 'disconnected', email: 'player@example.com' });
+  });
+
+  it.each([[{ error: 'invalid_grant' }], [{ error: { code: 'refresh_token_expired' } }]])('asks to connect again when the refresh token is dead: %j', async (body) => {
+    await signIn({ refresh: () => Response.json(body, { status: 400 }) });
     await updateConnection((c) => {
       c.tokens!.expiresAt = Date.now() - 1;
     });

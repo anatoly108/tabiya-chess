@@ -9,7 +9,7 @@ import { useSettings, type Clock, type Guide, type Setup } from '../state/settin
 import { Board, PieceIcon } from '../ui/Board.tsx';
 import { Segmented, Switch } from '../ui/bits.tsx';
 import { play } from '../ui/sound.ts';
-import { bookKey, lessonsFor, loadBook, openingLabel, searchOpenings, targetFor, type Target } from './openings.ts';
+import { bookKey, lessonsFor, loadBook, matcher, openingLabel, searchOpenings, targetFor, type Target } from './openings.ts';
 import { usePlay } from './store.ts';
 
 const CLOCKS: { value: string; label: string; clock: Clock }[] = [
@@ -38,11 +38,10 @@ export function useBook(): Book | null {
 }
 
 /** Chooses the opening for this game and, with a random colour, the side that goes with it. */
-function deal(setup: Setup, book: Book | null): { setup: Setup; target: Target | null } {
+export function deal(setup: Setup, book: Book | null): { target: Target | null; user?: Color } {
   const key = setup.openings[Math.floor(Math.random() * setup.openings.length)];
   const target = key ? targetFor(key, book) : null;
-  const color = setup.color === 'random' && target?.lesson ? opposite(target.lesson.bot) : setup.color;
-  return { setup: { ...setup, color }, target };
+  return setup.color === 'random' && target?.lesson ? { target, user: opposite(target.lesson.bot) } : { target };
 }
 
 export function SetupView() {
@@ -62,9 +61,9 @@ export function SetupView() {
   const lesson = only ? lessonById(only) : undefined;
 
   const begin = () => {
-    const dealt = deal(setup, book);
+    const { target: dealt, user } = deal(setup, book);
     play('start');
-    start(dealt.setup, dealt.target);
+    start(setup, dealt, user ? { user } : {});
   };
 
   const chooseColor = (color: Setup['color']) => {
@@ -254,11 +253,10 @@ function OpeningPicker({
   const [query, setQuery] = useState('');
   const all = useMemo<OpeningName[]>(() => book?.all() ?? [], [book]);
   const lessons = setup.color === 'random' ? [...lessonsFor('black'), ...lessonsFor('white')] : lessonsFor(opposite(setup.color));
-  const words = query.toLowerCase().trim();
-  const matches = (lesson: Lesson) => `${lesson.name} ${lesson.book.join(' ')}`.toLowerCase().includes(words);
-  const visible = words ? lessons.filter(matches) : lessons;
+  const words = matcher(query);
+  const visible = words ? lessons.filter((lesson: Lesson) => words(`${lesson.name} ${lesson.book.join(' ')}`)) : lessons;
   const groups = [...new Set(visible.map((l) => l.group))];
-  const found = words ? searchOpenings(all, words) : [];
+  const found = words ? searchOpenings(all, query) : [];
 
   const toggle = (key: string) =>
     changeSetup({

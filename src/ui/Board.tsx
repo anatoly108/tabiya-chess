@@ -6,6 +6,7 @@ import { chessgroundDests } from 'chessops/compat';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import '@lichess-org/chessground/assets/chessground.base.css';
 import { positionFromFen, turnOf, type Color, type Role } from '../chess/core.ts';
+import { makePly } from '../chess/game.ts';
 import { useSettings } from '../state/settings.ts';
 
 export type ArrowKind = 'best' | 'played' | 'hint' | 'threat' | 'idea' | 'quiet';
@@ -71,6 +72,8 @@ export function Board({
   const [syncs, setSyncs] = useState(0);
   const [promotion, setPromotion] = useState<{ from: string; to: string } | null>(null);
   const { coordinates, showMoves } = useSettings((s) => s.settings);
+
+  const position = useRef(fen);
 
   const { turn, check, dests } = useMemo(() => {
     const pos = positionFromFen(fen);
@@ -139,8 +142,13 @@ export function Board({
     // A piece picked up in another game or for the other side is no longer selected.
     const { selected, pieces } = api.state;
     if (selected && (!mine || pieces.get(selected)?.color !== mine)) api.selectSquare(null);
-    if (premove && movable === turn) api.playPremove();
-    if (!premove) api.cancelPremove();
+    // A queued move answers the opponent's next move. After anything else, such as a take back or
+    // a look at an earlier position, it belongs to a position that is gone.
+    const before = position.current;
+    position.current = fen;
+    if (fen !== before) setPromotion(null);
+    if (!premove || (fen !== before && !(lastMove && makePly(before, lastMove)?.fen === fen))) api.cancelPremove();
+    else if (movable === turn) api.playPremove();
   }, [fen, orientation, turn, check, dests, lastMove, movable, premove, coordinates, showMoves, syncs]);
 
   const shapesKey = JSON.stringify([shapes, badge]);
@@ -174,7 +182,15 @@ export function Board({
     <div className={`board${fallen ? ` fallen-${fallen}` : ''}`} role="group" aria-label={label ?? 'Chess board'}>
       <div ref={element} className="cg-wrap" />
       {promotion && (
-        <div className="promotion" onClick={() => finishPromotion(null)}>
+        <div
+          className="promotion"
+          onClick={() => finishPromotion(null)}
+          onKeyDown={(event) => {
+            if (event.key !== 'Escape') return;
+            event.stopPropagation();
+            finishPromotion(null);
+          }}
+        >
           <div
             className="promotion-choices"
             role="dialog"

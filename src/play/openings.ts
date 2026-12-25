@@ -46,22 +46,53 @@ export function nextInLine(line: GameLine, target: Target | null): { san: string
   };
 }
 
-export const followsLine = (line: GameLine, target: Target) =>
-  line.plies.every((ply, i) => i >= target.moves.length || ply.san === target.moves[i]);
+/** The whole line has been played, whatever came after it. */
+export const playedLine = (line: GameLine, target: Target) =>
+  target.moves.every((san, i) => line.plies[i]?.san === san);
 
 export const noteAt = (line: GameLine, ply: number): string | null =>
   line.startFen === INITIAL_FEN ? (noteFor(line.plies.slice(0, ply + 1).map((p) => p.san)) ?? null) : null;
 
+/** Other names and spellings people type. */
+const ALIASES: Record<string, string> = {
+  petroff: 'petrov',
+  petrof: 'petrov',
+  defence: 'defense',
+  centre: 'center',
+  spanish: 'ruy lopez',
+  giuoco: 'italian',
+  scandi: 'scandinavian',
+  kid: 'kings indian',
+  qgd: 'queens gambit declined',
+  qga: 'queens gambit accepted',
+};
+
+/** Accents, apostrophes and hyphens do not matter in a search. */
+const plain = (text: string) =>
+  text
+    .toLowerCase()
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f'’‘`]/g, '')
+    .replace(/[^a-z0-9]+/g, ' ')
+    .trim();
+
+/** Tells whether a text has every word of the query, or null when there is nothing to look for. */
+export function matcher(query: string): ((text: string) => boolean) | null {
+  const words = plain(query).split(' ').filter(Boolean);
+  if (!words.length) return null;
+  const wanted = words.map((word) => [word, ...(ALIASES[word] ? [ALIASES[word]] : [])]);
+  return (text) => {
+    const hay = plain(text);
+    return wanted.every((options) => options.some((option) => hay.includes(option)));
+  };
+}
+
 /** Openings from the full book that match a search, best matches first. */
 export function searchOpenings(all: readonly OpeningName[], query: string, limit = 60): OpeningName[] {
-  const words = query.toLowerCase().split(/\s+/).filter(Boolean);
-  if (!words.length) return [];
-  const plain = (text: string) => text.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+  const matches = matcher(query);
+  if (!matches) return [];
   return all
-    .filter(({ name, eco }) => {
-      const text = plain(`${name} ${eco}`);
-      return words.every((word) => text.includes(plain(word)));
-    })
+    .filter(({ name, eco }) => matches(`${name} ${eco}`))
     .sort((a, b) => a.line.length - b.line.length)
     .slice(0, limit);
 }

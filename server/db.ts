@@ -85,7 +85,8 @@ export class Database {
   constructor(path: string) {
     if (path !== ':memory:') mkdirSync(dirname(path), { recursive: true, mode: 0o700 });
     this.db = new DatabaseSync(path);
-    this.db.exec('PRAGMA journal_mode = WAL; PRAGMA foreign_keys = ON;');
+    // No write-ahead log: everything is always in the one file, so copying it is a full backup.
+    this.db.exec('PRAGMA busy_timeout = 3000; PRAGMA journal_mode = DELETE; PRAGMA foreign_keys = ON;');
     this.db.exec(SCHEMA);
   }
 
@@ -165,14 +166,21 @@ export class Database {
       const remove = this.db.prepare('DELETE FROM mistakes WHERE game_id = ? AND ply = ?');
       for (const { ply } of old) if (!kept.has(ply as number)) remove.run(id, ply as number);
       const upsert = this.db.prepare(
-        `INSERT INTO mistakes (id, game_id, ply, kind, fen, played, best, line, mate_in)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+        `INSERT INTO mistakes (id, game_id, ply, kind, fen, played, best, line, mate_in, box, due_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
          ON CONFLICT (game_id, ply) DO UPDATE SET
            kind = excluded.kind, fen = excluded.fen, played = excluded.played,
            best = excluded.best, line = excluded.line, mate_in = excluded.mate_in`,
       );
-      for (const m of update.mistakes)
-        upsert.run(randomUUID(), id, m.ply, m.kind, m.fen, m.played, m.best, JSON.stringify(m.line), m.mateIn);
+      // Games played on from one position share its mistakes, and so the progress on them.
+      const twin = this.db.prepare('SELECT box, due_at FROM mistakes WHERE fen = ? AND kind = ?');
+      for (const m of update.mistakes) {
+        const known = twin.get(m.fen, m.kind);
+        upsert.run(
+          randomUUID(), id, m.ply, m.kind, m.fen, m.played, m.best, JSON.stringify(m.line), m.mateIn,
+          known?.['box'] ?? 0, known?.['due_at'] ?? 0,
+        );
+      }
       return true;
     });
   }
@@ -181,10 +189,12 @@ export class Database {
     return this.db.prepare('DELETE FROM games WHERE id = ?').run(id).changes > 0;
   }
 
+  /** Every position to practise, once, even when several stored games went through it. */
   listMistakes(): Mistake[] {
     const rows = this.db
       .prepare(
         `SELECT m.*, g.white, g.black, g.played_on FROM mistakes m JOIN games g ON g.id = m.game_id
+         WHERE m.rowid IN (SELECT MIN(rowid) FROM mistakes GROUP BY fen, kind)
          ORDER BY m.due_at, g.added_at DESC, m.ply`,
       )
       .all() as Row[];
@@ -208,11 +218,13 @@ export class Database {
 
   /** A clean solve moves the exercise one box up; anything else sends it back to the start. */
   recordAttempt(id: string, solved: boolean): { box: number; dueAt: number } | null {
-    const row = this.db.prepare('SELECT box FROM mistakes WHERE id = ?').get(id);
+    const row = this.db.prepare('SELECT box, fen, kind FROM mistakes WHERE id = ?').get(id);
     if (!row) return null;
     const box = solved ? Math.min(INTERVALS.length - 1, (row['box'] as number) + 1) : 0;
     const dueAt = Date.now() + INTERVALS[box]!;
-    this.db.prepare('UPDATE mistakes SET box = ?, due_at = ? WHERE id = ?').run(box, dueAt, id);
+    this.db
+      .prepare('UPDATE mistakes SET box = ?, due_at = ? WHERE fen = ? AND kind = ?')
+      .run(box, dueAt, row['fen']!, row['kind']!);
     return { box, dueAt };
   }
 
