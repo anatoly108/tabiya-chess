@@ -11,12 +11,12 @@ import { useSettings } from '../state/settings.ts';
 import { Link } from '../ui/bits.tsx';
 import { MoveName } from '../ui/MoveName.tsx';
 import { ExerciseStage } from './ExerciseStage.tsx';
-import { patternOf, positionOf, type Card } from './cards.ts';
+import { patternOf, positionOf, type Card, type EventMoment } from './cards.ts';
 import { mistakeExercise, type Exercise } from './exercise.ts';
 import { puzzleExercise } from './patterns.ts';
 import { useExercise } from './useExercise.ts';
 
-/** One exercise from the user's own games or about a pattern. */
+/** One exercise: from the user's own games, about a pattern, or from a tournament. */
 export function CardView({
   card,
   title,
@@ -45,7 +45,7 @@ export function CardView({
   const known = useLibrary((s) => card.from === 'game' && s.games.some((g) => g.id === card.mistake.gameId));
   const recordPattern = useSettings((s) => s.recordPattern);
   const longest = useSettings((s) => s.settings.mateLimit);
-  const [lead, setLead] = useState<Exercise['lead'] | null>(card.from === 'pattern' ? undefined : null);
+  const [lead, setLead] = useState<Exercise['lead'] | null>(card.from === 'game' ? null : undefined);
   const [history, setHistory] = useState<string[]>([]);
 
   // The move before a mistake is often the whole point, so fetch it from the game.
@@ -68,7 +68,7 @@ export function CardView({
   }, [card]);
 
   const exercise = useMemo(
-    () => (lead === null ? null : card.from === 'game' ? mistakeExercise(card.mistake, longest, lead) : puzzleExercise(card.puzzle)),
+    () => (lead === null ? null : card.from === 'game' ? mistakeExercise(card.mistake, longest, lead) : card.from === 'event' ? momentExercise(card.moment) : puzzleExercise(card.puzzle)),
     [card, lead, longest],
   );
   const state = useExercise(exercise, (outcome) => {
@@ -77,7 +77,7 @@ export function CardView({
     void finish(card, outcome).catch(() => undefined);
     if (replay) return;
     if (card.from === 'game') void attempt(card.mistake.id, clean).catch(() => undefined);
-    else recordPattern(card.pattern, card.puzzle[0], clean);
+    else if (card.from === 'pattern') recordPattern(card.pattern, card.puzzle[0], clean);
   });
 
   const over = state?.status === 'solved' || state?.status === 'revealed';
@@ -92,7 +92,9 @@ export function CardView({
     opening: null,
     played: card.from === 'game' ? card.mistake.played : null,
     best: { line: exercise.solution, score: null },
-    note: pattern ? `This is a puzzle about this pattern: ${pattern.name}. ${pattern.idea}` : 'This position is from one of the student’s own games.',
+    note: pattern ? `This is a puzzle about this pattern: ${pattern.name}. ${pattern.idea}`
+      : card.from === 'event' ? `This position is from a tournament game, ${card.moment.white} against ${card.moment.black}, ${card.moment.event}. The move just before was a mistake.`
+      : 'This position is from one of the student’s own games.',
   };
 
   return (
@@ -103,7 +105,8 @@ export function CardView({
       title={title}
       back={back}
       place={place}
-      task={card.from === 'game' ? <OwnTask mistake={card.mistake} longest={longest} /> : <p>{pattern!.task}</p>}
+      task={card.from === 'game' ? <OwnTask mistake={card.mistake} longest={longest} /> : card.from === 'event' ? <EventTask moment={card.moment} /> : <p>{pattern!.task}</p>}
+      by={card.from === 'event' ? moverOf(card.moment) : undefined}
       context={context}
       onNext={onNext}
       after={<button className="button primary" onClick={onNext} autoFocus>{last ? 'Finish' : 'Next'} <ArrowRight aria-hidden /></button>}
@@ -112,6 +115,7 @@ export function CardView({
           {card.from === 'game' && known && (
             <Link className="text-link" to={`/review/${card.mistake.gameId}?ply=${card.mistake.ply + 1}`}>See it in the game</Link>
           )}
+          {card.from === 'event' && <Link className="text-link" to={card.moment.to}>See it in the game</Link>}
           {pattern && <p className="pattern-idea"><Sparkles aria-hidden />{pattern.idea}</p>}
         </>
       }
@@ -124,6 +128,22 @@ export function CardView({
         )
       }
     />
+  );
+}
+
+const momentExercise = ({ fen, lead, line }: EventMoment): Exercise => ({ id: fen, fen, lead, solution: line, rule: 'best', mateIn: null });
+
+const moverOf = ({ fen, white, black }: EventMoment) => (turnOf(fen) === 'white' ? white : black);
+
+function EventTask({ moment }: { moment: EventMoment }) {
+  const { lead, fen, white, black, event } = moment;
+  return (
+    <>
+      <p>
+        {turnOf(fen) === 'white' ? black : white} just played <MoveName move={{ ...lead, kind: 'played' }} />, {inWords(lead.fen, lead.uci)}. That was a mistake. What did {moverOf(moment)} answer?
+      </p>
+      <small>{white} vs {black}, {event}, move {fen.split(' ')[5]}</small>
+    </>
   );
 }
 

@@ -2,12 +2,14 @@ import { fenAfter, legalMoves, positionFromFen } from '../../src/chess/core.ts';
 import { ENDINGS, adviceFor, finishAfter } from '../../src/learn/endgames.ts';
 import { expect, test, type Page } from './app.ts';
 import { clickMove, dragMove, moves, pieceOn } from './board.ts';
+import { lichess } from './lichess.ts';
 
 const card = (page: Page) => page.locator('.card').first();
 /** The move of the other side is shown first, and then it is the user's turn. */
 const myTurn = (page: Page) => expect(page.getByRole('button', { name: 'Hint' })).toBeEnabled();
 
 test('goes through a famous game, by itself and by hand', async ({ page }) => {
+  await lichess(page);
   await page.goto('/learn');
   const tile = page.locator('.tile', { hasText: 'Légal’s mate' });
   // Pointing at a board plays its famous move.
@@ -44,6 +46,19 @@ test('goes through a famous game, by itself and by hand', async ({ page }) => {
   await expect(page.locator('.why-mate')).toBeVisible();
   await page.getByRole('link', { name: 'Next game' }).click();
   await expect(page).toHaveURL(/\/learn\/games\/reti$/);
+});
+
+test('keeps the move on the board in sight in a long game', async ({ page }) => {
+  await page.goto('/learn/games');
+  await page.locator('.tile', { hasText: 'Topalov' }).first().click();
+  await expect(card(page)).toBeVisible();
+  const now = page.locator('.moves [aria-current]');
+  await page.keyboard.press('End');
+  await expect(now).toBeInViewport({ ratio: 0.99 });
+  for (const key of ['ArrowLeft', 'ArrowRight']) {
+    for (let i = 0; i < 24; i++) await page.keyboard.press(key);
+    await expect(now).toBeInViewport({ ratio: 0.99 });
+  }
 });
 
 test('finds the moves of a famous game', async ({ page }) => {

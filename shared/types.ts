@@ -162,3 +162,37 @@ export type StudiedPlayer = {
   /** Its shape belongs to src/rivals. */
   study: unknown;
 };
+
+export type RoundState = 'live' | 'soon' | 'over';
+
+export type TournamentRound = { id: string; name: string; state: RoundState; startsAt: number | null };
+
+/** A tournament whose games can be followed move by move. */
+export type Tournament = {
+  id: string;
+  name: string;
+  /** Its page on Lichess. */
+  url: string;
+  /** 5 for the strongest events, 3 for ordinary ones. */
+  tier: number;
+  /** The first and the last day. */
+  dates: [number, number] | null;
+  place: string | null;
+  /** Time for each player, as the organisers put it. */
+  tempo: string | null;
+  format: string | null;
+  /** The best known ones who take part. */
+  players: string | null;
+  /** The round being played, or else the last one that was. */
+  round: TournamentRound | null;
+  /** The next one, when it is known. */
+  next: TournamentRound | null;
+};
+
+export type TournamentLists = { now: Tournament[]; soon: Tournament[]; over: Tournament[] };
+
+/** One tournament with all its rounds. `parts` are its sections, such as Rapid, Blitz or Women. */
+export type TournamentPage = Omit<Tournament, 'round' | 'next'> & {
+  rounds: TournamentRound[];
+  parts: { id: string; name: string }[];
+};

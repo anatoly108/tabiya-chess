@@ -115,11 +115,11 @@ export function MoveList({
 }) {
   const list = useRef<HTMLOListElement>(null);
   useEffect(() => {
-    const element = list.current?.querySelector<HTMLElement>('[aria-current]');
     const box = list.current;
     if (!box) return;
+    const element = box.querySelector('[aria-current]');
     if (!element) return void (box.scrollTop = 0);
-    const top = element.offsetTop - box.offsetTop;
+    const top = element.getBoundingClientRect().top - box.getBoundingClientRect().top + box.scrollTop;
     if (top < box.scrollTop + 24 || top > box.scrollTop + box.clientHeight - 60)
       box.scrollTo({ top: top - box.clientHeight / 2, behavior: 'smooth' });
   }, [current, line]);

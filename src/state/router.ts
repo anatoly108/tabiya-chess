@@ -2,23 +2,57 @@ import { useSyncExternalStore } from 'react';
 
 const listeners = new Set<() => void>();
 const notify = () => listeners.forEach((listener) => listener());
-addEventListener('popstate', notify);
+const here = () => location.pathname + location.search;
+
+/** The way to this page, with how far down each page on it was scrolled. */
+const trail: { url: string; y: number }[] = [];
+let current = here();
+history.scrollRestoration = 'manual';
+addEventListener('popstate', () => arrive());
+
+/** A new page starts at the top. One on the way here is found again as it was left. */
+function arrive() {
+  const url = here();
+  const back = trail.findIndex((step) => step.url === url);
+  const y = trail[back]?.y ?? 0;
+  if (back >= 0) trail.length = back;
+  else if (url !== current) trail.push({ url: current, y: scrollY });
+  current = url;
+  notify();
+  reach(y);
+}
+
+let reaching = 0;
+/** Lists that have to be loaded first get a moment to grow long enough. */
+function reach(y: number) {
+  cancelAnimationFrame(reaching);
+  if (!y) return scrollTo(0, 0);
+  const started = performance.now();
+  const step = () => {
+    scrollTo(0, y);
+    if (scrollY < y - 1 && performance.now() - started < 1500) reaching = requestAnimationFrame(step);
+  };
+  reaching = requestAnimationFrame(step);
+}
+for (const touch of ['wheel', 'touchstart', 'pointerdown', 'keydown'])
+  addEventListener(touch, () => cancelAnimationFrame(reaching), { passive: true });
 
 export function navigate(path: string, options: { replace?: boolean } = {}) {
-  if (path !== location.pathname + location.search)
-    history[options.replace ? 'replaceState' : 'pushState'](null, '', path);
-  notify();
+  if (options.replace) {
+    history.replaceState(null, '', path);
+    current = here();
+    return notify();
+  }
+  if (path !== here()) history.pushState(null, '', path);
+  arrive();
 }
 
 /** The parts of the address: /page/id/item. */
 export function useRoute(): { page: string; id: string | null; item: string | null; search: URLSearchParams } {
-  const url = useSyncExternalStore(
-    (listener) => {
-      listeners.add(listener);
-      return () => listeners.delete(listener);
-    },
-    () => location.pathname + location.search,
-  );
+  const url = useSyncExternalStore((listener) => {
+    listeners.add(listener);
+    return () => listeners.delete(listener);
+  }, here);
   const { pathname, searchParams } = new URL(url, location.origin);
   const [page = '', id = null, item = null] = pathname.split('/').filter(Boolean).map(decodeURIComponent);
   return { page: page || 'play', id, item, search: searchParams };

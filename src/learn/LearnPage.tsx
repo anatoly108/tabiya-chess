@@ -7,6 +7,7 @@ import { ClassicPage, ClassicTile, ClassicsPage, useClassics } from './Classics.
 import { EndgamesPage, EndingPage, EndingTile } from './Endgames.tsx';
 import { ENDINGS } from './endgames.ts';
 import { MatePage, MateTile, MatesPage } from './Mates.tsx';
+import { FreshGames, TournamentPage, TournamentsPage, useWhatIsOn } from './Tournaments.tsx';
 
 export function LearnPage({ section, item }: { section: string | null; item: string | null }) {
   switch (section) {
@@ -16,6 +17,8 @@ export function LearnPage({ section, item }: { section: string | null; item: str
       return item ? <MatePage key={item} id={item} /> : <MatesPage />;
     case 'endgames':
       return item ? <EndingPage key={item} id={item} /> : <EndgamesPage />;
+    case 'tournaments':
+      return item ? <TournamentPage key={item} id={item} /> : <TournamentsPage />;
     default:
       return <Hub />;
   }
@@ -26,6 +29,7 @@ function Hub() {
   const classics = useClassics();
   const lessons = useSettings((s) => s.lessons);
   const fresh = classics?.filter(({ id }) => !lessons[`game:${id}`]) ?? [];
+  const whatIsOn = useWhatIsOn();
   const newMates = MATES.filter(({ id }) => !lessons[`mate:${id}`]);
   return (
     <div className="page wide">
@@ -44,6 +48,9 @@ function Hub() {
       </Part>
       <Part title="Endgames" about="Win what is won, against a defender who makes no mistakes." to="/learn/endgames" all={`All ${ENDINGS.length}`}>
         <div className="tiles first-row">{ENDINGS.map((lesson) => <EndingTile key={lesson.id} lesson={lesson} />)}</div>
+      </Part>
+      <Part title="Tournaments" about={whatIsOn} to="/learn/tournaments" all="All tournaments">
+        <FreshGames />
       </Part>
     </div>
   );

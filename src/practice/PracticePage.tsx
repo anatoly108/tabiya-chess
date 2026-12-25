@@ -11,9 +11,9 @@ import { navigate } from '../state/router.ts';
 import { useSettings } from '../state/settings.ts';
 import { Link, Segmented } from '../ui/bits.tsx';
 import { LABELS } from '../ui/labels.tsx';
-import { CardView } from './CardView.tsx';
+import { CardSession } from './CardSession.tsx';
 import { DonePage } from './DonePage.tsx';
-import { KINDS, dealCards, due, inReach, keyOf, type Card } from './cards.ts';
+import { KINDS, dealCards, due, inReach, type Card } from './cards.ts';
 import { PATTERNS, patternById } from './patterns.ts';
 import { MATES } from '../data/mates.ts';
 
@@ -177,62 +177,38 @@ function Boxes({ mistakes, tone }: { mistakes: Mistake[]; tone: string }) {
 function Session({ deck }: { deck: string }) {
   const { loaded } = useLibrary();
   const [cards, setCards] = useState<Card[] | null>(null);
-  const [index, setIndex] = useState(0);
-  /** Whether each one was solved at the first try, once it is done. */
-  const [results, setResults] = useState<(boolean | undefined)[]>([]);
   const [round, setRound] = useState(0);
 
   useEffect(() => {
     if (!loaded) return;
     let live = true;
-    void dealCards(deck, useLibrary.getState().mistakes).then((list) => {
-      if (!live) return;
-      setCards(list);
-      setIndex(0);
-      setResults([]);
-    });
+    void dealCards(deck, useLibrary.getState().mistakes).then((list) => live && setCards(list));
     return () => {
       live = false;
     };
   }, [deck, loaded, round]);
 
-  const title =
-    deck === 'today' ? 'Today’s ten' : (KINDS.find((k) => k.kind === deck)?.name ?? patternById(deck)?.name ?? 'Practice');
   /** The checkmate patterns are taught on a page of their own. */
   const taught = MATES.some((m) => m.id === deck);
   if (!cards) return <div className="page" aria-busy="true" />;
-  const card = cards[index];
-  if (!card)
-    return (
-      <div className="page finished">
-        <Trophy aria-hidden />
-        <h1>{cards.length ? `${results.filter(Boolean).length} of ${cards.length} at the first try` : 'Nothing to practise here'}</h1>
-        <p>{!cards.length ? 'Import some games, or pick a pattern instead.' : !cards.some((c) => c.from === 'game') ? 'The ones you missed stay in the deck until you solve them.' : results.every(Boolean) ? 'Your own positions come back later, to make sure they stick.' : 'The ones you missed will come back sooner.'}</p>
-        <div className="row">
-          {cards.length > 0 && <button className="button primary" onClick={() => setRound(round + 1)}>Keep going</button>}
-          {taught && <Link to="/learn/mates" className="button">All checkmates</Link>}
-          <Link to="/practice" className="button">All practice</Link>
-        </div>
-      </div>
-    );
   return (
-    <CardView
-      key={keyOf(card)}
-      card={card}
-      title={title}
+    <CardSession
+      key={round}
+      cards={cards}
+      title={deck === 'today' ? 'Today’s ten' : (KINDS.find((k) => k.kind === deck)?.name ?? patternById(deck)?.name ?? 'Practice')}
       back={taught ? `/learn/mates/${deck}` : '/practice'}
-      place={
-        <div className="session-dots" aria-label={`Exercise ${index + 1} of ${cards.length}`}>
-          {cards.map((_, i) => (
-            <i key={i} className={i === index ? 'now' : results[i] === undefined ? '' : results[i] ? 'right' : 'wrong'} />
-          ))}
+      finish={(right) => (
+        <div className="page finished">
+          <Trophy aria-hidden />
+          <h1>{cards.length ? `${right} of ${cards.length} at the first try` : 'Nothing to practise here'}</h1>
+          <p>{!cards.length ? 'Import some games, or pick a pattern instead.' : !cards.some((c) => c.from === 'game') ? 'The ones you missed stay in the deck until you solve them.' : right === cards.length ? 'Your own positions come back later, to make sure they stick.' : 'The ones you missed will come back sooner.'}</p>
+          <div className="row">
+            {cards.length > 0 && <button className="button primary" onClick={() => { setCards(null); setRound(round + 1); }}>Keep going</button>}
+            {taught && <Link to="/learn/mates" className="button">All checkmates</Link>}
+            <Link to="/practice" className="button">All practice</Link>
+          </div>
         </div>
-      }
-      last={index + 1 === cards.length}
-      replay={results[index] !== undefined}
-      onResult={(clean) => setResults((r) => Object.assign([...r], { [index]: r[index] ?? clean }))}
-      onNext={() => setIndex(index + 1)}
-      onPrevious={index ? () => setIndex(index - 1) : undefined}
+      )}
     />
   );
 }

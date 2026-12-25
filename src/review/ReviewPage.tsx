@@ -4,7 +4,7 @@ import {
 import { useEffect, useMemo, useState } from 'react';
 import type { Color, Mistake, StoredGame } from '../../shared/types.ts';
 import { inWords, opposite, turnOf } from '../chess/core.ts';
-import { epds, fenAt, moveLabel, type GameLine } from '../chess/game.ts';
+import { clockAt, epds, fenAt, lastMoveAt, moveLabel, type GameLine } from '../chess/game.ts';
 import { importPgn } from '../chess/pgn.ts';
 import { CoachPanel } from '../coach/CoachPanel.tsx';
 import { contextKey, type CoachContext } from '../coach/facts.ts';
@@ -29,7 +29,7 @@ import { Link, Segmented, copyText, pgnFileName, saveFile, toast, useKeys } from
 import { Glyph, LABELS, isError } from '../ui/labels.tsx';
 import { MoveButton, MoveName, Say, stopPointing, usePointed } from '../ui/MoveName.tsx';
 import { EvalBar, EvalGraph, MoveList, PlayerStrip, StepButtons } from '../ui/table.tsx';
-import { TRIED, lastMoveAt, talkAbout, useWalk } from '../ui/useWalk.ts';
+import { TRIED, talkAbout, useWalk } from '../ui/useWalk.ts';
 import { finished, type Label, type Review } from './analyse.ts';
 import { explain } from './explain.ts';
 import type { Score } from './score.ts';
@@ -431,16 +431,6 @@ function ReviewBoard({ game, line }: { game: StoredGame; line: GameLine }) {
       )}
     </div>
   );
-}
-
-/** The clock a player had after their last move at this point, for timed games. */
-function clockAt(line: GameLine, ply: number, color: Color): number | null {
-  for (let i = ply - 1; i >= 0; i--)
-    if (turnOf(fenAt(line, i)) === color) {
-      const { clock } = line.plies[i]!;
-      return clock === undefined ? null : clock * 1000;
-    }
-  return null;
 }
 
 function Progress({ id }: { id: string }) {

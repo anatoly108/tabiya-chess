@@ -1,6 +1,7 @@
 import { ChildNode, Node, defaultGame, makePgn, parseComment, parsePgn, startingPosition, type PgnNodeData } from 'chessops/pgn';
 import { makeSanAndPlay, parseSan } from 'chessops/san';
 import type { Color, NewGame } from '../../shared/types.ts';
+import type { Score } from '../review/score.ts';
 import { INITIAL_FEN, fenOf, uciOf } from './core.ts';
 import type { GameLine, Ply } from './game.ts';
 
@@ -11,6 +12,10 @@ export type ImportedGame = {
   result: string;
   playedOn: string | null;
   line: GameLine;
+  /** What an engine thought after each move, when the text says so. */
+  scores: (Score | null)[];
+  /** What is written about each move, in words. */
+  remarks: string[];
   /** The game as text, with its comments and variations. */
   pgn: string;
   /** Set when the text stopped making sense part-way; the moves before that are kept. */
@@ -60,6 +65,8 @@ export function importPgn(text: string): { games: ImportedGame[]; skipped: strin
     }
     const pos = start.unwrap();
     const line: GameLine = { startFen: game.headers.has('FEN') ? fenOf(pos) : INITIAL_FEN, plies: [] };
+    const scores: (Score | null)[] = [];
+    const remarks: string[] = [];
     let problem: string | null = null;
     for (const node of game.moves.mainline()) {
       const move = parseSan(pos, node.san);
@@ -69,8 +76,12 @@ export function importPgn(text: string): { games: ImportedGame[]; skipped: strin
       }
       const uci = uciOf(pos, move);
       const san = makeSanAndPlay(pos, move);
-      const clock = node.comments?.map((c) => parseComment(c).clock).find((c) => c !== undefined);
+      const said = node.comments?.map((comment) => parseComment(comment)) ?? [];
+      const clock = said.find((c) => c.clock !== undefined)?.clock;
+      const thought = said.find((c) => c.evaluation)?.evaluation;
       line.plies.push({ uci, san, fen: fenOf(pos), clock });
+      scores.push(!thought ? null : 'mate' in thought ? { mate: thought.mate } : { cp: Math.round(thought.pawns * 100) });
+      remarks.push(said.map(({ text }) => text).filter(Boolean).join(' '));
     }
     if (!line.plies.length) {
       skipped.push(problem ? `${title}: ${problem}` : `${title}: there are no moves in it.`);
@@ -83,6 +94,8 @@ export function importPgn(text: string): { games: ImportedGame[]; skipped: strin
       result: known(headers['Result']) ?? '*',
       playedOn: dateOf(headers['UTCDate']) ?? dateOf(headers['Date']),
       line,
+      scores,
+      remarks,
       pgn: problem ? exportPgn(headers, line) : makePgn(game),
       problem,
     });

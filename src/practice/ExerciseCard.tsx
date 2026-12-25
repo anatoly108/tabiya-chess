@@ -30,7 +30,7 @@ export function ExerciseCard({
   /** Buttons once it is over, such as "Next". */
   after: ReactNode;
   /** Whose move it was, when it comes from a famous game. */
-  by?: string;
+  by?: string | undefined;
   /** What to say about the move, instead of what the app works out by itself. */
   about?: ReactNode;
 }) {

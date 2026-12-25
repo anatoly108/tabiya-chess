@@ -4,9 +4,24 @@ import { fenAfter, sanOf } from '../chess/core.ts';
 import { useSettings } from '../state/settings.ts';
 import { PATTERNS, lengthOf, loadPuzzles, patternById, type Pattern, type Puzzle } from './patterns.ts';
 
+/** A mistake in a tournament game, and the move that made it pay. It has all it takes to be shown again later. */
+export type EventMoment = {
+  fen: string;
+  /** The mistake. */
+  lead: { fen: string; uci: string };
+  /** The move to find, and how the game went on. */
+  line: string[];
+  white: string;
+  black: string;
+  event: string;
+  /** Where to see it in the game. */
+  to: string;
+};
+
 export type Card =
   | { from: 'game'; mistake: Mistake }
-  | { from: 'pattern'; pattern: string; puzzle: Puzzle };
+  | { from: 'pattern'; pattern: string; puzzle: Puzzle }
+  | { from: 'event'; moment: EventMoment };
 
 export const KINDS: { kind: MistakeKind; name: string; about: string }[] = [
   { kind: 'missed-mate', name: 'Missed checkmates', about: 'You could have ended the game here' },
@@ -17,17 +32,18 @@ const SESSION = 10;
 
 /** The same exercise has the same key, however often its game is imported or analysed. */
 export const keyOf = (card: Card) =>
-  card.from === 'game' ? `${card.mistake.kind}|${card.mistake.fen}` : `${card.pattern}|${card.puzzle[0]}`;
+  card.from === 'game' ? `${card.mistake.kind}|${card.mistake.fen}` : card.from === 'event' ? `event|${card.moment.fen}` : `${card.pattern}|${card.puzzle[0]}`;
 
 /** The position to solve. */
 export const positionOf = (card: Card) =>
-  card.from === 'game' ? card.mistake.fen : fenAfter(card.puzzle[1], card.puzzle[2].split(' ').slice(0, 1));
+  card.from === 'game' ? card.mistake.fen : card.from === 'event' ? card.moment.fen : fenAfter(card.puzzle[1], card.puzzle[2].split(' ').slice(0, 1));
 
 export const patternOf = (card: Card): Pattern | null =>
   card.from === 'pattern' ? patternById(card.pattern) : null;
 
 export function titleOf(card: Card): string {
   if (card.from === 'pattern') return patternOf(card)?.name ?? 'Pattern';
+  if (card.from === 'event') return `${card.moment.white} vs ${card.moment.black}`;
   const { kind, mateIn, fen, played } = card.mistake;
   if (kind === 'missed-mate') return `Checkmate in ${mateIn}`;
   return `Instead of ${sanOf(fen, played)}`;

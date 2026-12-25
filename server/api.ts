@@ -10,6 +10,7 @@ import { activeModel, chooseModel, disconnect, models, status } from './chatgpt/
 import { gamesOf, monthsOf } from './chesscom.ts';
 import type { Database } from './db.ts';
 import { maia } from './engines.ts';
+import { findTournaments, roundPgn, tournament, tournaments } from './lichess.ts';
 
 const LOOPBACK = new Set(['127.0.0.1', 'localhost']);
 
@@ -133,6 +134,14 @@ export function createApi(db: Database, port: number) {
   api.put('/api/players/:name', async (c) =>
     c.json(db.savePlayer(playerName.parse(c.req.param('name')), z.record(z.string(), z.unknown()).parse(await c.req.json()))),
   );
+
+  // ---- Tournaments, from Lichess --------------------------------------------------------------
+  api.get('/api/tournaments', async (c) => {
+    const words = z.string().max(100).parse(c.req.query('q') ?? '').trim();
+    return c.json(words ? await findTournaments(words) : await tournaments());
+  });
+  api.get('/api/tournaments/:id', async (c) => c.json(await tournament(c.req.param('id'))));
+  api.get('/api/rounds/:id', async (c) => c.json({ pgn: await roundPgn(c.req.param('id')) }));
 
   // ---- Maia, the engine that plays like people ------------------------------------------------
   api.get('/api/maia', (c) => c.json(maia.status()));

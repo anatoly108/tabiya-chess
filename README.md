@@ -50,6 +50,10 @@ The app opens at <http://127.0.0.1:4640>. Another port: `PORT=5000 npm start`.
   rook, king and pawn, holding the draw), dealt anew every time against a defender who makes no
   mistakes, with the method, hints and a *Show me*. And the positions from your own games that were
   as good as won, to play out once more.
+- **Tournaments.** The games of the best players, from the world championship to what is being
+  played right now, move by move with their clocks. Each game comes with its story: who slipped,
+  how it was punished, and why somebody gave up. Then find those moves yourself, round by round, or
+  take over a won position and win it.
 - **Coach.** Ask why a move is good or bad in your own words. It uses your ChatGPT plan,
   with GPT-6.2 Sol at high effort where the account has it; change both in Settings. Stockfish
   works out the facts, the model explains them.
@@ -67,8 +71,9 @@ Everything is in `~/.tabiya` (or `TABIYA_DATA_DIR`):
 - `engines/maia3.onnx`: Maia, downloaded once (44 MB) when you first play against a person.
 
 The server listens on this computer only. What leaves it: what you ask the coach (your question and
-the position it is about, sent to OpenAI), and usernames when it looks for games on chess.com, yours
-and those of the opponents you ask for a rematch.
+the position it is about, sent to OpenAI), usernames when it looks for games on chess.com, yours
+and those of the opponents you ask for a rematch, and the tournaments you open or search for on
+Lichess.
 
 ## Development
 
@@ -81,12 +86,12 @@ npm run test:e2e    # plays in Chrome with a temporary data folder
 
 | Folder | What is in it |
 | --- | --- |
-| `server/` | Local server (Hono): database, chess.com games, ChatGPT sign-in and streaming |
+| `server/` | Local server (Hono): database, chess.com games, Lichess tournaments, ChatGPT sign-in and streaming |
 | `src/chess/`, `src/engine/`, `src/review/`, `src/bot/` | Rules, Stockfish and Maia, analysis, the bot |
 | `src/look/` | Ways to look at a position |
 | `src/rivals/` | Studying an opponent, and the rematch |
-| `src/learn/` | Famous games, checkmates, endgames |
-| `src/data/` | Opening lessons, opening book, puzzles, famous games, checkmates |
+| `src/learn/` | Famous games, checkmates, endgames, tournaments |
+| `src/data/` | Opening lessons, opening book, puzzles, famous games, checkmates, big tournaments |
 | `src/play/`, `src/review/`, `src/practice/`, `src/games/`, `src/coach/`, `src/settings/` | Screens (React) |
 
 `npm run openings` rebuilds the opening book from `data/openings-src`. `scripts/build-puzzles.ts`
@@ -104,6 +109,8 @@ picks the puzzles out of the Lichess collection.
   [opening names](https://github.com/lichess-org/chess-openings), CC0
 - The moves of the famous games were checked against the collections of
   [PGN Mentor](https://www.pgnmentor.com) and Wikipedia; the texts are our own
+- Tournament games, with their clocks and scores, come from
+  [Lichess broadcasts](https://lichess.org/broadcast), CC BY-SA 4.0
 - Games come from chess.com's
   [public data service](https://www.chess.com/news/view/published-data-api). Tabiya is not affiliated
   with chess.com.

@@ -46,7 +46,7 @@ export function ExerciseStage({
   /** Where this one stands among the others. */
   place: ReactNode;
   task: ReactNode;
-  by?: string;
+  by?: string | undefined;
   about?: ReactNode;
   context: CoachContext | null;
   /** The button that goes on, once it is over. */

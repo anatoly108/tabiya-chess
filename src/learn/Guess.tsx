@@ -1,6 +1,6 @@
 import { ArrowLeft, ArrowRight, Eye, Lightbulb, RotateCcw, SkipForward } from 'lucide-react';
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
-import { fenAt, lastFen, moveLabel, moveNumber, sideAt } from '../chess/game.ts';
+import { fenAt, lastFen, lastMoveAt, moveLabel, sideAt } from '../chess/game.ts';
 import { Answer } from '../coach/CoachPanel.tsx';
 import type { Exercise } from '../practice/exercise.ts';
 import { ExerciseStage } from '../practice/ExerciseStage.tsx';
@@ -10,8 +10,8 @@ import { Board } from '../ui/Board.tsx';
 import { Link, useKeys } from '../ui/bits.tsx';
 import { MoveButton, usePointed } from '../ui/MoveName.tsx';
 import { play, soundFor } from '../ui/sound.ts';
-import { lastMoveAt, talkAbout } from '../ui/useWalk.ts';
-import type { Show } from './show.ts';
+import { talkAbout } from '../ui/useWalk.ts';
+import { inShort, type Show } from './show.ts';
 
 /** The move of the game, another good one, or one that had to be looked for. */
 type Found = 'same' | 'good' | 'missed';
@@ -24,18 +24,20 @@ export function Guess({ show, back, onWatch, end }: { show: Show; back: string; 
   const [found, setFound] = useState<Found[]>([]);
   const ply = guess[index];
 
-  // The moves before the first one to find go by quickly, so it is clear how it came about.
-  const first = Math.max(0, guess[0]! - 1);
-  const [run, setRun] = useState(() => (matchMedia('(prefers-reduced-motion: reduce)').matches ? first : 0));
+  // The moves before the next one to find go by quickly, so it is clear how it came about.
+  const [from, setFrom] = useState(0);
+  const [run, setRun] = useState(0);
+  const until = ply === undefined ? 0 : Math.max(0, ply - 1);
+  const still = useMemo(() => matchMedia('(prefers-reduced-motion: reduce)').matches, []);
+  const ready = still || run >= until;
   useEffect(() => {
-    if (run >= first) return;
+    if (ready) return;
     const timer = setTimeout(() => {
       play(soundFor(line.plies[run]!.san));
       setRun(run + 1);
-    }, run ? Math.min(450, 7000 / first) : 700);
+    }, run > from ? Math.min(450, 7000 / (until - from)) : 700);
     return () => clearTimeout(timer);
-  }, [run, first, line]);
-  const ready = run >= first;
+  }, [run, from, until, ready, line]);
 
   const exercise = useMemo(
     (): Exercise | null =>
@@ -57,6 +59,8 @@ export function Guess({ show, back, onWatch, end }: { show: Show; back: string; 
   const next = () => {
     if (index + 1 === guess.length) recordLesson(show.id, right, guess.length);
     setIndex(index + 1);
+    setFrom(ply! + 1);
+    setRun(ply! + 1);
   };
   const dots = (
     <div className="session-dots" aria-label={`Move ${Math.min(index + 1, guess.length)} of ${guess.length}`}>
@@ -66,7 +70,7 @@ export function Guess({ show, back, onWatch, end }: { show: Show; back: string; 
 
   if (ply === undefined)
     return (
-      <Result show={show} found={found} back={back} dots={dots} onWatch={onWatch} end={end} onAgain={() => { setFound([]); setIndex(0); }} />
+      <Result show={show} found={found} back={back} dots={dots} onWatch={onWatch} end={end} onAgain={() => { setFound([]); setIndex(0); setFrom(0); setRun(0); }} />
     );
 
   const note = notes[ply];
@@ -74,17 +78,17 @@ export function Guess({ show, back, onWatch, end }: { show: Show; back: string; 
   return (
     <ExerciseStage
       state={state}
-      fen={fenAt(line, run)}
-      lastMove={line.plies[run - 1]?.uci ?? null}
+      fen={fenAt(line, still ? until : run)}
+      lastMove={line.plies[(still ? until : run) - 1]?.uci ?? null}
       waiting={
         <div className="card">
-          <h3>How it began</h3>
+          <h3>{from ? 'And so it went on' : 'How it began'}</h3>
           <p className="preview-line">
-            {line.plies.slice(0, run).map((p, i) => (
-              <span key={i} className="done">{sideAt(line, i) === 'white' && <i>{moveNumber(line, i)}.</i>}{p.san}</span>
+            {line.plies.slice(from, run).map((p, i) => (
+              <span key={i} className="done">{(sideAt(line, from + i) === 'white' || !i) && <i>{moveLabel(line, from + i)}</i>}{p.san}</span>
             ))}
           </p>
-          <div className="row"><button className="button" onClick={() => setRun(first)}><SkipForward aria-hidden /> Skip</button></div>
+          <div className="row"><button className="button" onClick={() => setRun(until)}><SkipForward aria-hidden /> Skip</button></div>
         </div>
       }
       side={hero}
@@ -103,7 +107,7 @@ export function Guess({ show, back, onWatch, end }: { show: Show; back: string; 
         user: hero,
         played: null,
         best: { line: line.plies.slice(ply, ply + 9).map((p) => p.uci), score: null },
-        note: `This is a famous game, ${show.white} against ${show.black}, ${show.about}. The student is trying to find the moves of ${name}. "Best move" below is what ${name} played.`,
+        note: `${show.note} Now the student is trying to find the moves of ${name}. "Best move" below is what ${name} played.`,
         question: `Why did ${name} play ${line.plies[ply]!.san}?`,
       })}
       onNext={next}
@@ -130,7 +134,7 @@ function Result({
   onAgain: () => void;
   end?: ReactNode;
 }) {
-  const { line, guess, hero, name, notes } = show;
+  const { line, guess, hero, name } = show;
   const pointed = usePointed((s) => s.move);
   const same = found.filter((f) => f === 'same').length;
   const good = found.filter((f) => f === 'good').length;
@@ -174,7 +178,7 @@ function Result({
                       <Eye aria-hidden />
                       <span>
                         <strong>{moveLabel(line, ply)}{line.plies[ply]!.san}</strong>
-                        <small>{(notes[ply] ?? '').split(/(?<=[.!?]) /)[0]}</small>
+                        <small>{inShort(show, ply)}</small>
                       </span>
                     </MoveButton>
                   </li>

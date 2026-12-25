@@ -20,6 +20,20 @@ export const fenAt = (line: GameLine, ply: number): string =>
 
 export const lastFen = (line: GameLine) => fenAt(line, line.plies.length);
 
+/** The move that led to a position. */
+export const lastMoveAt = (line: GameLine, ply: number): { fen: string; uci: string } | null =>
+  ply > 0 ? { fen: fenAt(line, ply - 1), uci: line.plies[ply - 1]!.uci } : null;
+
+/** The clock a player had after their last move at this point, in milliseconds, for timed games. */
+export function clockAt(line: GameLine, ply: number, color: Color): number | null {
+  for (let i = Math.min(ply, line.plies.length) - 1; i >= 0; i--)
+    if (sideAt(line, i) === color) {
+      const { clock } = line.plies[i]!;
+      return clock === undefined ? null : clock * 1000;
+    }
+  return null;
+}
+
 export const sideAt = (line: GameLine, ply: number): Color => turnOf(fenAt(line, ply));
 
 export const epds = (line: GameLine): string[] => [

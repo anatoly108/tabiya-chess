@@ -2,8 +2,7 @@
 // stays as it was.
 import { useMemo, useState } from 'react';
 import { fenAfter } from '../chess/core.ts';
-import { extend, fenAt, lastFen, makePly, type GameLine, type Ply } from '../chess/game.ts';
-import type { Previous } from '../chess/tactics.ts';
+import { extend, fenAt, lastFen, lastMoveAt, makePly, type GameLine, type Ply } from '../chess/game.ts';
 import type { CoachContext } from '../coach/facts.ts';
 import type { LinkedMove } from '../coach/links.ts';
 import { sharedMoves } from '../play/store.ts';
@@ -11,10 +10,6 @@ import { stopPointing } from './MoveName.tsx';
 import { play, soundFor } from './sound.ts';
 
 export type Walk = ReturnType<typeof useWalk>;
-
-/** The move that led to a position. */
-export const lastMoveAt = (line: GameLine, ply: number): Previous =>
-  ply > 0 ? { fen: fenAt(line, ply - 1), uci: line.plies[ply - 1]!.uci } : null;
 
 /** Said to the coach about a move that is not part of the game. */
 export const TRIED = 'The student is trying out this move in an analysis; it was not played in the game.';
