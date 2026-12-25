@@ -1,0 +1,179 @@
+import { describe, expect, it } from 'vitest';
+import { epdOfFen, legalMoves, parseSanLine, numberedLine, positionFromFen, INITIAL_FEN } from '../src/chess/core.ts';
+import { endOf, epds, extend, lastFen, newLine } from '../src/chess/game.ts';
+import { detectSide, exportPgn, importPgn, toNewGame } from '../src/chess/pgn.ts';
+import { describeMove, exchange, loosePieces, scan } from '../src/chess/tactics.ts';
+import { LESSONS } from '../src/data/repertoire.ts';
+import { lineFromSan, loadBook } from './helpers.ts';
+import { parseSquare } from 'chessops/util';
+
+const CHESS_COM = `[Event "Live Chess"]
+[Site "Chess.com"]
+[Date "2026.12.20"]
+[Round "-"]
+[White "SomePlayer"]
+[Black "Rival_99"]
+[Result "1-0"]
+[CurrentPosition "r1bqkb1r/pppp1Qpp/2n2n2/4p3/2B1P3/8/PPPP1PPP/RNB1K1NR b KQkq -"]
+[ECO "C20"]
+[UTCDate "2026.12.20"]
+[UTCTime "18:03:12"]
+[WhiteElo "412"]
+[BlackElo "398"]
+[TimeControl "600"]
+[Termination "SomePlayer won by checkmate"]
+[Link "https://www.chess.com/game/live/1"]
+
+1. e4 {[%clk 0:09:58.1]} 1... e5 {[%clk 0:09:57.2]} 2. Qh5 {[%clk 0:09:55]} 2... Nc6 {[%clk 0:09:50]} 3. Bc4 {[%clk 0:09:50]} 3... Nf6 {[%clk 0:09:44]} 4. Qxf7# {[%clk 0:09:47]} 1-0`;
+
+describe('PGN', () => {
+  it('reads a chess.com game with clocks', () => {
+    const { games, skipped } = importPgn('\uFEFF' + CHESS_COM.replace('1. e4', '1.\u00A0e4'));
+    expect(skipped).toEqual([]);
+    expect(games).toHaveLength(1);
+    const game = games[0]!;
+    expect(game).toMatchObject({ white: 'SomePlayer', black: 'Rival_99', result: '1-0', playedOn: '2026-12-20', problem: null });
+    expect(game.line.plies.map((p) => p.san)).toEqual(['e4', 'e5', 'Qh5', 'Nc6', 'Bc4', 'Nf6', 'Qxf7#']);
+    expect(game.line.plies[0]!.clock).toBeCloseTo(598.1);
+    expect(endOf(game.line)).toEqual({ winner: 'white', reason: 'checkmate' });
+  });
+
+  it('survives a round trip, castling and promotion included', () => {
+    const line = lineFromSan('e4 e5 Nf3 Nc6 Bc4 Bc5 O-O Nf6');
+    expect(line.plies[6]!.uci).toBe('e1g1');
+    const again = importPgn(exportPgn({ White: 'A', Black: 'B', Result: '*' }, line)).games[0]!;
+    expect(again.line.plies).toEqual(line.plies);
+
+    const start = '8/P6k/8/8/8/8/8/K7 w - - 0 1';
+    const promoted = lineFromSan('a8=N', start);
+    const back = importPgn(exportPgn({ White: 'A', Black: 'B', Result: '*' }, promoted)).games[0]!;
+    expect(back.line).toEqual(promoted);
+  });
+
+  it('writes parallel games as variations without changing the main line', () => {
+    const line = lineFromSan('e4 e5 Nf3 Nc6');
+    const other = lineFromSan('e4 e5 f4 exf4');
+    const pgn = exportPgn({ White: 'A', Black: 'B', Result: '*' }, line, [
+      { fromPly: 2, plies: other.plies.slice(2), label: 'Parallel game 1' },
+    ]);
+    expect(pgn).toContain('( { Parallel game 1 } 2. f4 exf4 )');
+    expect(importPgn(pgn).games[0]!.line.plies.map((p) => p.san)).toEqual(['e4', 'e5', 'Nf3', 'Nc6']);
+  });
+
+  it('keeps the legal part of a broken game and explains the rest', () => {
+    const { games } = importPgn('1. e4 e5 2. Ke3 Nc6');
+    expect(games[0]!.line.plies).toHaveLength(2);
+    expect(games[0]!.problem).toContain('Ke3');
+  });
+
+  it('refuses variants and empty text politely', () => {
+    expect(importPgn('   ').games).toEqual([]);
+    expect(importPgn('hello there').games).toEqual([]);
+    const { games, skipped } = importPgn('[Variant "Chess960"]\n[White "A"]\n[Black "B"]\n\n1. e4 e5 *');
+    expect(games).toEqual([]);
+    expect(skipped[0]).toContain('Chess960');
+  });
+
+  it('works out which side the user played', () => {
+    const one = importPgn(CHESS_COM).games;
+    expect(detectSide(one, []).sideOf(one[0]!)).toBeNull();
+    expect(detectSide(one, ['someplayer']).sideOf(one[0]!)).toBe('white');
+    const swapped = CHESS_COM.replace('[White "SomePlayer"]', '[White "Third"]').replace('[Black "Rival_99"]', '[Black "SomePlayer"]');
+    const two = importPgn(CHESS_COM + '\n\n' + swapped).games;
+    const detected = detectSide(two, []);
+    expect(detected.name).toBe('SomePlayer');
+    expect(two.map(detected.sideOf)).toEqual(['white', 'black']);
+    expect(toNewGame(two[0]!, 'white', null).identity).not.toBe(toNewGame(two[1]!, 'white', null).identity);
+  });
+});
+
+describe('game endings', () => {
+  it('recognises stalemate, repetition and bare kings', () => {
+    expect(endOf(newLine('7k/5Q2/6K1/8/8/8/8/8 b - - 0 1'))).toEqual({ winner: null, reason: 'stalemate' });
+    expect(endOf(newLine('7k/8/6K1/8/8/8/8/8 b - - 0 1'))?.reason).toBe('insufficient');
+    expect(endOf(lineFromSan('Nf3 Nf6 Ng1 Ng8 Nf3 Nf6 Ng1 Ng8'))?.reason).toBe('repetition');
+    expect(endOf(newLine())).toBeNull();
+  });
+
+  it('numbers lines from either side', () => {
+    expect(numberedLine(INITIAL_FEN, ['e4', 'e5', 'Nf3'])).toBe('1.e4 e5 2.Nf3');
+    expect(numberedLine(lastFen(lineFromSan('e4')), ['e5', 'Nf3'])).toBe('1...e5 2.Nf3');
+  });
+});
+
+describe('tactics', () => {
+  it('values exchanges correctly', () => {
+    // A pawn protected by a pawn is not worth a queen.
+    const guarded = positionFromFen('4k3/8/3p4/4p3/8/8/4Q3/4K3 w - - 0 1');
+    expect(exchange(guarded, parseSquare('e5')!, 'white')).toBe(0);
+    const free = positionFromFen('4k3/8/8/4n3/8/8/4Q3/4K3 w - - 0 1');
+    expect(exchange(free, parseSquare('e5')!, 'white')).toBe(3);
+    // Two rooks behind each other beat one defender.
+    const battery = positionFromFen('4k3/8/3p4/4r3/8/8/4R3/4RK2 w - - 0 1');
+    expect(exchange(battery, parseSquare('e5')!, 'white')).toBe(1);
+  });
+
+  it('finds loose pieces for both sides', () => {
+    const pos = positionFromFen('4k3/8/8/4n3/8/8/4Q3/4K3 w - - 0 1');
+    expect(loosePieces(pos, 'black')).toEqual([{ square: 'e5', role: 'knight', gain: 3 }]);
+    expect(loosePieces(pos, 'white')).toEqual([]);
+  });
+
+  it('describes mates, forks and pins in words', () => {
+    expect(describeMove('6k1/5ppp/8/8/8/8/8/3R2K1 w - - 0 1', 'd1d8')).toBe('It is checkmate.');
+    expect(describeMove('r3k3/8/8/3N4/8/8/8/4K3 w - - 0 1', 'd5c7')).toBe('A fork: check, and it attacks the rook on a8 at the same time.');
+    expect(describeMove(lastFen(lineFromSan('e4 e5 Qh5 Nc6')), 'f1c4')).toBe('Threatens checkmate with Qxf7#.');
+  });
+
+  it('scans checks, captures and attacks', () => {
+    const { checks, captures, attacks } = scan(positionFromFen(lastFen(lineFromSan('e4 e5 Qh5 Nc6 Bc4 Nf6'))));
+    expect(checks[0]).toMatchObject({ san: 'Qxf7#', mate: true });
+    expect(captures.map((c) => c.san)).toContain('Qxe5+');
+    expect(attacks.length).toBeGreaterThan(0);
+  });
+});
+
+describe('opening book', () => {
+  const book = loadBook();
+  it('names the opening on the board, through transpositions', () => {
+    expect(book.nameOf(epds(lineFromSan('e4 e5 Nf3 Nc6 Bc4')))?.name).toBe('Italian Game');
+    expect(book.nameOf(epds(lineFromSan('Nf3 Nc6 e4 e5 Bc4')))?.name).toBe('Italian Game');
+  });
+
+  it('steers to a chosen opening from either side', () => {
+    const start = [epdOfFen(INITIAL_FEN)];
+    for (let i = 0; i < 40; i++) {
+      expect(book.pick(epds(lineFromSan('e4')), 'black', { families: ['Sicilian Defense'] })).toBe('c7c5');
+      expect(book.pick(start, 'white', { families: ['Italian Game'] })).toBe('e2e4');
+    }
+    // 1.e4 e5 can never become a French Defense, which needs a pawn on e6.
+    expect(book.pick(epds(lineFromSan('e4 e5')), 'white', { families: ['French Defense'] })).toBeNull();
+  });
+
+  it('gets every taught opening on the board when the student plays along', () => {
+    for (const lesson of LESSONS) {
+      const student = lesson.moves;
+      for (let run = 0; run < 5; run++) {
+        let line = lineFromSan('');
+        for (let ply = 0; ply < 22 && !book.isInside(epds(line), lesson.book); ply++) {
+          const side = ply % 2 === 0 ? 'white' : 'black';
+          const uci =
+            side === lesson.bot
+              ? book.pick(epds(line), side, { families: lesson.book })
+              : (parseSanLine(lastFen(line), student.slice(ply, ply + 1))?.[0]?.uci ??
+                book.pick(epds(line), side, { families: lesson.book }));
+          if (!uci) break;
+          line = extend(line, [uci]);
+        }
+        expect(book.isInside(epds(line), lesson.book), `${lesson.id}: ${line.plies.map((p) => p.san).join(' ')}`).toBe(true);
+      }
+    }
+  });
+
+  it('knows more than one way through the opening', () => {
+    const picks = new Set(Array.from({ length: 200 }, () => book.pick([epdOfFen(INITIAL_FEN)], 'white')));
+    expect(picks.size).toBeGreaterThan(2);
+    const legal = new Set(legalMoves(positionFromFen(INITIAL_FEN)).map((m) => m.uci));
+    for (const uci of picks) expect(legal.has(uci!)).toBe(true);
+  });
+});

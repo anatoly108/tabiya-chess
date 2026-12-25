@@ -1,0 +1,48 @@
+import type { EngineScore } from '../engine/uci.ts';
+import type { Color } from '../../shared/types.ts';
+
+/** An evaluation from White's side. `mate: 0` never appears; finished games carry `over`. */
+export type Score = { cp: number } | { mate: number } | { over: Color | 'draw' };
+
+export const toWhite = (score: EngineScore, turn: Color): Score => {
+  const sign = turn === 'white' ? 1 : -1;
+  return 'mate' in score ? { mate: score.mate * sign } : { cp: score.cp * sign };
+};
+
+/** Chances for `side`, 0 to 100, using the curve Lichess fitted to real games. */
+export function winChance(score: Score, side: Color): number {
+  let white: number;
+  if ('over' in score) white = score.over === 'draw' ? 50 : score.over === 'white' ? 100 : 0;
+  else if ('mate' in score) white = score.mate > 0 ? 100 : 0;
+  else {
+    const cp = Math.max(-1000, Math.min(1000, score.cp));
+    white = 50 + 50 * (2 / (1 + Math.exp(-0.00368208 * cp)) - 1);
+  }
+  return side === 'white' ? white : 100 - white;
+}
+
+/** Moves until `side` gives mate, or null when no mate is in sight for that side. */
+export function mateFor(score: Score, side: Color): number | null {
+  if (!('mate' in score)) return null;
+  const n = side === 'white' ? score.mate : -score.mate;
+  return n > 0 ? n : null;
+}
+
+export function formatScore(score: Score): string {
+  if ('over' in score) return score.over === 'draw' ? '½' : score.over === 'white' ? '1-0' : '0-1';
+  if ('mate' in score) return `${score.mate < 0 ? '-' : ''}M${Math.abs(score.mate)}`;
+  const pawns = score.cp / 100;
+  return `${pawns > 0 ? '+' : ''}${Math.abs(pawns) >= 10 ? pawns.toFixed(0) : pawns.toFixed(1)}`;
+}
+
+/** The score in words a beginner can use. */
+export function describeScore(score: Score): string {
+  if ('over' in score) return score.over === 'draw' ? 'Draw' : `${score.over === 'white' ? 'White' : 'Black'} won`;
+  if ('mate' in score) return `${score.mate > 0 ? 'White' : 'Black'} has mate in ${Math.abs(score.mate)}`;
+  const size = Math.abs(score.cp);
+  if (size < 60) return 'Equal';
+  const who = score.cp > 0 ? 'White' : 'Black';
+  if (size < 150) return `${who} is slightly better`;
+  if (size < 350) return `${who} is clearly better`;
+  return `${who} is winning`;
+}

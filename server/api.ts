@@ -1,0 +1,172 @@
+import { Hono } from 'hono';
+import { HTTPException } from 'hono/http-exception';
+import { streamSSE } from 'hono/streaming';
+import { z } from 'zod';
+import type { CoachErrorCode, NewGame, ReviewUpdate } from '../shared/types.ts';
+import { ask } from './chatgpt/ask.ts';
+import { CALLBACK_PATH, beginSignIn, finishSignIn } from './chatgpt/auth.ts';
+import { asCoachError } from './chatgpt/errors.ts';
+import { activeModel, chooseModel, disconnect, models, status } from './chatgpt/session.ts';
+import type { Database } from './db.ts';
+
+const LOOPBACK = new Set(['127.0.0.1', 'localhost']);
+
+const color = z.enum(['white', 'black']);
+const newGame = z.object({
+  source: z.enum(['played', 'imported']),
+  white: z.string().max(200),
+  black: z.string().max(200),
+  result: z.string().max(10),
+  playedOn: z.string().max(20).nullable(),
+  opening: z.string().max(200).nullable(),
+  plies: z.number().int().nonnegative(),
+  side: color.nullable(),
+  pgn: z.string().max(1_000_000),
+  identity: z.string().min(1).max(20_000),
+});
+const pair = z.object({ white: z.number(), black: z.number() });
+const reviewUpdate = z.object({
+  review: z.unknown(),
+  accuracy: pair.nullable(),
+  counts: z.object({ missedMates: z.number(), blunders: z.number(), misses: z.number() }).nullable(),
+  mistakes: z.array(
+    z.object({
+      ply: z.number().int().nonnegative(),
+      kind: z.enum(['missed-mate', 'blunder', 'missed-chance']),
+      fen: z.string().max(200),
+      played: z.string().max(10),
+      best: z.string().max(10),
+      line: z.array(z.string().max(10)).max(60),
+      mateIn: z.number().int().nullable(),
+    }),
+  ),
+});
+const coachRequest = z.object({
+  instructions: z.string().max(40_000),
+  messages: z
+    .array(z.object({ role: z.enum(['user', 'assistant']), text: z.string().max(40_000) }))
+    .min(1)
+    .max(60),
+});
+
+const HTTP_STATUS: Record<CoachErrorCode, 401 | 403 | 429 | 400 | 503> = {
+  connect: 401,
+  consent: 403,
+  ineligible: 403,
+  limit: 429,
+  model: 400,
+  unavailable: 503,
+};
+
+export function createApi(db: Database, port: number) {
+  const api = new Hono();
+
+  // The server holds the user's ChatGPT session, so other websites must not be able to use it:
+  // refuse unknown hosts (DNS rebinding) and writes that come from another origin.
+  api.use(async (c, next) => {
+    const url = new URL(c.req.url);
+    const host = c.req.header('host') ?? '';
+    if (!LOOPBACK.has(url.hostname) || host !== `${url.hostname}:${port}`)
+      throw new HTTPException(403, { message: 'Open the app on this computer.' });
+    if (!['GET', 'HEAD'].includes(c.req.method) && c.req.header('origin') !== `http://${host}`)
+      throw new HTTPException(403, { message: 'Cross-site request refused.' });
+    await next();
+    if (!c.res.headers.has('Cache-Control')) c.res.headers.set('Cache-Control', 'no-store');
+  });
+
+  api.onError((error, c) => {
+    if (error instanceof HTTPException) return c.json({ error: error.message }, error.status);
+    if (error instanceof z.ZodError) return c.json({ error: 'Invalid request.' }, 400);
+    console.error(error);
+    return c.json({ error: 'Something went wrong on the local server.' }, 500);
+  });
+
+  // ---- Games -------------------------------------------------------------------------------
+  api.get('/api/games', (c) => c.json(db.listGames()));
+  api.post('/api/games', async (c) =>
+    c.json(db.addGame(newGame.parse(await c.req.json()) as NewGame)),
+  );
+  api.get('/api/games/:id', (c) => {
+    const game = db.getGame(c.req.param('id'));
+    return game ? c.json(game) : c.json({ error: 'Game not found.' }, 404);
+  });
+  api.put('/api/games/:id/side', async (c) => {
+    const { side } = z.object({ side: color.nullable() }).parse(await c.req.json());
+    return c.json({ ok: db.setSide(c.req.param('id'), side) });
+  });
+  api.put('/api/games/:id/review', async (c) => {
+    const update = reviewUpdate.parse(await c.req.json()) as ReviewUpdate;
+    return c.json({ ok: db.saveReview(c.req.param('id'), update) });
+  });
+  api.delete('/api/games/:id', (c) => c.json({ ok: db.deleteGame(c.req.param('id')) }));
+
+  // ---- Practice ----------------------------------------------------------------------------
+  api.get('/api/mistakes', (c) => c.json(db.listMistakes()));
+  api.post('/api/mistakes/:id/attempt', async (c) => {
+    const { solved } = z.object({ solved: z.boolean() }).parse(await c.req.json());
+    const next = db.recordAttempt(c.req.param('id'), solved);
+    return next ? c.json(next) : c.json({ error: 'Exercise not found.' }, 404);
+  });
+
+  // ---- Settings and progress ---------------------------------------------------------------
+  api.get('/api/memory', (c) => c.json(db.readMemory()));
+  api.put('/api/memory/:key', async (c) => {
+    db.writeMemory(z.string().max(100).parse(c.req.param('key')), await c.req.json());
+    return c.json({ ok: true });
+  });
+
+  // ---- Coach -------------------------------------------------------------------------------
+  api.get('/api/coach', async (c) => c.json(await status()));
+  api.get('/api/coach/models', async (c) => {
+    try {
+      const [list, active] = await Promise.all([models(), activeModel()]);
+      return c.json({ models: list, model: active.model.slug, effort: active.effort });
+    } catch (error) {
+      const { code } = asCoachError(error);
+      return c.json({ error: code }, HTTP_STATUS[code]);
+    }
+  });
+  api.put('/api/coach/model', async (c) => {
+    const { model, effort } = z
+      .object({ model: z.string().max(100), effort: z.string().max(40) })
+      .parse(await c.req.json());
+    try {
+      await chooseModel(model, effort);
+      return c.json({ ok: true });
+    } catch (error) {
+      const { code } = asCoachError(error);
+      return c.json({ error: code }, HTTP_STATUS[code]);
+    }
+  });
+  api.post('/api/coach/ask', async (c) => {
+    const request = coachRequest.parse(await c.req.json());
+    const abort = new AbortController();
+    return streamSSE(c, async (stream) => {
+      stream.onAbort(() => abort.abort());
+      for await (const event of ask(request, abort.signal))
+        await stream.writeSSE({ data: JSON.stringify(event) });
+    });
+  });
+
+  // ---- Sign in with ChatGPT ----------------------------------------------------------------
+  api.post('/api/chatgpt/sign-in', async (c) => {
+    const body = z
+      .object({ returnTo: z.string().max(500).optional(), switchAccount: z.boolean().optional() })
+      .parse(await c.req.json());
+    const origin = `http://${c.req.header('host')}`;
+    return c.json({ url: await beginSignIn({ port, origin, ...body }) });
+  });
+  api.post('/api/chatgpt/disconnect', async (c) => c.json({ revoked: await disconnect() }));
+  api.get(CALLBACK_PATH, async (c) => {
+    const destination = await finishSignIn(new URL(c.req.url));
+    c.header('Referrer-Policy', 'no-referrer');
+    if (destination) return c.redirect(destination);
+    return c.html(
+      '<!doctype html><meta charset="utf-8"><title>Sign-in expired</title><p>This sign-in link is no longer valid. <a href="/settings">Back to settings</a></p>',
+      400,
+    );
+  });
+
+  api.all('/api/*', (c) => c.json({ error: 'Not found.' }, 404));
+  return api;
+}

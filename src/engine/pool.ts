@@ -1,0 +1,43 @@
+import type { SearchRequest, SearchResult, UciEngine } from './uci.ts';
+
+/** Shares searches between several engines, so a whole game is analysed in parallel. */
+export class EnginePool {
+  private readonly idle: UciEngine[] = [];
+  private readonly waiting: ((engine: UciEngine) => void)[] = [];
+  private readonly create: () => UciEngine;
+  private made = 0;
+  readonly size: number;
+
+  constructor(create: () => UciEngine, size: number) {
+    this.create = create;
+    this.size = size;
+  }
+
+  private take(): Promise<UciEngine> {
+    const engine = this.idle.pop();
+    if (engine) return Promise.resolve(engine);
+    if (this.made < this.size) {
+      this.made++;
+      return Promise.resolve(this.create());
+    }
+    return new Promise((resolve) => this.waiting.push(resolve));
+  }
+
+  async search(request: SearchRequest): Promise<SearchResult> {
+    request.signal?.throwIfAborted();
+    const engine = await this.take();
+    let broken = false;
+    try {
+      return await engine.search(request);
+    } catch (error) {
+      broken = !request.signal?.aborted;
+      throw error;
+    } finally {
+      // A crashed engine is thrown away; its place is filled by a new one.
+      const next = broken ? (engine.dispose(), this.create()) : engine;
+      const waiter = this.waiting.shift();
+      if (waiter) waiter(next);
+      else this.idle.push(next);
+    }
+  }
+}

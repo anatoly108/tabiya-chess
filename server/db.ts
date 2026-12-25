@@ -1,0 +1,233 @@
+import { createHash, randomUUID } from 'node:crypto';
+import { mkdirSync } from 'node:fs';
+import { dirname } from 'node:path';
+import { DatabaseSync, type SQLOutputValue } from 'node:sqlite';
+import type {
+  GameSummary,
+  Mistake,
+  NewGame,
+  ReviewUpdate,
+  StoredGame,
+} from '../shared/types.ts';
+
+const SCHEMA = `
+  CREATE TABLE IF NOT EXISTS games (
+    id          TEXT PRIMARY KEY,
+    fingerprint TEXT NOT NULL UNIQUE,
+    source      TEXT NOT NULL,
+    added_at    INTEGER NOT NULL,
+    white       TEXT NOT NULL,
+    black       TEXT NOT NULL,
+    result      TEXT NOT NULL,
+    played_on   TEXT,
+    opening     TEXT,
+    plies       INTEGER NOT NULL,
+    side        TEXT,
+    pgn         TEXT NOT NULL,
+    review      TEXT,
+    accuracy    TEXT,
+    counts      TEXT
+  );
+  CREATE INDEX IF NOT EXISTS games_added ON games (added_at DESC);
+
+  CREATE TABLE IF NOT EXISTS mistakes (
+    id      TEXT PRIMARY KEY,
+    game_id TEXT NOT NULL REFERENCES games (id) ON DELETE CASCADE,
+    ply     INTEGER NOT NULL,
+    kind    TEXT NOT NULL,
+    fen     TEXT NOT NULL,
+    played  TEXT NOT NULL,
+    best    TEXT NOT NULL,
+    line    TEXT NOT NULL,
+    mate_in INTEGER,
+    box     INTEGER NOT NULL DEFAULT 0,
+    due_at  INTEGER NOT NULL DEFAULT 0,
+    UNIQUE (game_id, ply)
+  );
+
+  CREATE TABLE IF NOT EXISTS memory (
+    key   TEXT PRIMARY KEY,
+    value TEXT NOT NULL
+  );
+`;
+
+type Row = Record<string, SQLOutputValue>;
+const json = <T>(value: SQLOutputValue | undefined): T | null =>
+  typeof value === 'string' ? (JSON.parse(value) as T) : null;
+
+const SUMMARY = `id, source, added_at, white, black, result, played_on, opening, plies, side,
+  review IS NOT NULL AS reviewed, accuracy, counts`;
+
+const summary = (row: Row): GameSummary => ({
+  id: row['id'] as string,
+  source: row['source'] as GameSummary['source'],
+  addedAt: row['added_at'] as number,
+  white: row['white'] as string,
+  black: row['black'] as string,
+  result: row['result'] as string,
+  playedOn: row['played_on'] as string | null,
+  opening: row['opening'] as string | null,
+  plies: row['plies'] as number,
+  side: row['side'] as GameSummary['side'],
+  reviewed: Boolean(row['reviewed']),
+  accuracy: json(row['accuracy']),
+  counts: json(row['counts']),
+});
+
+const HOUR = 3_600_000;
+const DAY = 24 * HOUR;
+/** Waits before a solved exercise returns, by Leitner box. */
+const INTERVALS = [0, 4 * HOUR, DAY, 3 * DAY, 7 * DAY, 21 * DAY];
+
+export class Database {
+  private readonly db: DatabaseSync;
+
+  constructor(path: string) {
+    if (path !== ':memory:') mkdirSync(dirname(path), { recursive: true, mode: 0o700 });
+    this.db = new DatabaseSync(path);
+    this.db.exec('PRAGMA journal_mode = WAL; PRAGMA foreign_keys = ON;');
+    this.db.exec(SCHEMA);
+  }
+
+  private transaction<T>(job: () => T): T {
+    this.db.exec('BEGIN IMMEDIATE');
+    try {
+      const result = job();
+      this.db.exec('COMMIT');
+      return result;
+    } catch (error) {
+      this.db.exec('ROLLBACK');
+      throw error;
+    }
+  }
+
+  listGames(): GameSummary[] {
+    return (this.db.prepare(`SELECT ${SUMMARY} FROM games ORDER BY added_at DESC, rowid DESC`).all() as Row[]).map(
+      summary,
+    );
+  }
+
+  getGame(id: string): StoredGame | null {
+    const row = this.db.prepare(`SELECT ${SUMMARY}, pgn, review FROM games WHERE id = ?`).get(id) as
+      | Row
+      | undefined;
+    if (!row) return null;
+    return { ...summary(row), pgn: row['pgn'] as string, review: json(row['review']) };
+  }
+
+  /** Adds a game, or returns the one already stored with the same identity. */
+  addGame(game: NewGame): { id: string; existed: boolean } {
+    const fingerprint = createHash('sha256').update(game.identity).digest('hex');
+    const known = this.db.prepare('SELECT id FROM games WHERE fingerprint = ?').get(fingerprint);
+    if (known) return { id: known['id'] as string, existed: true };
+    const id = randomUUID();
+    this.db
+      .prepare(
+        `INSERT INTO games (id, fingerprint, source, added_at, white, black, result, played_on, opening, plies, side, pgn)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      )
+      .run(
+        id,
+        fingerprint,
+        game.source,
+        Date.now(),
+        game.white,
+        game.black,
+        game.result,
+        game.playedOn,
+        game.opening,
+        game.plies,
+        game.side,
+        game.pgn,
+      );
+    return { id, existed: false };
+  }
+
+  /** Changing sides invalidates the counts and exercises, which belong to one side. */
+  setSide(id: string, side: GameSummary['side']) {
+    return this.db.prepare('UPDATE games SET side = ? WHERE id = ?').run(side, id).changes > 0;
+  }
+
+  saveReview(id: string, update: ReviewUpdate): boolean {
+    return this.transaction(() => {
+      const { changes } = this.db
+        .prepare('UPDATE games SET review = ?, accuracy = ?, counts = ? WHERE id = ?')
+        .run(
+          JSON.stringify(update.review),
+          JSON.stringify(update.accuracy),
+          JSON.stringify(update.counts),
+          id,
+        );
+      if (!changes) return false;
+      // Keep practice progress for moments that are still mistakes after a new review.
+      const kept = new Set(update.mistakes.map((m) => m.ply));
+      const old = this.db.prepare('SELECT ply FROM mistakes WHERE game_id = ?').all(id) as Row[];
+      const remove = this.db.prepare('DELETE FROM mistakes WHERE game_id = ? AND ply = ?');
+      for (const { ply } of old) if (!kept.has(ply as number)) remove.run(id, ply as number);
+      const upsert = this.db.prepare(
+        `INSERT INTO mistakes (id, game_id, ply, kind, fen, played, best, line, mate_in)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+         ON CONFLICT (game_id, ply) DO UPDATE SET
+           kind = excluded.kind, fen = excluded.fen, played = excluded.played,
+           best = excluded.best, line = excluded.line, mate_in = excluded.mate_in`,
+      );
+      for (const m of update.mistakes)
+        upsert.run(randomUUID(), id, m.ply, m.kind, m.fen, m.played, m.best, JSON.stringify(m.line), m.mateIn);
+      return true;
+    });
+  }
+
+  deleteGame(id: string): boolean {
+    return this.db.prepare('DELETE FROM games WHERE id = ?').run(id).changes > 0;
+  }
+
+  listMistakes(): Mistake[] {
+    const rows = this.db
+      .prepare(
+        `SELECT m.*, g.white, g.black, g.played_on FROM mistakes m JOIN games g ON g.id = m.game_id
+         ORDER BY m.due_at, g.added_at DESC, m.ply`,
+      )
+      .all() as Row[];
+    return rows.map((row) => ({
+      id: row['id'] as string,
+      gameId: row['game_id'] as string,
+      ply: row['ply'] as number,
+      kind: row['kind'] as Mistake['kind'],
+      fen: row['fen'] as string,
+      played: row['played'] as string,
+      best: row['best'] as string,
+      line: json<string[]>(row['line']) ?? [],
+      mateIn: row['mate_in'] as number | null,
+      box: row['box'] as number,
+      dueAt: row['due_at'] as number,
+      white: row['white'] as string,
+      black: row['black'] as string,
+      playedOn: row['played_on'] as string | null,
+    }));
+  }
+
+  /** A clean solve moves the exercise one box up; anything else sends it back to the start. */
+  recordAttempt(id: string, solved: boolean): { box: number; dueAt: number } | null {
+    const row = this.db.prepare('SELECT box FROM mistakes WHERE id = ?').get(id);
+    if (!row) return null;
+    const box = solved ? Math.min(INTERVALS.length - 1, (row['box'] as number) + 1) : 0;
+    const dueAt = Date.now() + INTERVALS[box]!;
+    this.db.prepare('UPDATE mistakes SET box = ?, due_at = ? WHERE id = ?').run(box, dueAt, id);
+    return { box, dueAt };
+  }
+
+  readMemory(): Record<string, unknown> {
+    const rows = this.db.prepare('SELECT key, value FROM memory').all() as Row[];
+    return Object.fromEntries(rows.map((r) => [r['key'] as string, json(r['value'])]));
+  }
+
+  writeMemory(key: string, value: unknown) {
+    this.db
+      .prepare('INSERT INTO memory (key, value) VALUES (?, ?) ON CONFLICT (key) DO UPDATE SET value = excluded.value')
+      .run(key, JSON.stringify(value));
+  }
+
+  close() {
+    this.db.close();
+  }
+}

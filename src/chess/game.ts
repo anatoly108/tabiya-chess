@@ -1,0 +1,89 @@
+import type { Position } from 'chessops/chess';
+import { makeSanAndPlay } from 'chessops/san';
+import { INITIAL_FEN, epdOfFen, fenOf, legalMove, opposite, positionFromFen, turnOf, uciOf, type Color } from './core.ts';
+
+export type Ply = {
+  uci: string;
+  san: string;
+  /** Position after the move. */
+  fen: string;
+  /** Seconds left on the mover's clock, when the game was timed. */
+  clock?: number | undefined;
+};
+
+export type GameLine = { startFen: string; plies: Ply[] };
+
+export const newLine = (startFen = INITIAL_FEN): GameLine => ({ startFen, plies: [] });
+
+/** Position after `ply` moves; 0 is the starting position. */
+export const fenAt = (line: GameLine, ply: number): string =>
+  ply <= 0 ? line.startFen : line.plies[ply - 1]!.fen;
+
+export const lastFen = (line: GameLine) => fenAt(line, line.plies.length);
+
+export const sideAt = (line: GameLine, ply: number): Color => turnOf(fenAt(line, ply));
+
+export const epds = (line: GameLine): string[] => [
+  epdOfFen(line.startFen),
+  ...line.plies.map((ply) => epdOfFen(ply.fen)),
+];
+
+/** The ply for a move, or null when it is not legal. */
+export function makePly(fen: string, uci: string): Ply | null {
+  const pos = positionFromFen(fen);
+  const move = legalMove(pos, uci);
+  if (!move) return null;
+  const normal = uciOf(pos, move);
+  const san = makeSanAndPlay(pos, move);
+  return { uci: normal, san, fen: fenOf(pos) };
+}
+
+export function extend(line: GameLine, ucis: readonly string[]): GameLine {
+  const plies = [...line.plies];
+  let fen = lastFen(line);
+  for (const uci of ucis) {
+    const ply = makePly(fen, uci);
+    if (!ply) break;
+    plies.push(ply);
+    fen = ply.fen;
+  }
+  return { startFen: line.startFen, plies };
+}
+
+export type EndReason =
+  | 'checkmate'
+  | 'stalemate'
+  | 'insufficient'
+  | 'repetition'
+  | 'fifty-moves'
+  | 'resignation'
+  | 'timeout'
+  | 'agreement';
+
+export type GameEnd = { winner: Color | null; reason: EndReason };
+
+/** How the position on the board ends the game, if it does. */
+export function endOf(line: GameLine): GameEnd | null {
+  const fen = lastFen(line);
+  const pos = positionFromFen(fen);
+  if (pos.isCheckmate()) return { winner: opposite(pos.turn), reason: 'checkmate' };
+  if (pos.isStalemate()) return { winner: null, reason: 'stalemate' };
+  if (pos.isInsufficientMaterial()) return { winner: null, reason: 'insufficient' };
+  if (pos.halfmoves >= 100) return { winner: null, reason: 'fifty-moves' };
+  const now = epdOfFen(fen);
+  if (epds(line).filter((epd) => epd === now).length >= 3)
+    return { winner: null, reason: 'repetition' };
+  return null;
+}
+
+export const resultOf = (end: GameEnd | null): string =>
+  !end ? '*' : end.winner === 'white' ? '1-0' : end.winner === 'black' ? '0-1' : '1/2-1/2';
+
+export const moveNumber = (line: GameLine, ply: number): number =>
+  Number(fenAt(line, ply).split(' ')[5] ?? 1);
+
+/** "12." for White's move, "12..." for Black's, for the move that starts at `ply`. */
+export const moveLabel = (line: GameLine, ply: number): string =>
+  `${moveNumber(line, ply)}${sideAt(line, ply) === 'white' ? '.' : '...'}`;
+
+export const isCheck = (pos: Position) => pos.isCheck();
