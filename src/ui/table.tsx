@@ -1,14 +1,15 @@
 // The parts around a board: who is playing, what was captured, clocks, scores and moves.
 import { ChevronFirst, ChevronLast, ChevronLeft, ChevronRight, GitFork } from 'lucide-react';
-import { useEffect, useRef, type CSSProperties, type ReactNode } from 'react';
+import { useEffect, useMemo, useRef, type CSSProperties, type ReactNode } from 'react';
 import type { Color, Role } from '../chess/core.ts';
-import { positionFromFen, turnOf } from '../chess/core.ts';
+import { inWords, positionFromFen, turnOf } from '../chess/core.ts';
 import { fenAt, moveNumber, type GameLine } from '../chess/game.ts';
 import { VALUE } from '../chess/tactics.ts';
 import type { MoveReview, Review } from '../review/analyse.ts';
 import { formatScore, winChance, describeScore, type Score } from '../review/score.ts';
 import { PieceIcon } from './Board.tsx';
 import { Glyph, LABELS, isError } from './labels.tsx';
+import { MoveButton } from './MoveName.tsx';
 
 const FULL: [Role, number][] = [['queen', 1], ['rook', 2], ['bishop', 2], ['knight', 2], ['pawn', 8]];
 
@@ -97,6 +98,7 @@ export function MoveList({
   moves,
   forks = {},
   from = 0,
+  pointable = false,
 }: {
   line: GameLine;
   /** Number of moves played in the position on the board. */
@@ -107,6 +109,8 @@ export function MoveList({
   forks?: Record<number, number>;
   /** Moves before this one are shared with another game and shown dimmed. */
   from?: number;
+  /** Shows a move on the board while the mouse is on it. Not for a game that is being played. */
+  pointable?: boolean;
 }) {
   const list = useRef<HTMLOListElement>(null);
   useEffect(() => {
@@ -119,6 +123,7 @@ export function MoveList({
       box.scrollTo({ top: top - box.clientHeight / 2, behavior: 'smooth' });
   }, [current, line]);
 
+  const words = useMemo(() => line.plies.map(({ uci }, ply) => inWords(fenAt(line, ply), uci)), [line]);
   const rows: { number: number; plies: (number | null)[] }[] = [];
   line.plies.forEach((_, ply) => {
     if (turnOf(fenAt(line, ply)) === 'white') rows.push({ number: moveNumber(line, ply), plies: [ply] });
@@ -135,8 +140,11 @@ export function MoveList({
             ply === null ? (
               <span key={i} className="move-gap">…</span>
             ) : (
-              <button
+              <MoveButton
                 key={i}
+                move={{ fen: fenAt(line, ply), uci: line.plies[ply]!.uci }}
+                still={!pointable}
+                title={pointable ? undefined : words[ply]}
                 className={ply < from ? 'shared' : ''}
                 aria-current={current === ply + 1 ? 'step' : undefined}
                 onClick={() => onSelect(ply + 1)}
@@ -150,7 +158,7 @@ export function MoveList({
                     <GitFork aria-hidden />
                   </span>
                 )}
-              </button>
+              </MoveButton>
             ),
           )}
         </li>

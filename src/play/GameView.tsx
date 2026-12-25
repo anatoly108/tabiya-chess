@@ -5,15 +5,15 @@ import {
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { CoachPanel } from '../coach/CoachPanel.tsx';
 import { contextKey, type CoachContext } from '../coach/facts.ts';
-import type { LinkedMove } from '../coach/links.ts';
 import { FULL_STRENGTH, levelFor } from '../bot/bot.ts';
-import { INITIAL_FEN, opposite, parseSanLine, positionFromFen, sanOf, turnOf, type Color } from '../chess/core.ts';
+import { INITIAL_FEN, opposite, parseSanLine, positionFromFen, turnOf, type Color } from '../chess/core.ts';
 import { epds, fenAt, lastFen, moveLabel, type GameEnd, type GameLine } from '../chess/game.ts';
 import { describe, describeMove, loosePieces, passMove, scan, type MoveFacts, type Previous } from '../chess/tactics.ts';
 import { liveEngine } from '../engine/browser.ts';
 import { navigate } from '../state/router.ts';
 import { Board, type Shape } from '../ui/Board.tsx';
 import { Switch, ask, copyText, pgnFileName, saveFile, toast, useKeys } from '../ui/bits.tsx';
+import { MoveName, stopPointing, usePointed } from '../ui/MoveName.tsx';
 import { MoveList, PlayerStrip, StepButtons } from '../ui/table.tsx';
 import { useClocks } from './clock.ts';
 import { endGame, keepMove, mayLeave, offerDraw, store, switchGame, takeBack, userMove, worthKeeping } from './controller.ts';
@@ -45,7 +45,7 @@ export function GameView({ session }: { session: Session }) {
   const [tool, setTool] = useState<Tool>('none');
   const [hint, setHint] = useState<Hint | null>(null);
   const [shown, setShown] = useState<MoveFacts[] | null>(null);
-  const [preview, setPreview] = useState<LinkedMove | null>(null);
+  const preview = usePointed((s) => s.move);
   const orientation = flipped ? opposite(session.user) : session.user;
 
   // On a phone the page is still scrolled down to where the Start button was.
@@ -57,7 +57,7 @@ export function GameView({ session }: { session: Session }) {
   useEffect(() => {
     setHint(null);
     setShown(null);
-    setPreview(null);
+    stopPointing();
   }, [fen, game.id]);
 
   const opening = useMemo(() => book?.nameOf(epds(line).slice(0, ply + 1)) ?? null, [book, line, ply]);
@@ -68,7 +68,7 @@ export function GameView({ session }: { session: Session }) {
   const showing = lessonMove && session.setup.guide === 'show';
 
   const shapes: Shape[] = [];
-  if (preview) shapes.push({ from: preview.uci.slice(0, 2), to: preview.uci.slice(2, 4), kind: 'idea' });
+  if (preview) shapes.push({ from: preview.uci.slice(0, 2), to: preview.uci.slice(2, 4), kind: preview.kind });
   else if (shown) for (const m of shown) shapes.push({ from: m.from, to: m.to, kind: turnOf(fen) === session.user ? 'hint' : 'threat' });
   else if (pause?.kind === 'left-line') shapes.push({ from: line.plies.at(-1)!.uci.slice(2, 4), kind: 'played' });
   else if (pause?.kind === 'blunder') shapes.push({ from: line.plies.at(-1)!.uci.slice(2, 4), kind: 'threat' });
@@ -176,12 +176,11 @@ export function GameView({ session }: { session: Session }) {
 
         {tool === 'ask' ? (
           <div className="tool-view">
-            <button className="back" onClick={() => { setTool('none'); setPreview(null); }}><ArrowLeft aria-hidden /> Back to the moves</button>
+            <button className="back" onClick={() => setTool('none')}><ArrowLeft aria-hidden /> Back to the moves</button>
             <CoachPanel
               threadKey={`play|${contextKey(context)}`}
               context={context}
               suggestions={['What is my opponent threatening?', 'What is a good plan from here?']}
-              onPreview={setPreview}
             />
           </div>
         ) : (
@@ -195,7 +194,7 @@ export function GameView({ session }: { session: Session }) {
               )}
               {!live && (
                 <div className="card past">
-                  <p>{ply ? <>You are looking at the position after <b>{moveLabel(line, ply - 1)}{line.plies[ply - 1]!.san}</b>.</> : 'You are looking at the start of the game.'}</p>
+                  <p>{ply ? <>You are looking at the position after <MoveName move={moveBefore(line, ply)!}>{moveLabel(line, ply - 1)}{line.plies[ply - 1]!.san}</MoveName>.</> : 'You are looking at the start of the game.'}</p>
                   <button className="button" onClick={() => look(null)}>Back to now</button>
                 </div>
               )}
@@ -220,7 +219,7 @@ export function GameView({ session }: { session: Session }) {
                   <p>
                     {hint.step === 1
                       ? `Look at your ${positionFromFen(fen).board.getRole(squareIndex(hint.uci))} on ${hint.uci.slice(0, 2)}.`
-                      : `${sanOf(fen, hint.uci)}. ${describe(fen, hint.line, moveBefore(line, ply)) ?? 'It improves your position more than anything else.'}`}
+                      : <><MoveName move={{ fen, uci: hint.uci, kind: 'hint' }} /> {describe(fen, hint.line, moveBefore(line, ply)) ?? 'It improves your position more than anything else.'}</>}
                   </p>
                   <div className="row">
                     {hint.step === 1 && <button className="button" onClick={() => void askHint()}>Show the move</button>}
@@ -354,7 +353,10 @@ function LessonCard({
 }) {
   const game = activeGame(session);
   const ply = game.line.plies.length;
-  const last = game.line.plies[ply - 1];
+  const last = moveBefore(game.line, ply);
+  const fen = lastFen(game.line);
+  const uci = parseSanLine(fen, [next.san])?.[0]?.uci;
+  const move = uci ? <MoveName move={{ fen, uci, kind: 'best' }} /> : <b>{next.san}</b>;
   const lastNote = last ? noteAt(game.line, ply - 1) : null;
   const { target, setup } = session;
   const show = setup.guide === 'show';
@@ -370,20 +372,20 @@ function LessonCard({
       )}
       {last && usersTurn && (
         <p className="their-move">
-          <b>{last.san}</b> {lastNote}
+          <MoveName move={last} /> {lastNote}
         </p>
       )}
       {usersTurn &&
         (show ? (
           <p className="your-move">
-            <b>{next.san}</b> {next.note ?? 'The next move of this line.'}
+            {move} {next.note ?? 'The next move of this line.'}
           </p>
         ) : (
           <p className="your-move">
-            {!hint ? 'Your move. What comes next?' : hint.step === 1 ? `Look at the piece on ${hint.uci.slice(0, 2)}.` : <><b>{next.san}</b> {next.note ?? 'The next move of this line.'}</>}
+            {!hint ? 'Your move. What comes next?' : hint.step === 1 ? `Look at the piece on ${hint.uci.slice(0, 2)}.` : <>{move} {next.note ?? 'The next move of this line.'}</>}
           </p>
         ))}
-      {!usersTurn && <p className="their-move">{lastNote ? <><b>{last?.san}</b> {lastNote}</> : 'Your opponent is moving.'}</p>}
+      {!usersTurn && <p className="their-move">{last && lastNote ? <><MoveName move={last} /> {lastNote}</> : 'Your opponent is moving.'}</p>}
     </div>
   );
 }
@@ -393,12 +395,15 @@ function PauseCard({ session }: { session: Session }) {
   const [revealed, setRevealed] = useState(false);
   useEffect(() => setRevealed(false), [pause]);
   if (!pause) return null;
+  const last = moveBefore(line, line.plies.length)!;
+  const played = <MoveName move={{ ...last, kind: 'played' }}>{line.plies.at(-1)!.san}</MoveName>;
   if (pause.kind === 'left-line') {
+    const expected = parseSanLine(last.fen, [pause.expected])?.[0]?.uci;
     const note = noteAt({ ...line, plies: [...line.plies.slice(0, -1), { ...line.plies.at(-1)!, san: pause.expected }] }, line.plies.length - 1);
     return (
       <div className="card bad">
-        <h3>{pause.played} leaves the line.</h3>
-        <p>{revealed ? <>The line goes <b>{pause.expected}</b>. {note}</> : 'It may still be playable, but it is not the move you are learning.'}</p>
+        <h3>{played} leaves the line.</h3>
+        <p>{revealed ? <>The line goes {expected ? <MoveName move={{ fen: last.fen, uci: expected, kind: 'best' }} /> : pause.expected}. {note}</> : 'It may still be playable, but it is not the move you are learning.'}</p>
         <div className="row">
           <button className="button primary" onClick={takeBack}>Try again</button>
           {!revealed && <button className="button" onClick={() => setRevealed(true)}>Tell me</button>}
@@ -410,10 +415,10 @@ function PauseCard({ session }: { session: Session }) {
   const why = pause.answer ? describeMove(lastFen(line), pause.answer, moveBefore(line, line.plies.length)) : null;
   return (
     <div className="card bad">
-      <h3>Wait. Look at {pause.san} again.</h3>
+      <h3>Wait. Look at {played} again.</h3>
       <p>
         {revealed && pause.answer
-          ? <>Your opponent can answer <b>{sanOf(lastFen(line), pause.answer)}</b>. {why ?? 'It leaves you much worse off.'}</>
+          ? <>Your opponent can answer <MoveName move={{ fen: lastFen(line), uci: pause.answer, kind: 'threat' }} />. {why ?? 'It leaves you much worse off.'}</>
           : why
             ? 'What are their checks, captures and attacks now?'
             : 'The danger is not a capture this time. What would they love to play next?'}

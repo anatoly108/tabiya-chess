@@ -1,5 +1,5 @@
 import { expect, test } from './app.ts';
-import { chessComGame, clickMove, dragMove } from './board.ts';
+import { chessComGame, clickMove, dragMove, pieceOn } from './board.ts';
 
 test('finds a missed checkmate in a pasted game, and brings it back in practice', async ({ page }) => {
   await page.goto('/review');
@@ -21,7 +21,20 @@ test('finds a missed checkmate in a pasted game, and brings it back in practice'
   await expect(page.getByText('Found it.')).toBeVisible();
   // White also walked into a checkmate later on.
   await page.getByRole('button', { name: 'Next moment' }).click();
-  await expect(page.getByText('You played dxe5 here. Find something better.')).toBeVisible();
+  await expect(page.getByText('You played dxe5, the pawn from d4 taking the pawn on e5. Find something better.')).toBeVisible();
+
+  // Pointing at a move plays it on the board, and leaving takes it back.
+  await page.getByRole('button', { name: 'dxe5', exact: true }).hover();
+  await expect.poll(() => pieceOn(page, 'e5')).toBe('white pawn');
+  expect(await pieceOn(page, 'd4')).toBeNull();
+  await expect(page.locator('.cg-shapes line')).toHaveCount(1);
+  await page.getByRole('heading', { name: 'White to move' }).hover();
+  await expect.poll(() => pieceOn(page, 'e5')).toBe('black pawn');
+  await expect(page.locator('.cg-shapes line')).toHaveCount(0);
+  await moment.hover();
+  await expect.poll(() => pieceOn(page, 'f3')).toBe('white knight');
+  await page.getByRole('heading', { name: 'Habits' }).hover();
+  await expect.poll(() => pieceOn(page, 'f3')).toBeNull();
 
   // Any other move can be tried on the board, and the game itself stays as it was.
   await page.getByText('Moves', { exact: true }).click();
@@ -32,7 +45,7 @@ test('finds a missed checkmate in a pasted game, and brings it back in practice'
   await expect(page.locator('.variation')).toHaveCount(0);
 
   await page.goto('/practice/missed-mate');
-  await expect(page.getByText('You had checkmate in 1 and played Nf3.')).toBeVisible();
+  await expect(page.getByText('You had checkmate in 1 and played Nf3, the knight from g1 to f3.')).toBeVisible();
   await page.waitForTimeout(800);
   await dragMove(page, 'h5f7');
   await expect(page.getByText('Yes, that is it.')).toBeVisible();
@@ -53,6 +66,14 @@ test('imports many games at once and recognises ones it already has', async ({ p
   await page.getByRole('button', { name: 'Delete learner_two vs rival_a' }).click();
   await page.getByRole('button', { name: 'Delete', exact: true }).click();
   await expect(page.locator('.game-row', { hasText: 'rival_a' })).toHaveCount(0);
+});
+
+test('says which games in a file were left out', async ({ page }) => {
+  await page.goto('/games');
+  const variant = '[White "x"]\n[Black "y"]\n[Variant "Chess960"]\n\n1. e4 e5 *';
+  await page.getByLabel('PGN', { exact: true }).fill(`${chessComGame('kept', 'other')}\n\n${variant}`);
+  await page.getByRole('button', { name: 'Add and analyse' }).click();
+  await expect(page.getByText('One game was left out. x vs y: Chess960 is not supported')).toBeVisible();
 });
 
 test('explains text that is not a game', async ({ page }) => {

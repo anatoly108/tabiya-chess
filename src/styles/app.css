@@ -243,9 +243,8 @@ input[type='range']::-moz-range-thumb { width: 0.9rem; height: 0.9rem; border-ra
 .card > p b { color: var(--wood); font-stretch: 106%; }
 .card.bad > p b, .card.good > p b { color: inherit; }
 .lesson .your-move { font-size: 1rem; }
-.lesson .your-move b { font-size: 1.2rem; margin-right: 0.15rem; }
+.lesson .your-move .move-link { font-size: 1.2rem; margin-right: 0.15rem; }
 .lesson .their-move, .lesson .lesson-about { color: var(--muted); font-size: 0.875rem; }
-.lesson .their-move b { color: var(--ink); }
 .lesson-about { display: grid; gap: 0.1rem; }
 .lesson-about dt { font-weight: 620; color: var(--ink); }
 .lesson-about dd + dt { margin-top: 0.35rem; }

@@ -1,50 +1,59 @@
 // What a move did, in one or two plain sentences, straight from the analysis.
-import { opposite, sanLine, sanOf, turnOf } from '../chess/core.ts';
-import { fenAt, type GameLine } from '../chess/game.ts';
+import { opposite, turnOf } from '../chess/core.ts';
+import { extend, fenAt, newLine, type GameLine } from '../chess/game.ts';
 import { describe, describeLine } from '../chess/tactics.ts';
+import type { MoveRef, Said } from '../ui/MoveName.tsx';
 import type { Review } from './analyse.ts';
 
 const NAME = { white: 'White', black: 'Black' };
-export function explain(line: GameLine, review: Review, ply: number): string {
+
+/** Puts a space between sentences and leaves out the empty ones. */
+const sentences = (...all: (Said | string | null)[]): Said =>
+  all
+    .map((said) => (typeof said === 'string' ? [said] : (said ?? [])).filter((part) => part !== ''))
+    .filter((said) => said.length)
+    .flatMap((said, i) => (i ? [' ', ...said] : said));
+
+export function explain(line: GameLine, review: Review, ply: number): Said {
   const move = review.moves[ply]!;
   const played = line.plies[ply]!;
   const fen = fenAt(line, ply);
   const best = review.positions[ply]!.line;
   const next = review.positions[ply + 1]!.line;
-  const answer = next[0];
+  const reply: MoveRef | null = next[0] ? { fen: played.fen, uci: next[0], kind: 'threat' } : null;
   const them = NAME[opposite(turnOf(fen))];
   const previous = ply > 0 ? { fen: fenAt(line, ply - 1), uci: line.plies[ply - 1]!.uci } : null;
-  const better = best[0] && best[0] !== played.uci ? sanOf(fen, best[0]) : null;
-  const does = better ? describe(fen, best, previous) : null;
-  const did = () => describe(fen, [played.uci, ...next], previous) ?? '';
-  const betterText = better ? `Better was ${better}. ${does ?? ''}`.trim() : '';
+  const did = () => describe(fen, [played.uci, ...next], previous);
+  const better: Said =
+    best[0] && best[0] !== played.uci
+      ? sentences(['Better was ', { fen, uci: best[0], kind: 'best' }, '.'], describe(fen, best, previous))
+      : [];
 
   if (move.missedMate !== null) {
-    const mate = sanLine(fen, best, move.missedMate * 2 - 1).join(' ');
-    return `There was checkmate in ${move.missedMate}: ${mate}.`;
+    const { plies } = extend(newLine(fen), best.slice(0, move.missedMate * 2 - 1));
+    const mate = plies.flatMap((p, i): Said => [i ? ' ' : '', { fen: plies[i - 1]?.fen ?? fen, uci: p.uci, kind: 'best' }]);
+    return sentences([`There was checkmate in ${move.missedMate}: `, ...mate, '.']);
   }
-  if (move.allowedMate !== null && answer) {
-    const reply = sanOf(played.fen, answer);
+  if (move.allowedMate !== null && reply)
     return move.allowedMate === 1
-      ? `It allows ${reply}, checkmate. ${betterText}`
-      : `It lets ${them} force checkmate in ${move.allowedMate}, starting with ${reply}. ${betterText}`;
-  }
+      ? sentences(['It allows ', reply, ', checkmate.'], better)
+      : sentences([`It lets ${them} force checkmate in ${move.allowedMate}, starting with `, reply, '.'], better);
   switch (move.label) {
     case 'missed-chance':
-      return `The move before was a mistake, and this let it go. ${betterText}`;
+      return sentences('The move before was a mistake, and this let it go.', better);
     case 'blunder':
     case 'mistake':
     case 'inaccuracy': {
-      const why = answer ? describeLine(played.fen, next, { fen, uci: played.uci }) : '';
-      return why ? `${them} can answer ${sanOf(played.fen, answer!)}. ${why} ${betterText}` : betterText;
+      const why = reply && describeLine(played.fen, next, { fen, uci: played.uci });
+      return why ? sentences([`${them} can answer `, reply, '.'], why, better) : better;
     }
     case 'brilliant':
-      return `Gives up a piece, and it works. ${did()}`.trim();
+      return sentences('Gives up a piece, and it works.', did());
     case 'great':
-      return `The only move that keeps this result. ${did()}`.trim();
+      return sentences('The only move that keeps this result.', did());
     case 'forced':
-      return 'The only legal move.';
+      return ['The only legal move.'];
     default:
-      return did();
+      return sentences(did());
   }
 }

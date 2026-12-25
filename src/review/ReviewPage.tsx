@@ -1,10 +1,10 @@
 import {
   ArrowLeft, ArrowRight, Check, Copy, Download, MessageCircleQuestion, RotateCcw, Swords, Target, X,
 } from 'lucide-react';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { Fragment, useEffect, useMemo, useState } from 'react';
 import type { Color, StoredGame } from '../../shared/types.ts';
-import { fenAfter, opposite, sanLine, sanOf, turnOf } from '../chess/core.ts';
-import { epds, extend, fenAt, lastFen, makePly, moveLabel, type GameLine, type Ply } from '../chess/game.ts';
+import { fenAfter, inWords, opposite, turnOf } from '../chess/core.ts';
+import { epds, extend, fenAt, lastFen, makePly, moveLabel, newLine, type GameLine, type Ply } from '../chess/game.ts';
 import { importPgn } from '../chess/pgn.ts';
 import { CoachPanel } from '../coach/CoachPanel.tsx';
 import { contextKey, type CoachContext } from '../coach/facts.ts';
@@ -24,6 +24,7 @@ import { useSettings } from '../state/settings.ts';
 import { Board, type Badge, type Shape } from '../ui/Board.tsx';
 import { Link, Segmented, copyText, pgnFileName, saveFile, toast, useKeys } from '../ui/bits.tsx';
 import { Glyph, LABELS, isError } from '../ui/labels.tsx';
+import { MoveButton, MoveName, Say, stopPointing, usePointed } from '../ui/MoveName.tsx';
 import { play, soundFor } from '../ui/sound.ts';
 import { EvalBar, EvalGraph, MoveList, PlayerStrip, StepButtons } from '../ui/table.tsx';
 import { finished, type Label, type Review } from './analyse.ts';
@@ -107,7 +108,7 @@ function ReviewBoard({ game, line }: { game: StoredGame; line: GameLine }) {
   const [autoAsk, setAutoAsk] = useState(false);
   const [flipped, setFlipped] = useState(false);
   const [showBest, setShowBest] = useState(false);
-  const [preview, setPreview] = useState<LinkedMove | null>(null);
+  const preview = usePointed((s) => s.move);
   /** The question being talked about while its moves are played through on the board. */
   const [pinned, setPinned] = useState<CoachContext | null>(null);
   const orientation: Color = flipped ? opposite(side ?? 'white') : (side ?? 'white');
@@ -149,7 +150,7 @@ function ReviewBoard({ game, line }: { game: StoredGame; line: GameLine }) {
     if (next === ply + 1) play(soundFor(shownLine.plies[ply]!.san));
     if (!variation) setPinned(null);
     setTrying(null);
-    setPreview(null);
+    stopPointing();
     setShowBest(false);
     setAutoAsk(false);
     setPly(next);
@@ -158,7 +159,7 @@ function ReviewBoard({ game, line }: { game: StoredGame; line: GameLine }) {
     setVariation(null);
     setPinned(null);
     setTrying(null);
-    setPreview(null);
+    stopPointing();
     setShowBest(false);
     setAutoAsk(false);
     setPly(Math.max(0, Math.min(last, to)));
@@ -171,7 +172,7 @@ function ReviewBoard({ game, line }: { game: StoredGame; line: GameLine }) {
     if (!made) return;
     play(soundFor(made.san));
     setShowBest(false);
-    setPreview(null);
+    stopPointing();
     setPinned(null);
     if (shownLine.plies[ply]?.uci === made.uci) return setPly(ply + 1);
     const base = variation ? Math.min(variation.base, ply) : ply;
@@ -215,7 +216,7 @@ function ReviewBoard({ game, line }: { game: StoredGame; line: GameLine }) {
   const shapes: Shape[] = [];
   let badge: Badge | null = null;
   const lastPly = shownLine.plies[ply - 1];
-  if (preview) shapes.push({ from: preview.uci.slice(0, 2), to: preview.uci.slice(2, 4), kind: 'idea' });
+  if (preview) shapes.push({ from: preview.uci.slice(0, 2), to: preview.uci.slice(2, 4), kind: preview.kind });
   else if (attempt) {
     if (attempt.next && attempt.hint > 0)
       shapes.push({ from: attempt.next.slice(0, 2), ...(attempt.hint === 2 ? { to: attempt.next.slice(2, 4) } : {}), kind: 'hint' });
@@ -282,13 +283,14 @@ function ReviewBoard({ game, line }: { game: StoredGame; line: GameLine }) {
     const base = sharedMoves(line, full);
     play(soundFor(full.plies.at(-1)!.san));
     setPinned(talk);
-    setPreview(null);
+    stopPointing();
     setShowBest(false);
     setAutoAsk(false);
     setVariation(base === full.plies.length ? null : { base, plies: full.plies.slice(base) });
     setPly(full.plies.length);
   };
 
+  const said = useMemo(() => (review && move && ply > 0 ? explain(line, review, ply - 1) : []), [review, move, line, ply]);
   const why = () => {
     setAutoAsk(true);
     setTab('ask');
@@ -358,9 +360,17 @@ function ReviewBoard({ game, line }: { game: StoredGame; line: GameLine }) {
         ) : variation ? (
           <div className="card variation">
             <p>
-              <b>{shownLine.plies.slice(variation.base).map((p, i) => (i === 0 || turnOf(fenAt(shownLine, variation.base + i)) === 'white' ? `${moveLabel(shownLine, variation.base + i)}${p.san}` : p.san)).join(' ')}</b>
+              {shownLine.plies.slice(variation.base).map((p, i) => {
+                const at = variation.base + i;
+                const before = fenAt(shownLine, at);
+                return (
+                  <Fragment key={at}>
+                    <MoveName move={{ fen: before, uci: p.uci }}>{i === 0 || turnOf(before) === 'white' ? moveLabel(shownLine, at) : ''}{p.san}</MoveName>{' '}
+                  </Fragment>
+                );
+              })}
             </p>
-            {live && ply > variation.base && <p className="hint">{live.line.length ? `Stockfish would go on with ${sanLine(fen, live.line, 3).join(' ')}.` : `${describeScore(live.score)}. The game would end here.`}</p>}
+            {live && ply > variation.base && <p className="hint">{live.line.length ? <>Stockfish would go on with <Say said={extend(newLine(fen), live.line.slice(0, 3)).plies.flatMap((p, i, all) => [i ? ' ' : '', { fen: all[i - 1]?.fen ?? fen, uci: p.uci }])} />.</> : `${describeScore(live.score)}. The game would end here.`}</p>}
             <div className="row">
               <button className="button" onClick={() => goMain(variation.base)}><RotateCcw aria-hidden /> Back to the game</button>
               <button className="button" onClick={() => void playFromHere()} disabled={finished(fen) !== null}><Swords aria-hidden /> Play it out</button>
@@ -368,8 +378,8 @@ function ReviewBoard({ game, line }: { game: StoredGame; line: GameLine }) {
           </div>
         ) : move && lastPly ? (
           <div className={`card verdict-card${isError(move.label) ? ' error' : ''}`} style={{ '--tone': LABELS[move.label].tone } as React.CSSProperties}>
-            <h3><Glyph label={move.label} /> {moveLabel(line, ply - 1)}{lastPly.san} <span>{LABELS[move.label].name}</span></h3>
-            {explain(line, review!, ply - 1) && <p>{explain(line, review!, ply - 1)}</p>}
+            <h3><Glyph label={move.label} /> <MoveName move={{ fen: fenAt(line, ply - 1), uci: lastPly.uci, kind: isError(move.label) ? 'played' : 'best' }}>{moveLabel(line, ply - 1)}{lastPly.san}</MoveName> <span>{LABELS[move.label].name}</span></h3>
+            {said.length > 0 && <p><Say said={said} /></p>}
             <div className="row">
               {isError(move.label) && (
                 <>
@@ -385,7 +395,7 @@ function ReviewBoard({ game, line }: { game: StoredGame; line: GameLine }) {
         <Segmented<Tab>
           label="View"
           value={tab}
-          onChange={(value) => { setTab(value); setAutoAsk(false); setPreview(null); }}
+          onChange={(value) => { setTab(value); setAutoAsk(false); stopPointing(); }}
           options={[
             { value: 'moments', label: 'Key moments' },
             { value: 'moves', label: 'Moves' },
@@ -393,7 +403,7 @@ function ReviewBoard({ game, line }: { game: StoredGame; line: GameLine }) {
           ]}
         />
         {tab === 'moves' ? (
-          <MoveList line={line} moves={review?.moves} current={trying !== null ? trying + 1 : onMain ? ply : -1} onSelect={goMain} />
+          <MoveList line={line} moves={review?.moves} current={trying !== null ? trying + 1 : onMain ? ply : -1} onSelect={goMain} pointable />
         ) : tab === 'ask' ? (
           <div className="panel-scroll">
             <CoachPanel
@@ -401,7 +411,6 @@ function ReviewBoard({ game, line }: { game: StoredGame; line: GameLine }) {
               threadKey={`review|${contextKey(talk)}`}
               context={talk}
               suggestions={talk.played ? ['What was the idea behind the best move?', 'How could I have spotted this?'] : ['What is the plan here?']}
-              onPreview={setPreview}
               onPlay={follow}
               autoAsk={autoAsk}
             />
@@ -551,15 +560,17 @@ function momentsOf(line: GameLine, review: Review | null, side: Color | null): M
 
 function TryTask({ review, line, ply, mine }: { review: Review; line: GameLine; ply: number; mine: boolean }) {
   const move = review.moves[ply]!;
-  const played = sanOf(fenAt(line, ply), line.plies[ply]!.uci);
+  const { uci } = line.plies[ply]!;
+  const fen = fenAt(line, ply);
+  const played = <><MoveName move={{ fen, uci, kind: 'played' }} />, {inWords(fen, uci)}</>;
   const who = mine ? 'You' : 'The player';
   return (
     <p>
       {move.missedMate !== null
-        ? `${who} played ${played}, but there was checkmate in ${move.missedMate}. Find it.`
+        ? <>{who} played {played}. But there was checkmate in {move.missedMate}. Find it.</>
         : move.label === 'missed-chance'
-          ? `The opponent just slipped, and ${mine ? 'you' : 'the player'} answered ${played}. How do you punish it?`
-          : `${who} played ${played} here. Find something better.`}
+          ? <>The opponent just slipped, and {mine ? 'you' : 'the player'} answered {played}. How do you punish it?</>
+          : <>{who} played {played}. Find something better.</>}
     </p>
   );
 }
@@ -585,16 +596,19 @@ function Moments({
 }) {
   const counts = useMemo(() => labelCounts(line, review), [line, review]);
   const habits = useMemo(() => (side ? habitsFor(line, review, side) : []), [line, review, side]);
-  const list = useRef<HTMLUListElement>(null);
   return (
     <>
       {moments.length ? (
-        <ul className="moments" ref={list}>
+        <ul className="moments">
           {moments.map((m) => {
             const error = isError(m.label);
             return (
               <li key={m.ply}>
-                <button aria-current={current === m.ply ? 'step' : undefined} onClick={() => onOpen(m.ply, error && m.label !== 'inaccuracy')}>
+                <MoveButton
+                  move={{ fen: fenAt(line, m.ply), uci: line.plies[m.ply]!.uci, kind: error ? 'played' : 'best' }}
+                  aria-current={current === m.ply ? 'step' : undefined}
+                  onClick={() => onOpen(m.ply, error && m.label !== 'inaccuracy')}
+                >
                   <Glyph label={m.label} />
                   <span>
                     <strong>{moveLabel(line, m.ply)}{line.plies[m.ply]!.san}</strong>
@@ -604,7 +618,7 @@ function Moments({
                     </small>
                   </span>
                   {error && <em>Try it</em>}
-                </button>
+                </MoveButton>
               </li>
             );
           })}

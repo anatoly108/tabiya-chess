@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { epdOfFen, legalMoves, parseSanLine, numberedLine, positionFromFen, INITIAL_FEN } from '../src/chess/core.ts';
+import { epdOfFen, inWords, legalMoves, parseSanLine, numberedLine, positionFromFen, INITIAL_FEN } from '../src/chess/core.ts';
 import { endOf, epds, extend, lastFen, newLine } from '../src/chess/game.ts';
 import { detectSide, exportPgn, importPgn, toNewGame } from '../src/chess/pgn.ts';
 import { describe as sentence, describeMove, describePlan, exchange, loosePieces, materialSwing, moveFacts, scan } from '../src/chess/tactics.ts';
@@ -108,6 +108,17 @@ describe('PGN', () => {
     expect(two.map(detected.sideOf)).toEqual(['white', 'black']);
     expect(toNewGame(two[0]!, 'white', null).identity).not.toBe(toNewGame(two[1]!, 'white', null).identity);
   });
+});
+
+describe('moves in words', () => {
+  const words = (fen: string, san: string) => inWords(fen, parseSanLine(fen, [san])![0]!.uci);
+  it.each([
+    [INITIAL_FEN, 'Nf3', 'the knight from g1 to f3'],
+    ['4k3/8/8/3p4/4P3/8/8/4K3 w - - 0 1', 'exd5', 'the pawn from e4 taking the pawn on d5'],
+    ['4k3/8/8/3pP3/8/8/8/4K3 w - d6 0 1', 'exd6', 'the pawn from e5 taking the pawn on d6 in passing'],
+    ['4k3/8/8/8/8/8/8/R3K3 w Q - 0 1', 'O-O-O', 'the king castling from e1 to c1'],
+    ['1n2k3/P7/8/8/8/8/8/4K3 w - - 0 1', 'axb8=N', 'the pawn from a7 taking the knight on b8, becoming a knight'],
+  ])('%s %s', (fen, san, expected) => expect(words(fen, san)).toBe(expected));
 });
 
 describe('game endings', () => {

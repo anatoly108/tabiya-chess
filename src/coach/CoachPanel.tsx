@@ -3,6 +3,7 @@ import { Fragment, useEffect, useMemo, useRef, useState } from 'react';
 import type { CoachErrorCode } from '../../shared/types.ts';
 import { fenAfter, sanOf } from '../chess/core.ts';
 import { Link } from '../ui/bits.tsx';
+import { MoveName } from '../ui/MoveName.tsx';
 import { questionFor, type CoachContext } from './facts.ts';
 import { moveReader, type LinkedMove } from './links.ts';
 import { EMPTY_THREAD, useCoach } from './store.ts';
@@ -16,21 +17,17 @@ const ERRORS: Record<CoachErrorCode, { text: string; action: 'settings' | 'usage
   unavailable: { text: 'ChatGPT could not be reached.', action: 'retry' },
 };
 
-export type MovePreview = (move: LinkedMove | null) => void;
-
 export function CoachPanel({
   threadKey,
   context,
   suggestions = [],
-  onPreview,
   onPlay,
   autoAsk = false,
 }: {
   threadKey: string;
   context: CoachContext;
   suggestions?: string[];
-  /** Shows a move from the answer on the board while it is pointed at. */
-  onPreview: MovePreview;
+  /** Plays the line up to a move of the answer on the board. */
   onPlay?: ((move: LinkedMove) => void) | undefined;
   /** Ask the main question right away, because the user pressed "Why?". */
   autoAsk?: boolean;
@@ -83,14 +80,14 @@ export function CoachPanel({
         {thread.turns.map((turn, i) => (
           <Fragment key={i}>
             <p className="asked">{turn.question}</p>
-            <Answer text={turn.answer} starts={starts} onPreview={onPreview} onPlay={onPlay} />
+            <Answer text={turn.answer} starts={starts} onPlay={onPlay} />
           </Fragment>
         ))}
         {thread.pending && (
           <>
             <p className="asked">{thread.pending.question}</p>
             {thread.pending.text ? (
-              <Answer text={thread.pending.text} starts={starts} onPreview={onPreview} onPlay={onPlay} />
+              <Answer text={thread.pending.text} starts={starts} onPlay={onPlay} />
             ) : (
               <p className="coach-stage">
                 <span className="dots"><i /><i /><i /></span>
@@ -158,12 +155,10 @@ function ModelNote() {
 function Answer({
   text,
   starts,
-  onPreview,
   onPlay,
 }: {
   text: string;
   starts: string[];
-  onPreview: MovePreview;
   onPlay?: ((move: LinkedMove) => void) | undefined;
 }) {
   const paragraphs = text.split(/\n+/).filter((p) => p.trim());
@@ -178,17 +173,9 @@ function Answer({
           typeof piece === 'string' ? (
             piece
           ) : (
-            <button
-              key={j}
-              className="move-link"
-              onPointerEnter={() => onPreview(piece)}
-              onPointerLeave={() => onPreview(null)}
-              onFocus={() => onPreview(piece)}
-              onBlur={() => onPreview(null)}
-              onClick={() => (onPlay ?? onPreview)(piece)}
-            >
+            <MoveName key={j} move={{ fen: piece.before, uci: piece.uci }} onPlay={onPlay && (() => onPlay(piece))}>
               {piece.text}
-            </button>
+            </MoveName>
           ),
         );
         return remember ? (

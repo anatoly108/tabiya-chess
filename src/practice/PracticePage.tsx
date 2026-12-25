@@ -1,12 +1,11 @@
 import { ArrowLeft, ArrowRight, CalendarCheck, Sparkles, Trophy } from 'lucide-react';
 import { useEffect, useMemo, useState } from 'react';
 import type { Mistake, MistakeKind } from '../../shared/types.ts';
-import { opposite, sanOf, type Color } from '../chess/core.ts';
+import { inWords, opposite, type Color } from '../chess/core.ts';
 import { fenAt } from '../chess/game.ts';
 import { importPgn } from '../chess/pgn.ts';
 import { CoachPanel } from '../coach/CoachPanel.tsx';
 import { contextKey, type CoachContext } from '../coach/facts.ts';
-import type { LinkedMove } from '../coach/links.ts';
 import { lessonById, type Lesson } from '../data/repertoire.ts';
 import { mayLeave } from '../play/controller.ts';
 import { targetFor } from '../play/openings.ts';
@@ -18,6 +17,7 @@ import { useSettings } from '../state/settings.ts';
 import { Board, type Shape } from '../ui/Board.tsx';
 import { Link, useKeys } from '../ui/bits.tsx';
 import { LABELS } from '../ui/labels.tsx';
+import { MoveName, usePointed } from '../ui/MoveName.tsx';
 import { ExerciseCard } from './ExerciseCard.tsx';
 import { mistakeExercise, useExercise, type Exercise } from './exercise.ts';
 import { PATTERNS, loadPuzzles, puzzleExercise, type Puzzle } from './patterns.ts';
@@ -270,7 +270,7 @@ function CardView({
   const [lead, setLead] = useState<Exercise['lead'] | null>(card.from === 'pattern' ? undefined : null);
   const [history, setHistory] = useState<string[]>([]);
   const [asking, setAsking] = useState(false);
-  const [preview, setPreview] = useState<LinkedMove | null>(null);
+  const preview = usePointed((s) => s.move);
 
   // The move before a mistake is often the whole point, so fetch it from the game.
   useEffect(() => {
@@ -309,7 +309,7 @@ function CardView({
   const fen = state?.fen ?? (card.from === 'game' ? card.mistake.fen : card.puzzle[1]);
   const side: Color = state?.side ?? (card.from === 'game' ? (card.mistake.fen.split(' ')[1] === 'w' ? 'white' : 'black') : 'white');
   const shapes: Shape[] = [];
-  if (preview) shapes.push({ from: preview.uci.slice(0, 2), to: preview.uci.slice(2, 4), kind: 'idea' });
+  if (preview) shapes.push({ from: preview.uci.slice(0, 2), to: preview.uci.slice(2, 4), kind: preview.kind });
   else if (state?.next && state.hint > 0)
     shapes.push({ from: state.next.slice(0, 2), ...(state.hint === 2 ? { to: state.next.slice(2, 4) } : {}), kind: 'hint' });
 
@@ -377,7 +377,6 @@ function CardView({
             <CoachPanel
               threadKey={`practice|${contextKey(context)}`}
               context={context}
-              onPreview={setPreview}
               autoAsk
             />
           )}
@@ -388,13 +387,13 @@ function CardView({
 }
 
 function OwnTask({ mistake }: { mistake: Mistake }) {
-  const played = sanOf(mistake.fen, mistake.played);
+  const played = <><MoveName move={{ fen: mistake.fen, uci: mistake.played, kind: 'played' }} />, {inWords(mistake.fen, mistake.played)}</>;
   const task =
     mistake.kind === 'missed-mate'
-      ? `You had checkmate in ${mistake.mateIn} and played ${played}. Find the mate.`
+      ? <>You had checkmate in {mistake.mateIn} and played {played}. Find the mate.</>
       : mistake.kind === 'blunder'
-        ? `You played ${played} here, and it went wrong. What is better?`
-        : `Your opponent just made a mistake. You played ${played}. How do you punish it?`;
+        ? <>You played {played}. It went wrong. What is better?</>
+        : <>Your opponent just made a mistake. You played {played}. How do you punish it?</>;
   return (
     <>
       <p>{task}</p>

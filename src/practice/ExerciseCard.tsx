@@ -1,8 +1,9 @@
 import { Lightbulb, MessageCircleQuestion } from 'lucide-react';
-import type { ReactNode } from 'react';
-import { positionFromFen, sanOf } from '../chess/core.ts';
-import { lastFen } from '../chess/game.ts';
+import { Fragment, type ReactNode } from 'react';
+import { positionFromFen } from '../chess/core.ts';
+import { fenAt, lastFen } from '../chess/game.ts';
 import { describe } from '../chess/tactics.ts';
+import { MoveName, type MoveRef } from '../ui/MoveName.tsx';
 import type { ExerciseState } from './exercise.ts';
 
 const roleOn = (fen: string, square: string) =>
@@ -23,7 +24,7 @@ export function ExerciseCard({
 }) {
   const { status, wrong, hint, next, exercise, line, side } = state;
   const over = status === 'solved' || status === 'revealed';
-  const first = exercise.solution[0]!;
+  const first: MoveRef = { fen: exercise.fen, uci: exercise.solution[0]!, kind: 'best' };
   const said = describe(exercise.fen, exercise.solution, exercise.lead);
   // The notation already says as much.
   const what = said === 'Gives check.' || said === 'It is checkmate.' ? null : said;
@@ -34,25 +35,25 @@ export function ExerciseCard({
           <h3>{state.alternative ? 'That works too.' : state.clean ? 'Yes, that is it.' : 'Found it.'}</h3>
           <p>
             {state.alternative
-              ? <>Stockfish slightly prefers <b>{sanOf(exercise.fen, first)}</b>. {what}</>
-              : <><b>{line.plies.map((p) => p.san).join(' ')}</b> {what}</>}
+              ? <>Stockfish slightly prefers <MoveName move={first} />. {what}</>
+              : <>{line.plies.map((p, i) => <Fragment key={i}><MoveName move={{ fen: fenAt(line, i), uci: p.uci, kind: 'best' }} /> </Fragment>)}{what}</>}
           </p>
         </>
       ) : status === 'revealed' ? (
         <>
-          <h3>The answer is {sanOf(exercise.fen, first)}.</h3>
+          <h3>The answer is <MoveName move={first} />.</h3>
           <p>{what ?? 'Play it through once more, and look at what each move forces.'}</p>
         </>
       ) : (
         <>
           <h3>{side === 'white' ? 'White' : 'Black'} to move</h3>
           <div className="task">{task}</div>
-          {wrong && status === 'wrong' && <p className="verdict">{sanOf(lastFenBefore(state), wrong)} is not it. Look for checks, captures and attacks.</p>}
+          {wrong && status === 'wrong' && <p className="verdict"><MoveName move={{ fen: lastFenBefore(state), uci: wrong, kind: 'played' }} /> is not it. Look for checks, captures and attacks.</p>}
           {hint > 0 && next && (
             <p className="verdict">
               {hint === 1
                 ? `Look at the ${roleOn(state.fen, next.slice(0, 2))} on ${next.slice(0, 2)}.`
-                : `The move is ${sanOf(state.fen, next)}.`}
+                : <>The move is <MoveName move={{ fen: state.fen, uci: next, kind: 'hint' }} />.</>}
             </p>
           )}
         </>

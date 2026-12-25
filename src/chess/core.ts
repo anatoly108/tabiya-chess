@@ -74,6 +74,24 @@ export function sanOf(fen: string, uci: string): string {
   return sanLine(fen, [uci])[0] ?? uci;
 }
 
+/** What goes where, for someone who does not read notation yet: "the pawn from d6 to d5". */
+export function inWords(fen: string, uci: string): string {
+  const pos = positionFromFen(fen);
+  const move = legalMove(pos, uci);
+  if (!move || !isNormal(move)) return uci;
+  const from = uci.slice(0, 2);
+  const to = uci.slice(2, 4);
+  if (castlingSide(pos, move)) return `the king castling from ${from} to ${to}`;
+  const role = pos.board.getRole(move.from)!;
+  const victim = pos.board.getRole(move.to) ?? (role === 'pawn' && move.to === pos.epSquare ? 'pawn' : null);
+  const passing = victim && !pos.board.occupied.has(move.to) ? ' in passing' : '';
+  return (
+    `the ${role} from ${from} ` +
+    (victim ? `taking the ${victim} on ${to}${passing}` : `to ${to}`) +
+    (move.promotion ? `, becoming a ${move.promotion}` : '')
+  );
+}
+
 /** Numbers a SAN line the way a book would: "12.Nf5 gxf5 13.Qg4+". */
 export function numberedLine(fen: string, sans: readonly string[]): string {
   let number = Number(fen.split(' ')[5] ?? 1);
