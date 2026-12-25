@@ -73,8 +73,8 @@ export function useWalk(line: GameLine, start = 0) {
       return true;
     },
 
-    /** Plays a line from the coach's answer about `talk`. */
-    follow(talk: CoachContext, move: LinkedMove): boolean {
+    /** Plays a line that belongs to the position of `talk`, such as one from the coach's answer about it. */
+    follow(talk: Pick<CoachContext, 'fen' | 'played' | 'best'>, move: Pick<LinkedMove, 'from' | 'line'>): boolean {
       const known = shown.plies.findIndex((_, i) => fenAt(shown, i) === talk.fen);
       const at = known >= 0 ? known : lastFen(shown) === talk.fen ? shown.plies.length : null;
       const reach = [[], [talk.played], [talk.best?.line[0]]].find(

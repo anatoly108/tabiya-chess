@@ -214,13 +214,6 @@ export function describeMove(fen: string, uci: string, previous?: Previous): str
       ? `Takes back on ${facts.to}${withCheck} and comes out ahead: ${TAKES[facts.capture]} for ${TAKES[taken]}.`
       : `Takes back on ${facts.to}${withCheck}.`;
   }
-  if (facts.capture && facts.gain > 0) {
-    const what = `the ${facts.capture} on ${facts.to}`;
-    const price = VALUE[facts.capture] - facts.gain;
-    if (price <= 0) return `Wins ${what}${withCheck}.`;
-    return price === VALUE[facts.piece] ? `Wins ${what} for a ${facts.piece}.` : `Comes out ahead in the trade on ${facts.to}.`;
-  }
-
   const safe = facts.risky === 0;
   const targets = safe ? facts.attacks.filter((p) => p.gain >= 2 || p.role !== 'pawn') : [];
   const reach = attacks(next.board.get(to)!, to, next.board.occupied);
@@ -228,6 +221,13 @@ export function describeMove(fen: string, uci: string, previous?: Previous): str
   const king = next.board.kingOf(opposite(me))!;
   // A fork works when the piece stays on the board and does the attacking itself.
   const stays = !legalMoves(next).some((m) => m.uci.slice(2, 4) === facts.to);
+  if (facts.capture && facts.gain > 0) {
+    const what = `the ${facts.capture} on ${facts.to}`;
+    const price = VALUE[facts.capture] - facts.gain;
+    if (price <= 0) return `Wins ${what}${withCheck}.${stays && direct.length ? ` It also attacks ${list(direct.map(at))}.` : ''}`;
+    return price === VALUE[facts.piece] ? `Wins ${what} for a ${facts.piece}.` : `Comes out ahead in the trade on ${facts.to}.`;
+  }
+
   if (stays && facts.check && reach.has(king) && direct.length)
     return `A fork: check, and it attacks ${list(direct.map(at))} at the same time.`;
   if (stays && direct.length >= 2) return `A fork: it attacks ${list(direct.map(at))} at the same time.`;

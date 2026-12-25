@@ -8,7 +8,7 @@ import { contextKey, type CoachContext } from '../coach/facts.ts';
 import { INITIAL_FEN, opposite, parseSanLine, positionFromFen, turnOf, type Color } from '../chess/core.ts';
 import { epds, fenAt, lastFen, moveLabel, type GameEnd, type GameLine } from '../chess/game.ts';
 import { describe, describeMove, type Previous } from '../chess/tactics.ts';
-import { liveEngine } from '../engine/browser.ts';
+import { THREADS, liveEngine } from '../engine/browser.ts';
 import { LookCard } from '../look/LookCard.tsx';
 import { WhyMate } from '../look/WhyMate.tsx';
 import { navigate } from '../state/router.ts';
@@ -83,7 +83,7 @@ export function GameView({ session }: { session: Session }) {
       return setHint({ fen, uci: lessonMove.uci, line: [lessonMove.uci], step: 1 });
     }
     try {
-      const { best, lines } = await liveEngine.search({ fen, limit: { nodes: 400_000 } });
+      const { best, lines } = await liveEngine.search({ fen, limit: { nodes: 400_000 * THREADS } });
       const line = lines[0]?.pv[0] === best ? lines[0]!.pv : [best!];
       if (best && fenAt(activeGame(usePlay.getState().session!).line, ply) === fen) setHint({ fen, uci: best, line, step: 1 });
     } catch {

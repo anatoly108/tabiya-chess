@@ -274,6 +274,30 @@ input[type='range']::-moz-range-thumb { width: 0.9rem; height: 0.9rem; border-ra
 .look-rows { display: grid; gap: 0.35rem; font-size: 0.875rem; }
 .look-rows li { display: grid; grid-template-columns: 0.75rem 1fr; gap: 0.55rem; align-items: baseline; }
 .look-moves { display: flex; flex-wrap: wrap; gap: 0.3rem 0.75rem; max-height: 7rem; overflow-y: auto; }
+/* What people play here: the moves, best first, and how many choose each. */
+.choices { gap: 0.75rem; }
+.choices-head { display: flex; align-items: center; justify-content: space-between; gap: 0.75rem; }
+.choices-head h3 { display: flex; align-items: center; gap: 0.45rem; }
+.choices-head .text-link, .choices-rating .text-link { font-size: 0.8125rem; }
+.choices-rating { display: grid; grid-template-columns: 1fr auto; align-items: baseline; font-size: 0.875rem; color: var(--muted); }
+.choices-rating strong { color: var(--ink); font-size: 1.0625rem; font-stretch: 108%; }
+.choices-rating input { grid-column: 1 / -1; }
+.choices-story { min-height: 2.9em; }
+.options { display: grid; gap: 0.15rem; margin-inline: -0.5rem; }
+.options li { padding: 0.15rem 0.5rem 0.35rem; border-radius: 0.5rem; }
+.options li.played { background: var(--wood-wash); }
+.options li > button { display: grid; grid-template-columns: auto auto minmax(0, 1fr) 5.5rem 2.6rem; align-items: center; gap: 0.5rem; width: 100%; min-height: 1.9rem; border-radius: 0.35rem; }
+.options li > button:hover strong { color: var(--wood); text-decoration: underline; text-underline-offset: 0.2em; }
+.options strong { font-size: 1rem; }
+.options em { font-style: normal; font-size: 0.75rem; color: var(--muted); }
+.options .share { height: 0.5rem; border-radius: 0.25rem; background: color-mix(in oklab, var(--line) 55%, transparent); overflow: hidden; }
+.options .share i { display: block; height: 100%; border-radius: 0 0.25rem 0.25rem 0; background: var(--wood); transition: width 0.18s ease-out; }
+.options .percent { text-align: right; font-weight: 620; }
+.options .percent small { margin-left: 0.05rem; }
+.options li > p { font-size: 0.8125rem; color: var(--muted); padding-left: 1.75rem; }
+.choices-foot { display: flex; align-items: center; justify-content: space-between; gap: 0.75rem; }
+.choices-foot .button { flex: none; }
+.choices-wait { min-height: 12rem; }
 .why-mate { min-height: 0; width: 100%; text-align: left; }
 .why-mate h3 { font-size: 0.9375rem; }
 .tone { width: 0.7rem; height: 0.7rem; border-radius: 0.2rem; translate: 0 0.05rem; }

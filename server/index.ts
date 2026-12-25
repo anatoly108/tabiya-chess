@@ -59,6 +59,9 @@ type Next = (request: IncomingMessage, response: ServerResponse) => void;
 let app: Next;
 
 const server = createServer((request, response) => {
+  // Cut off from other websites, the page may use several cores for one position.
+  response.setHeader('Cross-Origin-Opener-Policy', 'same-origin');
+  response.setHeader('Cross-Origin-Embedder-Policy', 'require-corp');
   let path: string;
   try {
     path = decodeURIComponent(new URL(request.url ?? '/', 'http://local').pathname);

@@ -46,13 +46,15 @@ describe('the moves we teach', () => {
       Array.from({ length: 5 }, async () => {
         const engine = nodeEngine('full');
         for (let job = unique.pop(); job; job = unique.pop()) {
+          const { uci } = job;
           const fen = fenOf(job.fen);
-          const limit = { nodes: 100_000 };
-          const best = (await engine.search({ fen, limit })).lines[0]!.score;
-          const mine = (await engine.search({ fen, limit, searchMoves: [job.uci] })).lines[0]!.score;
           // In chances rather than pawns: half a pawn matters in an equal game, not in a won one.
-          const chance = (s: typeof best) => winChance(toWhite(s, 'white'), 'white');
-          const loss = chance(best) - chance(mine);
+          const chance = async (nodes: number, searchMoves?: string[]) =>
+            winChance(toWhite((await engine.search({ fen, limit: { nodes }, ...(searchMoves && { searchMoves }) })).lines[0]!.score, 'white'), 'white');
+          const lossAt = async (nodes: number) => (await chance(nodes)) - (await chance(nodes, [uci]));
+          let loss = await lossAt(60_000);
+          // A short look can be wrong about a move, so whatever seems poor gets a longer one.
+          if (loss > 4) loss = await lossAt(600_000);
           const move = `${job.lesson} ${job.ply + 1}.${job.san}`;
           if (loss > 5.5) poor.push(`${move} loses ${loss.toFixed(1)}%`);
         }

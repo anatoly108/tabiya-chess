@@ -92,6 +92,8 @@ export async function gatherFacts(
   context: CoachContext,
   engine: Pick<EnginePool, 'search'>,
   signal: AbortSignal,
+  /** With more cores it looks further in the same time. */
+  cores = 1,
 ): Promise<string> {
   const { fen, user } = context;
   const pos = positionFromFen(fen);
@@ -118,7 +120,7 @@ export async function gatherFacts(
   if (danger) lines.push(`If ${cap(side)} did nothing, ${cap(them)} would have: ${danger}.`);
 
   if (count) {
-    const { lines: all } = await engine.search({ fen, limit: { nodes: 400_000 }, multipv: count, signal });
+    const { lines: all } = await engine.search({ fen, limit: { nodes: 400_000 * cores }, multipv: count, signal });
     const ranked = all.map((line) => ({ pv: line.pv, score: toWhite(line.score, side) }));
     const known = context.best?.line.length ? context.best : null;
     const best = known
@@ -140,7 +142,7 @@ export async function gatherFacts(
       if (after.length && own) {
         const refutation = await engine.search({
           fen,
-          limit: { nodes: 300_000 },
+          limit: { nodes: 300_000 * cores },
           searchMoves: [context.played],
           signal,
         });

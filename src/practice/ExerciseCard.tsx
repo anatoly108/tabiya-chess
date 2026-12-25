@@ -5,6 +5,7 @@ import { extend, fenAt, lastFen, newLine, type GameLine } from '../chess/game.ts
 import { describe, describeAnswer } from '../chess/tactics.ts';
 import { MoveName, Say, type MoveRef } from '../ui/MoveName.tsx';
 import { answerLength } from './exercise.ts';
+import { Finders } from './Finders.tsx';
 import type { ExerciseState } from './useExercise.ts';
 
 const roleOn = (fen: string, square: string) =>
@@ -119,6 +120,7 @@ export function ExerciseCard({
           </>
         )}
       </div>
+      {over && <Finders fen={exercise.fen} uci={status === 'solved' ? line.plies[0]!.uci : first.uci} several={answerLength(exercise) > 1} />}
     </div>
   );
 }

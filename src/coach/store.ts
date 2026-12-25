@@ -1,6 +1,6 @@
 import { create } from 'zustand';
 import type { CoachErrorCode, CoachMessage, CoachModel, CoachStatus } from '../../shared/types.ts';
-import { liveEngine } from '../engine/browser.ts';
+import { THREADS, liveEngine } from '../engine/browser.ts';
 import { ApiError, CoachFailure, api, askCoach } from '../state/api.ts';
 import { INSTRUCTIONS, gatherFacts, type CoachContext } from './facts.ts';
 
@@ -117,7 +117,7 @@ export const useCoach = create<CoachStore>((set, get) => {
         const about = `${key}|${context.user}`;
         let known = facts.get(about);
         if (!known) {
-          known = await gatherFacts(context, liveEngine, abort.signal);
+          known = await gatherFacts(context, liveEngine, abort.signal, THREADS);
           facts.set(about, known);
         }
         patch(key, { pending: { ...pending, stage: 'thinking' } });

@@ -40,6 +40,10 @@ The app opens at <http://127.0.0.1:4640>. Another port: `PORT=5000 npm start`.
 - **Review.** Paste a PGN anywhere in the app (Cmd+V), or drop files. Stockfish finds missed
   checkmates, blunders and missed chances. You get to find the better move before you see it.
   A quick look comes first, then a longer one in the background (Settings, Analysis).
+- **Choices.** In a review and in every famous game: the moves people play in this position, as
+  arrows on the board. The thicker the arrow, the more people play it; green is good, red is bad.
+  Drag the slider to see the board as a 1000, an 1800 or a 2200 sees it. People come from Maia,
+  the verdicts from Stockfish, which looks further than in a review and as far as you like.
 - **Practice.** Those moments come back as exercises, spaced out as you get them right, next to
   990 puzzles on eleven basic patterns. Any move that forces checkmate counts, and you are told
   when there is a quicker one. Choose how long the checkmates may be (3 moves to start with).
@@ -68,7 +72,8 @@ Everything is in `~/.tabiya` (or `TABIYA_DATA_DIR`):
   finished, the analyses, your practice progress and history, and settings. Copy this file to back
   everything up.
 - `chatgpt.json`: the ChatGPT sign-in, readable only by you. Settings, Disconnect removes it.
-- `engines/maia3.onnx`: Maia, downloaded once (44 MB) when you first play against a person.
+- `engines/maia3.onnx`: Maia, downloaded once (46 MB) when you first play against a person or look
+  at the choices in a position.
 
 The server listens on this computer only. What leaves it: what you ask the coach (your question and
 the position it is about, sent to OpenAI), usernames when it looks for games on chess.com, yours

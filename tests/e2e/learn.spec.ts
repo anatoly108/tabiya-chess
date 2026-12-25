@@ -165,12 +165,18 @@ test('wins an endgame by hand, then has one shown', async ({ page }) => {
 });
 
 test('takes back a slip in an endgame', async ({ page }) => {
-  await page.goto('/learn/endgames/queen');
-  await expect(card(page)).toContainText('Give checkmate with king and queen.');
-  const fen = await position(page, 'w');
-  // Right next to the king, with nobody to protect her, the queen is lost.
-  const slip = legalMoves(positionFromFen(fen)).find(({ uci }) => finishAfter(ENDINGS[1]!, fenAfter(fen, [uci]), 1)?.text.startsWith('The king takes the queen'))!;
-  await clickMove(page, slip.uci);
+  let fen = '';
+  let slip: string | undefined;
+  // Every visit deals another position, and not in all of them the queen can be lost at once.
+  await expect(async () => {
+    await page.goto('/learn/endgames/queen');
+    await expect(card(page)).toContainText('Give checkmate with king and queen.');
+    fen = await position(page, 'w');
+    // Right next to the king, with nobody to protect her, the queen is lost.
+    slip = legalMoves(positionFromFen(fen)).find(({ uci }) => finishAfter(ENDINGS[1]!, fenAfter(fen, [uci]), 1)?.text.startsWith('The king takes the queen'))?.uci;
+    expect(slip).toBeDefined();
+  }).toPass();
+  await clickMove(page, slip!);
   await expect(page.getByRole('heading', { name: 'Not this time.' })).toBeVisible();
   await page.getByRole('button', { name: 'Take it back' }).click();
   await expect(page.getByRole('heading', { name: 'Give checkmate with king and queen.' })).toBeVisible();

@@ -1,7 +1,7 @@
 import * as ort from 'onnxruntime-web/wasm';
 import { PLANES, SQUARES, type MaiaInput, type MaiaOutput } from './maia.ts';
 
-ort.env.wasm.numThreads = 1;
+ort.env.wasm.numThreads = crossOriginIsolated ? Math.max(1, Math.min(4, Math.floor(navigator.hardwareConcurrency / 2))) : 1;
 ort.env.wasm.wasmPaths = { mjs: '/engine/onnx/ort-wasm-simd-threaded.mjs', wasm: '/engine/onnx/ort-wasm-simd-threaded.wasm' };
 
 const session = fetch('/engine/maia3.onnx')

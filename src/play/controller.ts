@@ -5,7 +5,7 @@ import { personMove, thinkingTime } from '../bot/person.ts';
 import { INITIAL_FEN, opposite, parseSanLine, turnOf, type Color } from '../chess/core.ts';
 import { epds, fenAt, lastFen, resultOf, type GameEnd, type GameLine } from '../chess/game.ts';
 import { exportPgn } from '../chess/pgn.ts';
-import { botEngine, liveEngine } from '../engine/browser.ts';
+import { THREADS, botEngine, liveEngine } from '../engine/browser.ts';
 import { askPeople } from '../engine/people.ts';
 import { toWhite, winChance } from '../review/score.ts';
 import { leanOf } from '../rivals/report.ts';
@@ -109,7 +109,7 @@ async function findBlunder(line: GameLine, signal: AbortSignal): Promise<{ answe
     const { lines } = await liveEngine.search({
       fen: line.startFen,
       moves: ucis.slice(0, ply),
-      limit: { nodes: 150_000 },
+      limit: { nodes: 150_000 * THREADS },
       signal,
     });
     const first = lines[0]!;
@@ -298,7 +298,7 @@ export async function offerDraw(): Promise<boolean> {
   const { lines } = await liveEngine.search({
     fen: game.line.startFen,
     moves: game.line.plies.map((p) => p.uci),
-    limit: { nodes: 200_000 },
+    limit: { nodes: 200_000 * THREADS },
   });
   const score = toWhite(lines[0]!.score, turnOf(lastFen(game.line)));
   if (usePlay.getState().session?.games[game.id]?.line !== game.line) return false;

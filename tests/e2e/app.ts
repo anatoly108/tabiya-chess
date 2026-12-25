@@ -53,4 +53,9 @@ export const test = base.extend<{ empty: void }, { app: string }>({
     { auto: true },
   ],
   baseURL: async ({ app }, use) => use(app),
+  // Several tests run at once. If each of them took half of the computer, all would wait for each other.
+  page: async ({ page }, use) => {
+    await page.addInitScript(() => Object.defineProperty(navigator, 'hardwareConcurrency', { value: 4 }));
+    await use(page);
+  },
 });

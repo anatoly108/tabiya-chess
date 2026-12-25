@@ -31,6 +31,7 @@ import { MoveButton, MoveName, Say, stopPointing, usePointed } from '../ui/MoveN
 import { EvalBar, EvalGraph, MoveList, PlayerStrip, StepButtons } from '../ui/table.tsx';
 import { TRIED, talkAbout, useWalk } from '../ui/useWalk.ts';
 import { finished, type Label, type Review } from './analyse.ts';
+import { Choices } from './Choices.tsx';
 import { explain } from './explain.ts';
 import type { Score } from './score.ts';
 import { habitsFor, kindOf, labelCounts } from './summary.ts';
@@ -97,7 +98,7 @@ function ReviewStart() {
   );
 }
 
-type Tab = 'moments' | 'moves' | 'look' | 'ask';
+type Tab = 'moments' | 'moves' | 'choices' | 'look' | 'ask';
 
 function ReviewBoard({ game, line }: { game: StoredGame; line: GameLine }) {
   const review = game.review as Review | null;
@@ -160,7 +161,8 @@ function ReviewBoard({ game, line }: { game: StoredGame; line: GameLine }) {
   // ---- The position on the board ---------------------------------------------------------------
   const fen = attempt ? attempt.fen : walk.fen;
   const move = review && !attempt && onMain && ply > 0 ? review.moves[ply - 1]! : null;
-  const live = useLiveScore(attempt || (review && onMain) ? null : fen);
+  // The analysis of the whole game and the comparison of choices need the computer more.
+  const live = useLiveScore(attempt || (review && onMain) ? null : fen, !review || tab === 'choices');
   const score: Score | null = attempt ? null : review && onMain ? review.positions[ply]!.score : (live?.score ?? null);
 
   /** Back to looking at the position, whatever was open. */
@@ -224,8 +226,10 @@ function ReviewBoard({ game, line }: { game: StoredGame; line: GameLine }) {
   const shapes: Shape[] = [];
   let badge: Badge | null = null;
   const lastPly = shownLine.plies[ply - 1];
+  /** Once an exercise is over, the choices are about its position, so the board goes back to it. */
+  const asked = over && tab === 'choices' ? moment : null;
   if (preview) shapes.push({ from: preview.uci.slice(0, 2), to: preview.uci.slice(2, 4), kind: preview.kind });
-  else if (attempt) {
+  else if (attempt && !asked) {
     const drawn = drawExercise(attempt);
     shapes.push(...drawn.shapes);
     badge = drawn.badge;
@@ -237,15 +241,19 @@ function ReviewBoard({ game, line }: { game: StoredGame; line: GameLine }) {
   const bestMove = move && showBest ? review!.positions[ply - 1]!.line[0] : null;
   if (bestMove && lastPly) {
     badge = null;
-    shapes.push({ from: lastPly.uci.slice(0, 2), to: lastPly.uci.slice(2, 4), kind: 'played' });
-    shapes.push({ from: bestMove.slice(0, 2), to: bestMove.slice(2, 4), kind: 'best' });
+    if (tab !== 'choices') {
+      shapes.push({ from: lastPly.uci.slice(0, 2), to: lastPly.uci.slice(2, 4), kind: 'played' });
+      shapes.push({ from: bestMove.slice(0, 2), to: bestMove.slice(2, 4), kind: 'best' });
+    }
   }
-  const boardFen = preview ? preview.after : bestMove ? fenAt(shownLine, ply - 1) : fen;
+  const boardFen = preview ? preview.after : asked ? asked.fen : bestMove ? fenAt(shownLine, ply - 1) : fen;
   const boardLast = preview
     ? preview.uci
-    : attempt
-      ? attempt.lastMove
-      : (shownLine.plies[bestMove ? ply - 2 : ply - 1]?.uci ?? null);
+    : asked
+      ? (exercise?.lead?.uci ?? null)
+      : attempt
+        ? attempt.lastMove
+        : (shownLine.plies[bestMove ? ply - 2 : ply - 1]?.uci ?? null);
 
   /** What the look card is about: the position on the board, and the move that led to it. */
   const seenPly = bestMove ? ply - 1 : ply;
@@ -256,6 +264,25 @@ function ReviewBoard({ game, line }: { game: StoredGame; line: GameLine }) {
     // The attempt is a new object on every render, but only its line and position matter here.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [shownLine, seenPly, attempt?.line, attempt?.fen]);
+
+  /** The decision the choices are about: the next move from the position on the board. */
+  const decision = useMemo(() => {
+    const whose = (at: string) => (turnOf(at) === side ? 'you' : 'played');
+    if (moment) return { fen: moment.fen, previous: exercise?.lead, played: { uci: moment.played, tag: whose(moment.fen) }, best: moment.best };
+    const here = fenAt(shownLine, seenPly);
+    const next = (onMain ? line : shownLine).plies[seenPly];
+    return {
+      fen: here,
+      previous: lastMoveAt(shownLine, seenPly),
+      played: next ? { uci: next.uci, tag: onMain ? whose(here) : 'tried' } : null,
+      best: onMain && review ? review.positions[seenPly]!.line[0] : undefined,
+    };
+  }, [moment, exercise, shownLine, line, seenPly, onMain, review, side]);
+  const choose = (uci: string) => {
+    setPinned(null);
+    settle();
+    walk.follow({ fen: decision.fen, played: null, best: null }, { from: decision.fen, line: [uci] });
+  };
 
   const opening = useMemo(() => book?.nameOf(epds(shownLine).slice(0, ply + 1)) ?? null, [book, shownLine, ply]);
   const about = { user: side, opening: opening?.name ?? null };
@@ -303,7 +330,7 @@ function ReviewBoard({ game, line }: { game: StoredGame; line: GameLine }) {
           fen={boardFen}
           orientation={orientation}
           lastMove={boardLast}
-          movable={preview || bestMove ? null : attempt ? (attempt.status === 'your-turn' || attempt.status === 'wrong' ? attempt.side : null) : 'both'}
+          movable={preview || bestMove || asked ? null : attempt ? (attempt.status === 'your-turn' || attempt.status === 'wrong' ? attempt.side : null) : 'both'}
           onMove={explore}
           shapes={shapes}
           badge={badge}
@@ -360,14 +387,25 @@ function ReviewBoard({ game, line }: { game: StoredGame; line: GameLine }) {
           value={tab}
           onChange={(value) => { setTab(value); setAutoAsk(false); stopPointing(); }}
           options={[
-            { value: 'moments', label: 'Key moments' },
+            { value: 'moments', label: 'Moments' },
             { value: 'moves', label: 'Moves' },
+            { value: 'choices', label: 'Choices' },
             { value: 'look', label: 'Look' },
             { value: 'ask', label: 'Coach' },
           ]}
         />
         {tab === 'moves' ? (
           <MoveList line={line} labels={review?.moves.map((m) => m.label)} current={trying !== null ? trying + 1 : onMain ? ply : -1} onSelect={goMain} pointable />
+        ) : tab === 'choices' ? (
+          <div className="panel-scroll">
+            {attempt && !over ? (
+              <p className="hint">Find it yourself first. Then you see here what other people play.</p>
+            ) : (
+              <Choices {...decision} best={decision.best ?? (live?.done ? live.line[0] : undefined)} onTry={choose}>
+                {!attempt && seenPly > 0 && <button className="text-link" onClick={() => go(seenPly - 1)}>Instead of {shownLine.plies[seenPly - 1]!.san}?</button>}
+              </Choices>
+            )}
+          </div>
         ) : tab === 'look' ? (
           <div className="panel-scroll">
             <LookCard fen={seen.fen} user={side} last={seen.last} without={attempt && !over ? ['threat'] : []} />

@@ -11,13 +11,15 @@ import { useLook } from '../look/store.ts';
 import { useSettings } from '../state/settings.ts';
 import { usePointed } from './MoveName.tsx';
 
-export type ArrowKind = 'best' | 'played' | 'hint' | 'threat' | 'idea' | 'quiet';
-export type Shape = { from: string; to?: string; kind: ArrowKind };
+export type ArrowKind = 'best' | 'played' | 'slip' | 'hint' | 'threat' | 'idea' | 'quiet';
+/** `width` is in 64ths of a square, and `label` a word or number at the tip. */
+export type Shape = { from: string; to?: string; kind: ArrowKind; width?: number; label?: string };
 export type Badge = { square: string; glyph: string; tone: string };
 
 const COLORS: Record<ArrowKind, string> = {
   best: '#3f9b5b',
   played: '#c9492f',
+  slip: '#d9772b',
   hint: '#2f7fb8',
   threat: '#c0392b',
   idea: '#d29a2f',
@@ -168,9 +170,11 @@ export function Board({
   const looks = spot ? (spot.shapes ?? []) : (picture?.shapes ?? []);
   const shapesKey = JSON.stringify([shapes, badge, looks]);
   useEffect(() => {
-    const drawn: DrawShape[] = [...looks, ...shapes].map(({ from, to, kind }) => ({
+    const drawn: DrawShape[] = [...looks, ...shapes].map(({ from, to, kind, width, label }) => ({
       orig: from as Key,
       ...(to ? { dest: to as Key } : {}),
+      ...(width ? { modifiers: { lineWidth: width } } : {}),
+      ...(label ? { label: { text: label, fill: COLORS[kind] } } : {}),
       brush: kind,
     }));
     if (badge) {

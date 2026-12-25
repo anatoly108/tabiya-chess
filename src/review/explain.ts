@@ -1,8 +1,8 @@
 // What a move did, in one or two plain sentences, straight from the analysis.
-import { opposite, turnOf } from '../chess/core.ts';
+import { fenAfter, turnOf } from '../chess/core.ts';
 import { extend, fenAt, newLine, type GameLine } from '../chess/game.ts';
 import { describe, describeLine } from '../chess/tactics.ts';
-import type { MoveRef, Said } from '../ui/MoveName.tsx';
+import type { Said } from '../ui/MoveName.tsx';
 import type { Review } from './analyse.ts';
 
 const NAME = { white: 'White', black: 'Black' };
@@ -14,14 +14,24 @@ const sentences = (...all: (Said | string | null)[]): Said =>
     .filter((said) => said.length)
     .flatMap((said, i) => (i ? [' ', ...said] : said));
 
+/** What the other side does about a wrong move. `next` is their best play, `mateIn` how soon it is checkmate. */
+export function trouble(fen: string, uci: string, next: readonly string[], mateIn: number | null): Said {
+  if (!next[0]) return [];
+  const after = fenAfter(fen, [uci]);
+  const reply = { fen: after, uci: next[0], kind: 'threat' as const };
+  const them = NAME[turnOf(after)];
+  if (mateIn === 1) return ['It allows ', reply, ', checkmate.'];
+  if (mateIn !== null) return [`It lets ${them} force checkmate in ${mateIn}, starting with `, reply, '.'];
+  const why = describeLine(after, next, { fen, uci });
+  return why ? sentences([`${them} can answer `, reply, '.'], why) : [];
+}
+
 export function explain(line: GameLine, review: Review, ply: number): Said {
   const move = review.moves[ply]!;
   const played = line.plies[ply]!;
   const fen = fenAt(line, ply);
   const best = review.positions[ply]!.line;
   const next = review.positions[ply + 1]!.line;
-  const reply: MoveRef | null = next[0] ? { fen: played.fen, uci: next[0], kind: 'threat' } : null;
-  const them = NAME[opposite(turnOf(fen))];
   const previous = ply > 0 ? { fen: fenAt(line, ply - 1), uci: line.plies[ply - 1]!.uci } : null;
   const did = () => describe(fen, [played.uci, ...next], previous);
   const better: Said =
@@ -34,19 +44,14 @@ export function explain(line: GameLine, review: Review, ply: number): Said {
     const mate = plies.flatMap((p, i): Said => [i ? ' ' : '', { fen: plies[i - 1]?.fen ?? fen, uci: p.uci, kind: 'best' }]);
     return sentences([`There was checkmate in ${move.missedMate}: `, ...mate, '.']);
   }
-  if (move.allowedMate !== null && reply)
-    return move.allowedMate === 1
-      ? sentences(['It allows ', reply, ', checkmate.'], better)
-      : sentences([`It lets ${them} force checkmate in ${move.allowedMate}, starting with `, reply, '.'], better);
+  if (move.allowedMate !== null) return sentences(trouble(fen, played.uci, next, move.allowedMate), better);
   switch (move.label) {
     case 'missed-chance':
       return sentences('The move before was a mistake, and this let it go.', better);
     case 'blunder':
     case 'mistake':
-    case 'inaccuracy': {
-      const why = reply && describeLine(played.fen, next, { fen, uci: played.uci });
-      return why ? sentences([`${them} can answer `, reply, '.'], why, better) : better;
-    }
+    case 'inaccuracy':
+      return sentences(trouble(fen, played.uci, next, null), better);
     case 'brilliant':
       return sentences('Gives up a piece, and it works.', did());
     case 'great':

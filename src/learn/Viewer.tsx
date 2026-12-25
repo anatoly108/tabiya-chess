@@ -8,6 +8,7 @@ import type { LinkedMove } from '../coach/links.ts';
 import { LookCard } from '../look/LookCard.tsx';
 import { WhyMate } from '../look/WhyMate.tsx';
 import { finished } from '../review/analyse.ts';
+import { Choices } from '../review/Choices.tsx';
 import { useLiveScore } from '../review/useLiveScore.ts';
 import { VariationCard } from '../review/VariationCard.tsx';
 import { PlayOn } from '../rivals/PlayOn.tsx';
@@ -19,7 +20,7 @@ import { EvalBar, MoveList, PlayerStrip, StepButtons } from '../ui/table.tsx';
 import { TRIED, talkAbout, useWalk } from '../ui/useWalk.ts';
 import type { Show } from './show.ts';
 
-type Tab = 'moves' | 'look' | 'ask';
+type Tab = 'moves' | 'choices' | 'look' | 'ask';
 
 /** Time to look at the board, and to read what there is to read. */
 const pauseFor = (text: string | undefined) => (text ? 1800 + text.length * 48 : 1300);
@@ -38,7 +39,7 @@ export function Viewer({ show, start, back, onFind, end }: { show: Show; start: 
   const [pinned, setPinned] = useState<CoachContext | null>(null);
   const preview = usePointed((s) => s.move);
   const pointing = usePointed((s) => s.move !== null || s.spot !== null);
-  const live = useLiveScore(fen);
+  const live = useLiveScore(fen, tab === 'choices');
   const orientation = flipped ? opposite(hero) : hero;
   const last = line.plies.length;
 
@@ -125,6 +126,13 @@ export function Viewer({ show, start, back, onFind, end }: { show: Show; start: 
     setTab('ask');
   };
 
+  const nextPly = (onMain ? line : shown).plies[ply];
+  const next = nextPly ? { uci: nextPly.uci, tag: !onMain ? 'tried' : turnOf(fen) === hero ? name : 'played' } : null;
+  const choose = (uci: string) => {
+    settle();
+    walk.follow({ fen, played: null, best: null }, { from: fen, line: [uci] });
+  };
+
   const boardFen = preview?.after ?? fen;
   const strip = (color: Color) => (
     <PlayerStrip color={color} name={show[color]} detail={show.detail?.[color]} fen={boardFen} clock={clockAt(shown, ply, color)} active={turnOf(boardFen) === color} />
@@ -186,7 +194,7 @@ export function Viewer({ show, start, back, onFind, end }: { show: Show; start: 
           label="View"
           value={tab}
           onChange={(value) => { setTab(value); setAutoAsk(false); stopPointing(); }}
-          options={[{ value: 'moves', label: 'Moves' }, { value: 'look', label: 'Look' }, { value: 'ask', label: 'Coach' }]}
+          options={[{ value: 'moves', label: 'Moves' }, { value: 'choices', label: 'Choices' }, { value: 'look', label: 'Look' }, { value: 'ask', label: 'Coach' }]}
         />
         {tab === 'moves' ? (
           <MoveList line={line} labels={show.labels} current={onMain ? ply : -1} onSelect={goMain} pointable />
@@ -194,6 +202,10 @@ export function Viewer({ show, start, back, onFind, end }: { show: Show; start: 
           <div className="panel-scroll">
             {tab === 'look' ? (
               <LookCard fen={fen} user={null} last={lastMoveAt(shown, ply)} />
+            ) : tab === 'choices' ? (
+              <Choices fen={fen} previous={lastMoveAt(shown, ply)} played={next} best={live?.done ? live.line[0] : undefined} onTry={choose}>
+                {ply > 0 && <button className="text-link" onClick={() => go(ply - 1)}>Instead of {shown.plies[ply - 1]!.san}?</button>}
+              </Choices>
             ) : (
               <CoachPanel
                 key={contextKey(talk)}

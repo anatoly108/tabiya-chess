@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import { prepareMaia, useMaia } from '../engine/people.ts';
+import { api } from '../state/api.ts';
 
 export type MaiaState = { ready: boolean; error: string | null; retry: () => void };
 
@@ -15,6 +16,18 @@ export function useMaiaFor(wanted: boolean): MaiaState {
     if (wanted) get();
   }, [wanted, get]);
   return { ready, error, retry: get };
+}
+
+let looked = false;
+
+/** Whether Maia is on this computer already. Asking does not bring it here. */
+export function useHasMaia(): boolean {
+  useEffect(() => {
+    if (looked) return;
+    looked = true;
+    api.maia().then((status) => useMaia.setState({ status }), () => (looked = false));
+  }, []);
+  return useMaia((s) => s.status?.state === 'ready');
 }
 
 const megabytes = (bytes: number) => Math.round(bytes / 1e6);

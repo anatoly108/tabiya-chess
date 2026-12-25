@@ -65,14 +65,17 @@ export class UciEngine {
   private options = new Map<string, string>();
   private readonly transport: Transport;
 
-  constructor(transport: Transport) {
+  /** `options` stay as they are for the whole life of the engine. */
+  constructor(transport: Transport, options: Record<string, string> = {}) {
     this.transport = transport;
     transport.onLine((line) => this.listener?.(line));
     transport.onError((error) => {
       this.failure = error;
       this.failActive?.(error);
     });
-    this.queue = this.command('uci', (line) => line === 'uciok').then(() => this.sync());
+    this.queue = this.command('uci', (line) => line === 'uciok')
+      .then(() => this.configure(options))
+      .then(() => this.sync());
     this.queue.catch(() => undefined);
   }
 

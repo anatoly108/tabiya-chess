@@ -1,13 +1,15 @@
 import { useEffect, useMemo, useState } from 'react';
 import { turnOf } from '../chess/core.ts';
-import { liveEngine } from '../engine/browser.ts';
+import { THREADS, liveEngine } from '../engine/browser.ts';
 import { finished } from './analyse.ts';
 import { toWhite, type Score } from './score.ts';
 
-export type LiveScore = { score: Score; line: string[] };
+export type LiveScore = { score: Score; line: string[]; /** Whether Stockfish is through with it. */ done: boolean };
 
-/** Stockfish's opinion of the position on the board, better and better while it stays there. */
-export function useLiveScore(fen: string | null): LiveScore | null {
+const [LONG, SHORT] = [1_500_000, 350_000];
+
+/** Stockfish's opinion of the position on the board, better and better while it stays there. `brief` leaves time for others. */
+export function useLiveScore(fen: string | null, brief = false): LiveScore | null {
   const [result, setResult] = useState<(LiveScore & { fen: string }) | null>(null);
   const over = useMemo(() => (fen ? finished(fen) : null), [fen]);
   useEffect(() => {
@@ -17,16 +19,16 @@ export function useLiveScore(fen: string | null): LiveScore | null {
     liveEngine
       .search({
         fen,
-        limit: { nodes: 1_500_000 },
+        limit: { nodes: (brief ? SHORT : LONG) * THREADS },
         signal: abort.signal,
-        onUpdate: ([first]) => first && !abort.signal.aborted && setResult({ fen, score: toWhite(first.score, turn), line: first.pv }),
+        onUpdate: ([first]) => first && !abort.signal.aborted && setResult({ fen, score: toWhite(first.score, turn), line: first.pv, done: false }),
       })
       .then(({ lines: [first] }) => {
-        if (!abort.signal.aborted && first) setResult({ fen, score: toWhite(first.score, turn), line: first.pv });
+        if (!abort.signal.aborted && first) setResult({ fen, score: toWhite(first.score, turn), line: first.pv, done: true });
       })
       .catch(() => undefined);
     return () => abort.abort();
-  }, [fen, over]);
-  if (over) return { score: over, line: [] };
+  }, [fen, over, brief]);
+  if (over) return { score: over, line: [], done: true };
   return result?.fen === fen ? result : null;
 }
