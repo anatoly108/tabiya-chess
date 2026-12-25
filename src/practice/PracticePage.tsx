@@ -1,4 +1,4 @@
-import { ArrowRight, CalendarCheck, History, Trophy } from 'lucide-react';
+import { ArrowRight, CalendarCheck, Crosshair, Grid2x2, HandCoins, History, Route, ShieldAlert, ShieldQuestion, Trophy } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import type { Mistake } from '../../shared/types.ts';
 import { opposite } from '../chess/core.ts';
@@ -16,14 +16,25 @@ import { DonePage } from './DonePage.tsx';
 import { KINDS, dealCards, due, inReach, type Card } from './cards.ts';
 import { PATTERNS, patternById } from './patterns.ts';
 import { MATES } from '../data/mates.ts';
+import { DRILLS, type DrillId } from './vision.ts';
+import { VisionPage } from './VisionPage.tsx';
 
-export function PracticePage({ deck }: { deck: string | null }) {
-  return deck === 'done' ? <DonePage /> : deck ? <Session deck={deck} /> : <Decks />;
+export function PracticePage({ deck, item }: { deck: string | null; item: string | null }) {
+  return deck === 'done' ? <DonePage /> : deck === 'see' ? <VisionPage id={item} /> : deck ? <Session deck={deck} /> : <Decks />;
 }
+
+const DRILL_ICONS: Record<DrillId, typeof Route> = {
+  free: HandCoins,
+  danger: ShieldAlert,
+  safe: ShieldQuestion,
+  checks: Crosshair,
+  knight: Route,
+  square: Grid2x2,
+};
 
 function Decks() {
   const { mistakes: found, games, loaded, queue, done } = useLibrary();
-  const { patterns, openings, change } = useSettings();
+  const { patterns, openings, lessons, change } = useSettings();
   const start = usePlay((s) => s.start);
   const { setup, mateLimit } = useSettings((s) => s.settings);
   const mistakes = found.filter((m) => inReach(m, mateLimit));
@@ -118,6 +129,27 @@ function Decks() {
             )}
           </p>
         )}
+      </section>
+
+      <section>
+        <header>
+          <h2>See the board</h2>
+          <small>Quick rounds that train the eye, {games.some((g) => g.side) ? 'on positions from your own games' : 'on positions from real games'}.</small>
+        </header>
+        <div className="decks">
+          {DRILLS.map(({ id, name, about }) => {
+            const Icon = DRILL_ICONS[id];
+            const best = lessons[`see:${id}`];
+            return (
+              <Link key={id} to={`/practice/see/${id}`} className="deck drill">
+                <Icon aria-hidden />
+                <strong>{name}</strong>
+                <small>{about}</small>
+                {best && <small className="drill-best">Best: {id === 'square' ? `${best.right} squares` : `${best.right} of ${best.of}`}</small>}
+              </Link>
+            );
+          })}
+        </div>
       </section>
 
       <section>

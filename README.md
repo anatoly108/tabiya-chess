@@ -48,6 +48,10 @@ The app opens at <http://127.0.0.1:4640>. Another port: `PORT=5000 npm start`.
   990 puzzles on eleven basic patterns. Any move that forces checkmate counts, and you are told
   when there is a quicker one. Choose how long the checkmates may be (3 moves to start with).
   *Done before* keeps every exercise you finished, to replay as often as you like.
+- **See the board.** Short rounds that train the eye, on positions from your own games: click every
+  piece you can take, spot what is in danger, say whether a square is safe, find every check, bring
+  a knight past everything that could take it, and find squares by name against the clock. Every
+  click is answered at once with the reason, and with what happened in the game.
 - **Learn.** Thirty famous games, told for beginners: watch them, or sit in the winner's chair and
   find the moves. Twenty-two checkmates to know by sight, each with a bare example and forty
   positions from real games. Five endgames that beginners let slip (two rooks, the queen, one

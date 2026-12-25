@@ -1,0 +1,165 @@
+import { makeSquare, parseSquare } from 'chessops/util';
+import { describe, expect, it } from 'vitest';
+import { INITIAL_FEN, legalMoves, opposite, positionFromFen, sanOf, turnOf } from '../src/chess/core.ts';
+import { extend, newLine } from '../src/chess/game.ts';
+import { importPgn } from '../src/chess/pgn.ts';
+import { CLASSICS } from '../src/data/classics.ts';
+import {
+  ROUNDS, attacked, covers, deal, hop, inTheGame, plainDistance, reason, route, shortestRoute, shuffled, stepsOf, take, winnable,
+  type Random, type Round, type Source,
+} from '../src/practice/vision.ts';
+import type { Said } from '../src/ui/MoveName.tsx';
+
+const words = (said: Said | null) => said && said.map((part) => (typeof part === 'string' ? part : 'uci' in part ? sanOf(part.fen, part.uci) : part.text)).join('');
+/** The same numbers every time. */
+const seeded = (seed: number): Random => () => {
+  seed = (seed + 0x6d2b79f5) | 0;
+  let t = Math.imul(seed ^ (seed >>> 15), 1 | seed);
+  t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+  return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+};
+const sources: Source[] = CLASSICS.map(({ id, moves, hero, name }) => ({ line: importPgn(moves).games[0]!.line, side: hero, game: { id, opponent: `against ${name}` } }));
+const of = <K extends Round['kind']>(rounds: Round[], kind: K) => rounds.filter((round) => round.kind === kind) as Extract<Round, { kind: K }>[];
+
+describe('what can be won', () => {
+  it('counts attackers, defenders and what they are worth', () => {
+    // White: queen on h5 attacks the free pawn on e5 and the protected ones on f7 and h7.
+    const fen = 'r1bqkbnr/pppp1ppp/8/4p2Q/2B1P3/8/PPPP1PPP/RNB1K1NR w KQkq - 0 1';
+    expect(winnable(positionFromFen(fen), 'black')).toEqual(['e5', 'f7']);
+    expect(words(reason(fen, 'e5', 'white'))).toBe('Nothing protects the pawn on e5, and your queen on h5 can take it.');
+    expect(words(reason(fen, 'f7', 'white'))).toMatch(/^The pawn on f7 is attacked twice and protected only once\./);
+    expect(words(reason(fen, 'h7', 'white'))).toBe('The pawn on h7 is protected by the rook on h8. Taking it would cost more than it gives.');
+    expect(words(reason(fen, 'a7', 'white'))).toBe('Nothing of yours attacks the pawn on a7.');
+    expect(attacked(fen, 'black')).toEqual(['h7']);
+  });
+
+  it('knows that a protected queen is still lost to a pawn, and that a pinned piece takes nothing', () => {
+    expect(words(reason('4k3/8/8/3p4/4Q3/5P2/8/4K3 b - - 0 1', 'e4', 'white'))).toBe('Your queen on e4 is protected, but the pawn on d5 is worth less.');
+    // The knight on e4 is held by the rook on e8, so the pawn on c5 is safe from it.
+    const pinned = 'k3r3/8/8/2p5/4N3/8/8/4K3 w - - 0 1';
+    expect(take(positionFromFen(pinned), parseSquare('c5')!).gain).toBe(0);
+    expect(words(reason(pinned, 'c5', 'white'))).toBe('Your knight on e4 looks at the pawn on c5, but cannot take it.');
+  });
+
+  it('has nothing to say while a side is in check', () => {
+    expect(winnable(positionFromFen('4k3/8/8/8/8/8/4q3/4K3 w - - 0 1'), 'white')).toBeNull();
+  });
+});
+
+describe('dealing the rounds', () => {
+  it.each([1, 2, 3])('asks for pieces to take, and sometimes there are none (deal %i)', (seed) => {
+    for (const id of ['free', 'danger'] as const) {
+      const rounds = of(deal(id, sources, seeded(seed)), 'pick');
+      expect(rounds).toHaveLength(ROUNDS);
+      expect(new Set(rounds.map(({ fen }) => fen)).size).toBe(ROUNDS);
+      expect(rounds.filter(({ answer }) => !answer.length)).toHaveLength(2);
+      for (const { fen, side, whose, answer, lead, from } of rounds) {
+        const pos = positionFromFen(fen);
+        expect(turnOf(fen)).toBe(side);
+        expect(whose).toBe(id === 'free' ? opposite(side) : side);
+        expect(pos.isCheck()).toBe(false);
+        for (const square of answer) expect(pos.board[whose].has(parseSquare(square)!)).toBe(true);
+        expect(winnable(pos, whose)).toEqual(answer);
+        expect(lead && from!.source.line.plies[from!.ply - 1]!.uci).toBe(lead!.uci);
+      }
+    }
+  });
+
+  it('asks about safe and unsafe moves in equal parts', () => {
+    const rounds = of(deal('safe', sources, seeded(4)), 'judge');
+    expect(rounds).toHaveLength(ROUNDS);
+    expect(rounds.filter(({ safe }) => safe)).toHaveLength(ROUNDS / 2);
+    for (const { fen, uci, safe } of rounds) {
+      const pos = positionFromFen(fen);
+      pos.play({ from: parseSquare(uci.slice(0, 2))!, to: parseSquare(uci.slice(2, 4))! });
+      const to = parseSquare(uci.slice(2, 4))!;
+      expect(take(pos, to).gain > 0).toBe(!safe);
+      // An answer nobody could get wrong would teach nothing.
+      expect(pos.kingAttackers(to, pos.turn, pos.board.occupied).nonEmpty()).toBe(true);
+    }
+  });
+
+  it('finds every check, and only checks', () => {
+    const rounds = of(deal('checks', sources, seeded(5)), 'moves');
+    expect(rounds).toHaveLength(ROUNDS);
+    for (const { fen, answer } of rounds) {
+      const moves = legalMoves(positionFromFen(fen));
+      expect(answer.length).toBeGreaterThan(0);
+      for (const { uci, san } of moves) expect(answer.includes(uci)).toBe(/[+#]$/.test(san));
+    }
+  });
+
+  it('takes the user’s own games first, and what went wrong in them', () => {
+    const line = extend(newLine(INITIAL_FEN), 'e2e4 e7e5 f1c4 b8c6 d1h5 g8f6 g1f3 f6h5'.split(' '));
+    const own: Source = { line, side: 'white', game: { id: 'mine', opponent: 'rival' } };
+    const famous = sources.map(({ line, side }): Source => ({ line, side }));
+    for (const seed of [1, 2, 3]) {
+      const mine = deal('free', [...famous, own], seeded(seed)).filter(({ from }) => from?.source.game);
+      expect(mine.map(({ from }) => from!.ply)).toEqual([6]);
+    }
+  });
+
+  it('makes do with a single short game', () => {
+    const line = extend(newLine(INITIAL_FEN), 'e2e4 e7e5 f1c4 b8c6 d1h5 g8f6 g1f3 f6h5 b1c3 h5f4 d2d3 f4g2 e1f1'.split(' '));
+    const rounds = deal('free', [{ line, side: 'white' }], seeded(6));
+    expect(rounds.length).toBeGreaterThan(0);
+    expect(deal('danger', [], seeded(6))).toEqual([]);
+  });
+
+  it('remembers what happened in the game', () => {
+    // White could take on f7 with checkmate and played Nf3, and Black took the queen on h5.
+    const line = extend(newLine(INITIAL_FEN), 'e2e4 e7e5 f1c4 b8c6 d1h5 g8f6 g1f3 f6h5'.split(' '));
+    const source: Source = { line, side: 'white', game: { id: 'x', opponent: 'rival' } };
+    const at = { fen: line.plies[5]!.fen, side: 'white' as const, lead: null, from: { source, ply: 6 } };
+    expect(words(inTheGame({ ...at, kind: 'pick', whose: 'black', answer: ['e5', 'f7'] }))).toBe('In the game you played Nf3, and left them there.');
+    expect(words(inTheGame({ ...at, kind: 'pick', whose: 'white', answer: ['h5'] }))).toBe('In the game you played Nf3, and they took it.');
+    expect(words(inTheGame({ ...at, kind: 'judge', uci: 'g1f3', safe: true }))).toBe('You played it in the game.');
+    expect(inTheGame({ ...at, kind: 'judge', uci: 'b1c3', safe: true })).toBeNull();
+    // A famous game is not the user's.
+    expect(inTheGame({ ...at, from: { source: { line, side: 'white' }, ply: 6 }, kind: 'pick', whose: 'black', answer: ['f7'] })).toBeNull();
+  });
+});
+
+describe('the knight’s way', () => {
+  it('has a shortest way past everything that could take it', () => {
+    const rounds = of(deal('knight', [], seeded(7)), 'route');
+    expect(rounds.map(({ shortest }) => shortest.length)).toEqual([2, 2, 2, 3, 3, 3, 3, 4, 4, 4]);
+    for (const { fen, target, shortest } of rounds) {
+      let at = fen;
+      for (const { fen: before, uci } of stepsOf(fen, shortest)) {
+        expect(before).toBe(at);
+        expect(covers(at, uci.slice(2, 4))).toEqual([]);
+        at = hop(at, uci)!;
+        expect(turnOf(at)).toBe('white');
+      }
+      expect(shortest.at(-1)!.slice(2, 4)).toBe(target);
+      expect(shortestRoute(fen, parseSquare(shortest[0]!.slice(0, 2))!, parseSquare(target)!, shortest.length - 1)).toBeNull();
+    }
+  });
+
+  it('is not the first one that comes to mind: at least half of the ways are closed', () => {
+    const jumps = (square: number) => [...Array(64).keys()].filter((to) => Math.abs((to % 8) - (square % 8)) * Math.abs((to >> 3) - (square >> 3)) === 2);
+    const ways = (at: number, to: number, moves: number): number[][] => (moves ? jumps(at).flatMap((next) => ways(next, to, moves - 1).map((way) => [next, ...way])) : at === to ? [[]] : []);
+    for (let seed = 0; seed < 12; seed++) {
+      const moves = 2 + (seed % 3);
+      const { fen, target, shortest } = of([route(moves, seeded(seed))], 'route')[0]!;
+      const [from, to] = [parseSquare(shortest[0]!.slice(0, 2))!, parseSquare(target)!];
+      if (plainDistance(from, to) < moves) continue;
+      const all = ways(from, to, moves);
+      const safe = all.filter((way) => way.every((square) => !covers(fen, makeSquare(square)).length && !positionFromFen(fen).board.white.has(square)));
+      expect(safe.length).toBeLessThanOrEqual(all.length / 2);
+    }
+  });
+
+  it('refuses a move that gives check, because the king would have to answer', () => {
+    expect(hop('4k3/8/8/8/8/2N5/8/K7 w - - 0 1', 'c3d5')).not.toBeNull();
+    expect(hop('4k3/8/8/1N6/8/8/8/K7 w - - 0 1', 'b5d6')).toBeNull();
+  });
+});
+
+it('shuffles without losing anything', () => {
+  const items = Array.from({ length: 20 }, (_, i) => i);
+  const mixed = shuffled(items, seeded(8));
+  expect(mixed).not.toEqual(items);
+  expect([...mixed].sort((a, b) => a - b)).toEqual(items);
+});

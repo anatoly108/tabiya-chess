@@ -34,6 +34,24 @@ export async function pieceOn(page: Page, square: string): Promise<string | null
   );
 }
 
+export async function clickSquare(page: Page, square: string) {
+  const { x, y } = await squareAt(page, square);
+  await page.mouse.click(x, y);
+}
+
+/** The pieces on the board as a position, with the side that sits below to move. */
+export const fenOnBoard = (page: Page): Promise<string> =>
+  page.locator('.board .cg-wrap').evaluate((wrap) => {
+    const letters: Record<string, string> = { pawn: 'p', knight: 'n', bishop: 'b', rook: 'r', queen: 'q', king: 'k' };
+    const on: Record<string, string> = {};
+    for (const piece of wrap.querySelectorAll<HTMLElement & { cgKey?: string }>('cg-board piece:not(.ghost):not(.fading)')) {
+      const [color, role] = piece.className.split(' ');
+      if (piece.cgKey) on[piece.cgKey] = color === 'white' ? letters[role!]!.toUpperCase() : letters[role!]!;
+    }
+    const rows = [8, 7, 6, 5, 4, 3, 2, 1].map((rank) => [...'abcdefgh'].map((file) => on[`${file}${rank}`] ?? '1').join('').replace(/1+/g, (gap) => String(gap.length)));
+    return `${rows.join('/')} ${wrap.classList.contains('orientation-white') ? 'w' : 'b'} - - 0 1`;
+  });
+
 /** Moves the way most people do: click the piece, then the square. */
 export async function clickMove(page: Page, uci: string) {
   const from = await squareAt(page, uci.slice(0, 2));

@@ -46,6 +46,20 @@ export function usePicture(fen: string, { squares, shapes }: Pick<Picture, 'squa
   useEffect(() => () => useLook.setState({ picture: null }), []);
 }
 
+/** What is going on where the pointer is on the board. `watch` is whether to look at all. */
+export function usePointAt(fen: string, user: Eyes, watch = true): Picture | null {
+  const at = useLook((s) => s.at);
+  const pointed = usePointed((s) => s.move);
+  useEffect(() => {
+    if (!watch) return;
+    useLook.setState({ watching: true });
+    return () => useLook.setState({ watching: false, at: null });
+  }, [watch]);
+  // What was pointed at has moved on together with the position.
+  useEffect(() => useLook.setState({ at: null }), [fen]);
+  return useMemo(() => (at && !pointed ? pointAt(fen, at, user) : null), [fen, at, user, pointed]);
+}
+
 /**
  * Different ways to look at the position on the board. Whatever is chosen, pointing at a piece or a
  * square on the board says what is going on there.
@@ -55,19 +69,11 @@ export function LookCard({ fen, user, last, without = [] }: { fen: string; user:
   const change = useSettings((s) => s.change);
   const lenses = LENSES.filter(({ id }) => !without.includes(id));
   const lens = lenses.some(({ id }) => id === chosen) ? chosen : lenses[0]!.id;
-  const at = useLook((s) => s.at);
+  const piece = usePointAt(fen, user);
   const pointed = usePointed((s) => s.move);
   const [arrows, setArrows] = useState<Shape[]>([]);
-
-  useEffect(() => {
-    useLook.setState({ watching: true });
-    return () => useLook.setState({ watching: false, at: null });
-  }, []);
-  // What was pointed at has moved on together with the position.
-  useEffect(() => useLook.setState({ at: null }), [fen]);
   useEffect(() => setArrows([]), [fen, lens]);
 
-  const piece = useMemo(() => (at && !pointed ? pointAt(fen, at, user) : null), [fen, at, user, pointed]);
   const whole = useMemo(() => draw(lens, fen, last, user), [lens, fen, last, user]);
   // While a move is being tried out, the overview is of the position after it.
   const shown = pointed?.after ?? fen;

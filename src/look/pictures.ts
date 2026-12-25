@@ -14,7 +14,7 @@ export type Mark =
   | 'go' | 'risk' | 'win' | 'trade'
   | 'danger' | 'chance' | 'bare'
   | 'mine1' | 'mine2' | 'mine3' | 'theirs1' | 'theirs2' | 'theirs3' | 'even'
-  | 'out' | 'covered' | 'blocked';
+  | 'out' | 'covered' | 'blocked' | 'goal';
 /** The colour next to a line of text: a mark, or the arrow it explains. */
 export type Tone = Mark | 'attack' | 'protect' | 'line' | 'mine' | 'theirs';
 export type Row = { tone?: Tone; said: Said };
@@ -35,19 +35,21 @@ const spot = (text: string, squares: Iterable<Square>, shapes?: Shape[]): SpotRe
 const squaresOf = (n: number) => (n === 1 ? '1 square' : `${n} squares`);
 
 /** "the knight on c6", or "your knight on c6" when it matters whose it is. */
-const piece = (pos: Position, square: Square, owner = 'the', shapes?: Shape[]) =>
+export const piece = (pos: Position, square: Square, owner = 'the', shapes?: Shape[]) =>
   spot(`${owner} ${pos.board.getRole(square)} on ${makeSquare(square)}`, [square], shapes);
 
 /** "a, b and c". */
-const all = (items: SpotRef[]): Said =>
+export const all = (items: SpotRef[]): Said =>
   items.flatMap((item, i) => [...(i === 0 ? [] : [i === items.length - 1 ? ' and ' : ', ']), item]);
 
-const start = ([first, ...rest]: Said): Said =>
+/** With a capital letter at the beginning. */
+export const start = ([first, ...rest]: Said): Said =>
   typeof first === 'string' ? [capital(first), ...rest] : first && 'text' in first ? [{ ...first, text: capital(first.text) }, ...rest] : [first!, ...rest];
 
 const arrow = (from: Square, to: Square, kind: Shape['kind']): Shape => ({ from: makeSquare(from), to: makeSquare(to), kind });
 
-const looking = (pos: Position, square: Square, by: Color, occupied = pos.board.occupied) =>
+/** The pieces of `by` that look at a square. */
+export const looking = (pos: Position, square: Square, by: Color, occupied = pos.board.occupied) =>
   pos.kingAttackers(square, by, occupied).intersect(occupied);
 
 /** What the side to move wins by taking on a square, or 0 when it cannot or should not. */

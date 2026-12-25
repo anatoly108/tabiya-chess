@@ -126,7 +126,7 @@ export function App() {
         {page === 'review' ? (
           <ReviewPage key={id} id={id} />
         ) : page === 'practice' ? (
-          <PracticePage key={id} deck={id} />
+          <PracticePage key={id} deck={id} item={item} />
         ) : page === 'learn' ? (
           <LearnPage section={id} item={item} />
         ) : page === 'rivals' ? (
