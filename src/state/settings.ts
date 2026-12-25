@@ -95,6 +95,9 @@ async function stored(): Promise<Memory> {
   };
 }
 
+const KEYS = ['settings', 'openings', 'patterns'] as const;
+const differs = (key: (typeof KEYS)[number], a: Memory, b: Memory) => JSON.stringify(a[key]) !== JSON.stringify(b[key]);
+
 type Change = (memory: Memory) => Partial<Memory>;
 const apply = (memory: Memory, changes: readonly Change[]) =>
   changes.reduce<Memory>((now, change) => ({ ...now, ...change(now) }), memory);
@@ -104,6 +107,15 @@ export const useSettings = create<Store>((set, get) => {
   // open windows never undo each other's.
   let waiting: Change[] = [];
   let timer: number | undefined;
+  /** What is on disk, as far as this window knows. */
+  let disk: Memory | null = null;
+  // Loading and saving take turns: a load in the middle of a save would bring back the old values.
+  let last: Promise<unknown> = Promise.resolve();
+  const inTurn = (job: () => Promise<void>): Promise<void> => {
+    const result = last.then(job);
+    last = result.catch(() => undefined);
+    return result;
+  };
 
   async function save() {
     const changes = waiting;
@@ -111,8 +123,8 @@ export const useSettings = create<Store>((set, get) => {
     try {
       const before = await stored();
       const after = apply(before, changes);
-      for (const key of ['settings', 'openings', 'patterns'] as const)
-        if (JSON.stringify(after[key]) !== JSON.stringify(before[key])) await api.remember(key, after[key]);
+      for (const key of KEYS) if (differs(key, after, before)) await api.remember(key, after[key]);
+      disk = after;
       set(apply(after, waiting));
       applyTheme(get().settings.theme);
     } catch {
@@ -121,11 +133,17 @@ export const useSettings = create<Store>((set, get) => {
     }
   }
 
+  // Closing the page cuts a save short, so what may not be on disk yet is sent on the way out.
+  addEventListener('pagehide', () => {
+    for (const key of KEYS)
+      if (disk && differs(key, get(), disk)) void api.remember(key, get()[key], true).catch(() => undefined);
+  });
+
   const make = (change: Change) => {
     set(change(get()));
     waiting.push(change);
     clearTimeout(timer);
-    timer = window.setTimeout(() => void save(), 200);
+    timer = window.setTimeout(() => void inTurn(save), 200);
   };
 
   return {
@@ -133,10 +151,12 @@ export const useSettings = create<Store>((set, get) => {
     openings: {},
     patterns: {},
 
-    async load() {
-      set(apply(await stored(), waiting));
-      applyTheme(get().settings.theme);
-    },
+    load: () =>
+      inTurn(async () => {
+        disk = await stored();
+        set(apply(disk, waiting));
+        applyTheme(get().settings.theme);
+      }),
 
     change(patch) {
       make(({ settings }) => ({ settings: { ...settings, ...patch } }));

@@ -21,11 +21,12 @@ export class ApiError extends Error {
   }
 }
 
-async function call<T>(method: string, path: string, body?: unknown): Promise<T> {
+async function call<T>(method: string, path: string, body?: unknown, keepalive = false): Promise<T> {
   let response: Response;
   try {
     response = await fetch(path, {
       method,
+      keepalive,
       ...(body === undefined
         ? {}
         : { headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }),
@@ -52,7 +53,8 @@ export const api = {
   attempt: (id: string, solved: boolean) =>
     call<{ box: number; dueAt: number }>('POST', `/api/mistakes/${id}/attempt`, { solved }),
   memory: () => call<Record<string, unknown>>('GET', '/api/memory'),
-  remember: (key: string, value: unknown) => call('PUT', `/api/memory/${key}`, value),
+  /** `leaving` lets the request outlive the page. */
+  remember: (key: string, value: unknown, leaving = false) => call('PUT', `/api/memory/${key}`, value, leaving),
   coach: () => call<CoachStatus>('GET', '/api/coach'),
   coachModels: () =>
     call<{ models: CoachModel[]; model: string; effort: string }>('GET', '/api/coach/models'),

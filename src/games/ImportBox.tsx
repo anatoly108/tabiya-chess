@@ -17,6 +17,8 @@ export async function importAndOpen(text: string): Promise<string | null> {
   if (!report.ids.length)
     return report.skipped[0] ?? 'No chess moves found in that text. On chess.com, open the game, choose Share, then copy the PGN.';
   if (report.problems.length) toast(report.problems[0]!, true);
+  if (report.skipped.length)
+    toast(`${report.skipped.length === 1 ? 'One game was' : `${report.skipped.length} games were`} left out. ${report.skipped[0]}`, true);
   if (report.ids.length === 1) {
     toast(report.known ? 'You already had this game' : 'Game added');
     navigate(`/review/${report.ids[0]}`);

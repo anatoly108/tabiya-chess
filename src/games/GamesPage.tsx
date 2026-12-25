@@ -110,7 +110,7 @@ function Row({ game, onDelete }: { game: GameSummary; onDelete: () => void }) {
           ) : failed[game.id] ? (
             <small>Analysis failed</small>
           ) : progress !== null ? (
-            <small>{progress}%</small>
+            <small>Analysing {progress}%</small>
           ) : queue.includes(game.id) ? (
             <small>Waiting</small>
           ) : null}

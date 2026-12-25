@@ -127,16 +127,20 @@ const START = 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1';
 test('forgets a queued move when the user takes back or changes games', async ({ page }) => {
   // The strongest bot takes its time outside the opening book, which leaves room for a queued move.
   await openPosition(page, 'rnbqkbnr/1ppppppp/8/8/8/8/1PPPPPPP/RNBQKBNR w KQkq - 0 1', { elo: 3200 });
-  await clickMove(page, 'e2e4');
-  await clickMove(page, 'd2d4');
+  // Finds the squares first, so that nothing comes between the clicks.
+  const squares: { x: number; y: number }[] = [];
+  for (const square of ['e2', 'e4', 'd2', 'd4']) squares.push(await squareAt(page, square));
+  const moveAndQueue = async () => {
+    for (const { x, y } of squares) await page.mouse.click(x, y);
+  };
+  await moveAndQueue();
   await expect(page.locator('cg-board square.current-premove:visible')).toHaveCount(2);
   await page.getByRole('button', { name: 'Take back' }).click();
   await expect(page.locator('cg-board square.current-premove:visible')).toHaveCount(0);
   await page.waitForTimeout(1200);
   await expectMoves(page, []);
 
-  await clickMove(page, 'e2e4');
-  await clickMove(page, 'd2d4');
+  await moveAndQueue();
   await page.getByRole('button', { name: 'Parallel', exact: true }).click();
   await expect.poll(async () => (await moves(page)).length).toBe(2);
   await page.waitForTimeout(800);
@@ -144,17 +148,17 @@ test('forgets a queued move when the user takes back or changes games', async ({
 });
 
 test('keeps a warning through a reload and a look at another game', async ({ page }) => {
-  await openPosition(page, 'rnbqkbnr/pppp1ppp/8/4p3/4P3/8/PPPP1PPP/RNBQKBNR w KQkq - 0 2', { alarm: true });
-  await clickMove(page, 'd2d3');
+  // At full strength the bot does not give a check that would forbid the queen moves below.
+  await openPosition(page, 'rnbqkbnr/pppp1ppp/8/4p3/4P3/8/PPPP1PPP/RNBQKBNR w KQkq - 0 2', { alarm: true, elo: 3200 });
+  await clickMove(page, 'a2a3');
   await expect.poll(async () => (await moves(page)).length).toBe(2);
   await page.getByRole('button', { name: 'Parallel', exact: true }).click();
   await page.getByRole('tab', { name: 'Original' }).click();
-  await clickMove(page, 'd1h5');
-  await clickMove(page, 'h5h7');
-  await page.getByRole('tab', { name: 'Original' }).click();
-  // Whatever the bot answered, giving the queen away rings the alarm.
+  // Giving the queen away rings the alarm: on h5 if a knight on f6 guards it, otherwise on h6.
   const card = page.getByRole('heading', { name: /^Wait\. Look at/ });
-  if (!(await card.isVisible())) await clickMove(page, 'h5f7');
+  await clickMove(page, 'd1h5');
+  await expect.poll(async () => (await card.isVisible()) || (await moves(page)).length === 4).toBe(true);
+  if (!(await card.isVisible())) await clickMove(page, 'h5h6');
   await expect(card).toBeVisible();
   const count = (await moves(page)).length;
   await page.reload();

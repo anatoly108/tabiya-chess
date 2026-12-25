@@ -4,15 +4,34 @@ type Point = { x: number; y: number };
 
 /** Where a square is on the screen, whichever way the board is turned. */
 export async function squareAt(page: Page, square: string): Promise<Point> {
-  const box = (await page.locator('.board cg-container').boundingBox())!;
+  const board = page.locator('.board cg-container');
+  // Going to another game replaces the board, and there is nothing to measure in between.
+  let box: { x: number; y: number; width: number } | null = null;
+  await expect.poll(async () => (box = await board.boundingBox())).not.toBeNull();
   const white = await page.locator('.board .cg-wrap').evaluate((e) => e.classList.contains('orientation-white'));
   const file = 'abcdefgh'.indexOf(square[0]!);
   const rank = Number(square[1]) - 1;
-  const size = box.width / 8;
+  const { width, ...corner } = box!;
+  const size = width / 8;
   return {
-    x: box.x + (white ? file + 0.5 : 7.5 - file) * size,
-    y: box.y + (white ? 7.5 - rank : rank + 0.5) * size,
+    x: corner.x + (white ? file + 0.5 : 7.5 - file) * size,
+    y: corner.y + (white ? 7.5 - rank : rank + 0.5) * size,
   };
+}
+
+/** What stands on a square, such as "white pawn", once pieces have stopped moving. */
+export async function pieceOn(page: Page, square: string): Promise<string | null> {
+  const { x, y } = await squareAt(page, square);
+  return page.locator('.board cg-board piece:not(.ghost)').evaluateAll(
+    (all, [px, py]) => {
+      const piece = all.find((e) => {
+        const box = e.getBoundingClientRect();
+        return Math.hypot(box.x + box.width / 2 - px!, box.y + box.height / 2 - py!) < 4;
+      });
+      return piece ? piece.className.replace(/ (anim|fading|dragging|selected)/g, '') : null;
+    },
+    [x, y],
+  );
 }
 
 /** Moves the way most people do: click the piece, then the square. */

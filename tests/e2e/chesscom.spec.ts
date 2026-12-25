@@ -17,6 +17,12 @@ async function chessCom(page: Page, months: Record<string, FinishedGame[]>) {
   return asked;
 }
 
+// The tests of one worker share an app, and each starts without a player.
+test.beforeEach(async ({ request, app }) => {
+  const reset = await request.put('/api/memory/settings', { data: {}, headers: { origin: app } });
+  expect(reset.ok()).toBe(true);
+});
+
 test('brings in every chess.com game, and later only the new ones', async ({ page }) => {
   const months: Record<string, FinishedGame[]> = {
     '2026/11': [{ ended: TIME - 20 * 86_400, pgn: chessComGame('learner_c', 'november') }],
@@ -48,7 +54,6 @@ test('brings in every chess.com game, and later only the new ones', async ({ pag
   await page.getByRole('button', { name: 'Delete early_bird vs learner_c' }).click();
   await page.getByRole('button', { name: 'Delete', exact: true }).click();
   await expect(row('early_bird')).toHaveCount(0);
-  await page.waitForTimeout(400); // settings are written a moment after they change
   asked.length = 0;
   months['2026/12']!.push({ ended: TIME + 9000, pgn: chessComGame('after_lunch', 'learner_c') });
   await page.reload();
@@ -66,9 +71,26 @@ test('brings in every chess.com game, and later only the new ones', async ({ pag
   await page.goto('/settings');
   await page.getByRole('button', { name: 'Disconnect' }).click();
   await expect(name).toBeVisible();
-  await page.waitForTimeout(400);
+  // Settings are written a moment after they change. Leaving before that must not lose the change.
   await page.reload();
   await expect(name).toBeVisible();
+});
+
+test('brings the games in even while the name is still being saved', async ({ page }) => {
+  await chessCom(page, { '2026/12': [{ ended: TIME, pgn: chessComGame('learner_c', 'slow_disk') }] });
+  await page.goto('/games');
+  await expect(page.getByLabel('Do you play on chess.com?')).toBeVisible();
+  // The settings are read back slowly, and the name is saved in the meantime.
+  await page.route('**/api/memory', async (route) => {
+    const response = await route.fetch();
+    await new Promise((resolve) => setTimeout(resolve, 500));
+    await route.fulfill({ response });
+  });
+  await page.getByLabel('Do you play on chess.com?').fill('learner_c');
+  await page.getByRole('button', { name: 'Get my games' }).click();
+  await expect(page.locator('.game-row', { hasText: 'slow_disk' })).toHaveCount(1);
+  await expect(page.getByText('learner_c on chess.com')).toBeVisible();
+  await page.unrouteAll({ behavior: 'wait' });
 });
 
 test('says so when chess.com is away, and carries on', async ({ page }) => {
