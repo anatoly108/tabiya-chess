@@ -194,6 +194,13 @@ describe('tactics', () => {
     expect(sentence(fen, ['d4e5', 'g4f3', 'd1f3', 'd6e5'])).toBe('Takes the pawn on e5.');
   });
 
+  it('says what a line wins when its first move does not show it', () => {
+    // From a real game: the queen checks, the knight takes on g3, and the rook on h1 falls.
+    const fen = 'r2qkb1r/ppp2ppp/2n1p1b1/1P1pP2n/3P4/P1N2P2/1BP3PP/R2QKBNR b KQkq - 0 9';
+    expect(describeMove(fen, 'd8h4')).toBe('Gives check.');
+    expect(sentence(fen, ['d8h4', 'g2g3', 'h5g3', 'h2g3', 'h4h1'])).toBe('The check wins material worth a knight within a few moves.');
+  });
+
   it('explains quiet moves by the rules of thumb', () => {
     expect(describePlan(INITIAL_FEN, 'g1f3')).toBe('Brings the knight into the game.');
     expect(describePlan(INITIAL_FEN, 'e2e4')).toBe('Takes space in the centre.');

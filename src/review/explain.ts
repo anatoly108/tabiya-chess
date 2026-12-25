@@ -1,19 +1,10 @@
 // What a move did, in one or two plain sentences, straight from the analysis.
 import { opposite, sanLine, sanOf, turnOf } from '../chess/core.ts';
 import { fenAt, type GameLine } from '../chess/game.ts';
-import { describe, describeLine, materialSwing, pointsInWords } from '../chess/tactics.ts';
+import { describe, describeLine } from '../chess/tactics.ts';
 import type { Review } from './analyse.ts';
 
 const NAME = { white: 'White', black: 'Black' };
-/** How far ahead a promise about material may look. */
-const AHEAD = 8;
-
-/** What a line wins for the side to move, for the times its first move does nothing obvious. */
-function payoff(fen: string, line: readonly string[]): string {
-  const swing = materialSwing(fen, line.slice(0, AHEAD));
-  return swing >= 2 ? `It wins ${pointsInWords(swing)} within a few moves.` : '';
-}
-
 export function explain(line: GameLine, review: Review, ply: number): string {
   const move = review.moves[ply]!;
   const played = line.plies[ply]!;
@@ -24,7 +15,7 @@ export function explain(line: GameLine, review: Review, ply: number): string {
   const them = NAME[opposite(turnOf(fen))];
   const previous = ply > 0 ? { fen: fenAt(line, ply - 1), uci: line.plies[ply - 1]!.uci } : null;
   const better = best[0] && best[0] !== played.uci ? sanOf(fen, best[0]) : null;
-  const does = better ? (describeLine(fen, best, previous) ?? (payoff(fen, best) || describe(fen, best, previous))) : null;
+  const does = better ? describe(fen, best, previous) : null;
   const did = () => describe(fen, [played.uci, ...next], previous) ?? '';
   const betterText = better ? `Better was ${better}. ${does ?? ''}`.trim() : '';
 
@@ -44,7 +35,7 @@ export function explain(line: GameLine, review: Review, ply: number): string {
     case 'blunder':
     case 'mistake':
     case 'inaccuracy': {
-      const why = answer ? (describeLine(played.fen, next, { fen, uci: played.uci }) ?? payoff(played.fen, next)) : '';
+      const why = answer ? describeLine(played.fen, next, { fen, uci: played.uci }) : '';
       return why ? `${them} can answer ${sanOf(played.fen, answer!)}. ${why} ${betterText}` : betterText;
     }
     case 'brilliant':

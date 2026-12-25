@@ -277,15 +277,13 @@ export function describePlan(fen: string, uci: string): string | null {
   return null;
 }
 
+/** Points in pieces a beginner knows. The material itself may be made up differently. */
 const WORTH = [
   [9, 'a queen'],
   [5, 'a rook'],
-  [3, 'a piece'],
+  [3, 'a knight'],
   [2, 'two pawns'],
-  [1, 'a pawn'],
 ] as const;
-/** A number of points in pieces a beginner knows. */
-export const pointsInWords = (points: number) => WORTH.find(([value]) => points >= value)?.[1] ?? 'nothing';
 
 /**
  * Material the side to move wins or loses along a line, in points. If the line stops in the middle
@@ -307,15 +305,22 @@ export function materialSwing(fen: string, line: readonly string[]): number {
   return lead() - before + pending;
 }
 
+/** How far ahead a promise about material may look. */
+const AHEAD = 8;
+const STATES_A_WIN = /^(Wins|Turns|Comes out ahead|It is checkmate)|comes out ahead/;
+
 /**
  * The sentence for the first move of an engine line. A capture only "wins" something when the line
- * keeps it; otherwise it just takes.
+ * keeps it, otherwise it just takes. What the line wins later on is said as well.
  */
 export function describeLine(fen: string, line: readonly string[], previous?: Previous): string | null {
   const text = line[0] ? describeMove(fen, line[0], previous) : null;
-  return text?.startsWith('Wins ') && line.length > 1 && materialSwing(fen, line.slice(0, 8)) <= 0
-    ? text.replace('Wins ', 'Takes ')
-    : text;
+  if (line.length < 2) return text;
+  const swing = materialSwing(fen, line.slice(0, AHEAD));
+  if (text?.startsWith('Wins ') && swing <= 0) return text.replace('Wins ', 'Takes ');
+  if (swing < 2 || (text && STATES_A_WIN.test(text))) return text;
+  const wins = `wins material worth ${WORTH.find(([points]) => swing >= points)![1]} within a few moves.`;
+  return !text ? `It ${wins}` : text === 'Gives check.' ? `The check ${wins}` : `${text} It ${wins}`;
 }
 
 /** The same, falling back on what the move is for when nothing happens by force. */
