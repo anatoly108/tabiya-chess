@@ -6,17 +6,22 @@ import { fileURLToPath } from 'node:url';
 import { getRequestListener } from '@hono/node-server';
 import { createApi } from './api.ts';
 import { Database } from './db.ts';
+import { maia } from './engines.ts';
 import { dataDirectory } from './paths.ts';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
 const dist = join(root, 'dist');
-const engineDirectory = dirname(createRequire(import.meta.url).resolve('stockfish/bin/stockfish-19-lite-single.js'));
+const { resolve } = createRequire(import.meta.url);
+const stockfish = dirname(resolve('stockfish/bin/stockfish-19-lite-single.js'));
+/** Runs Maia's network in the browser. */
+const onnx = dirname(resolve('onnxruntime-web/ort-wasm-simd-threaded.wasm'));
 const port = Number(process.env['PORT'] ?? 4640);
 const dev = process.argv.includes('--dev');
 
 const TYPES: Record<string, string> = {
   '.html': 'text/html; charset=utf-8',
   '.js': 'text/javascript; charset=utf-8',
+  '.mjs': 'text/javascript; charset=utf-8',
   '.css': 'text/css; charset=utf-8',
   '.json': 'application/json',
   '.svg': 'image/svg+xml',
@@ -42,6 +47,11 @@ function fileWithin(directory: string, urlPath: string): string | null {
   return existsSync(path) && statSync(path).isFile() ? path : null;
 }
 
+function engineFile(name: string): string | null {
+  if (name === 'maia3.onnx') return maia.status().state === 'ready' ? maia.path : null;
+  return name.startsWith('onnx/') ? fileWithin(onnx, name.slice('onnx/'.length)) : fileWithin(stockfish, name);
+}
+
 const db = new Database(join(dataDirectory(), 'tabiya.db'));
 const api = getRequestListener(createApi(db, port).fetch, { overrideGlobalObjects: false });
 
@@ -58,7 +68,7 @@ const server = createServer((request, response) => {
   }
   if (path.startsWith('/api/')) return void api(request, response);
   if (path.startsWith('/engine/')) {
-    const file = fileWithin(engineDirectory, path.slice('/engine/'.length));
+    const file = engineFile(path.slice('/engine/'.length));
     if (file) return sendFile(response, file, 'public, max-age=86400');
     response.writeHead(404).end();
     return;

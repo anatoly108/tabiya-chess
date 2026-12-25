@@ -1,16 +1,18 @@
 import { Check, X } from 'lucide-react';
-import { useEffect, useId, useRef, type ReactNode } from 'react';
+import { useEffect, useId, useRef, type MouseEvent, type ReactNode } from 'react';
 import { create } from 'zustand';
 import { navigate } from '../state/router.ts';
 
 export function Link({
   to,
   className,
+  title,
   current,
   children,
 }: {
   to: string;
   className?: string;
+  title?: string;
   current?: boolean;
   children: ReactNode;
 }) {
@@ -18,6 +20,7 @@ export function Link({
     <a
       href={to}
       className={className}
+      title={title}
       aria-current={current ? 'page' : undefined}
       onClick={(event) => {
         if (event.metaKey || event.ctrlKey || event.shiftKey) return;
@@ -29,6 +32,11 @@ export function Link({
     </a>
   );
 }
+
+/** After a click the keyboard goes back to the board, instead of staying with the thing clicked. */
+export const letGo = (event: MouseEvent<HTMLElement>) => {
+  if (event.detail) event.currentTarget.blur();
+};
 
 export function Segmented<T extends string>({
   label,
@@ -51,6 +59,7 @@ export function Segmented<T extends string>({
             name={name}
             checked={option.value === value}
             onChange={() => onChange(option.value)}
+            onClick={letGo}
           />
           {option.label}
         </label>

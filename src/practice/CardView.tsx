@@ -1,4 +1,4 @@
-import { ArrowLeft, ArrowRight, ChevronLeft, Sparkles } from 'lucide-react';
+import { ArrowLeft, ArrowRight, ChevronLeft, Eye, Sparkles } from 'lucide-react';
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import type { Mistake } from '../../shared/types.ts';
 import { inWords, turnOf } from '../chess/core.ts';
@@ -6,6 +6,8 @@ import { fenAt } from '../chess/game.ts';
 import { importPgn } from '../chess/pgn.ts';
 import { CoachPanel } from '../coach/CoachPanel.tsx';
 import { contextKey, type CoachContext } from '../coach/facts.ts';
+import { LookCard } from '../look/LookCard.tsx';
+import { WhyMate } from '../look/WhyMate.tsx';
 import { api } from '../state/api.ts';
 import { useLibrary } from '../state/library.ts';
 import { useSettings } from '../state/settings.ts';
@@ -17,7 +19,7 @@ import { ExerciseCard } from './ExerciseCard.tsx';
 import { patternOf, positionOf, type Card } from './cards.ts';
 import { mistakeExercise, type Exercise } from './exercise.ts';
 import { puzzleExercise } from './patterns.ts';
-import { useExercise } from './useExercise.ts';
+import { useExercise, type ExerciseState } from './useExercise.ts';
 
 /** One exercise with its board. */
 export function CardView({
@@ -51,6 +53,7 @@ export function CardView({
   const [lead, setLead] = useState<Exercise['lead'] | null>(card.from === 'pattern' ? undefined : null);
   const [history, setHistory] = useState<string[]>([]);
   const [asking, setAsking] = useState(false);
+  const [looking, setLooking] = useState(false);
   const preview = usePointed((s) => s.move);
 
   // The move before a mistake is often the whole point, so fetch it from the game.
@@ -135,6 +138,7 @@ export function CardView({
         <header className="panel-head">
           <Link to={back} className="icon-button"><ArrowLeft aria-label="Back" /></Link>
           <h1>{title}</h1>
+          <button className="icon-button" aria-pressed={looking} onClick={() => setLooking(!looking)} title="Look at the board in different ways" aria-label="Look"><Eye /></button>
         </header>
         {place}
         <div className="panel-scroll">
@@ -149,6 +153,11 @@ export function CardView({
                 </button>
               }
             />
+          )}
+          {looking && state ? (
+            <LookCard fen={state.fen} user={side} last={lastOf(state)} without={over ? [] : ['threat']} />
+          ) : (
+            over && state && <WhyMate key={state.fen} fen={state.fen} user={side} />
           )}
           {over && card.from === 'game' && known && (
             <Link className="text-link" to={`/review/${card.mistake.gameId}?ply=${card.mistake.ply + 1}`}>See it in the game</Link>
@@ -172,6 +181,10 @@ export function CardView({
     </div>
   );
 }
+
+/** The move that led to the position on the board. */
+const lastOf = ({ line, exercise, status }: ExerciseState) =>
+  line.plies.length ? { fen: fenAt(line, line.plies.length - 1), uci: line.plies.at(-1)!.uci } : status === 'leading' ? null : (exercise.lead ?? null);
 
 function OwnTask({ mistake, longest }: { mistake: Mistake; longest: number }) {
   const played = <><MoveName move={{ fen: mistake.fen, uci: mistake.played, kind: 'played' }} />, {inWords(mistake.fen, mistake.played)}</>;

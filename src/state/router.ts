@@ -19,6 +19,6 @@ export function useRoute(): { page: string; id: string | null; search: URLSearch
     () => location.pathname + location.search,
   );
   const { pathname, searchParams } = new URL(url, location.origin);
-  const [page = '', id = null] = pathname.split('/').filter(Boolean);
+  const [page = '', id = null] = pathname.split('/').filter(Boolean).map(decodeURIComponent);
   return { page: page || 'play', id, search: searchParams };
 }

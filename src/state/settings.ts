@@ -1,18 +1,29 @@
 import { create } from 'zustand';
 import type { Style } from '../bot/bot.ts';
+import type { Lens } from '../look/LookCard.tsx';
 import type { Depth } from '../review/analyse.ts';
 import { api } from './api.ts';
 
 export type Clock = { initial: number; increment: number } | null;
 export type Guide = 'show' | 'test' | 'off';
 
+/** Someone from chess.com, played by Maia. */
+export type Rival = { name: string; /** How strong they play here, on the chess.com scale. */ rating: number };
+
 export type Setup = {
   color: 'white' | 'black' | 'random';
   /** Lesson ids, or "book:<name>" for openings from the full book. Empty means any opening. */
   openings: string[];
   guide: Guide;
+  /** Stockfish held back, or Maia, which plays like people do. */
+  bot: 'stockfish' | 'person';
+  /** Stockfish's level and style. */
   elo: number;
   style: Style;
+  /** The players Maia is to play like, by their rating on chess.com. */
+  rating: number;
+  /** For this game only. */
+  rival?: Rival | undefined;
   clock: Clock;
   alarm: boolean;
 };
@@ -27,6 +38,8 @@ export type Settings = {
   depth: Depth;
   /** The longest checkmate that comes up in practice, in moves. */
   mateLimit: number;
+  /** The way of looking at the board that was used last. */
+  lens: Lens;
   /** The user's player names on chess.com and elsewhere. */
   names: string[];
   /** Whose games to bring in, and when the newest one already here ended (in seconds). */
@@ -47,14 +60,17 @@ const DEFAULTS: Settings = {
   showMoves: true,
   depth: 'normal',
   mateLimit: 3,
+  lens: 'scan',
   names: [],
   chessCom: null,
   setup: {
     color: 'white',
     openings: [],
     guide: 'show',
+    bot: 'stockfish',
     elo: 500,
     style: 'balanced',
+    rating: 600,
     // 10 minutes and 5 seconds a move: enough time to think.
     clock: { initial: 600, increment: 5 },
     alarm: true,

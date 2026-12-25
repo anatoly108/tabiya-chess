@@ -87,8 +87,19 @@ export function sharedMoves(a: GameLine, b: GameLine): number {
 
 export const activeGame = (session: Session): LiveGame => session.games[session.active]!;
 
-export const botName = (setup: Setup) =>
-  setup.elo >= FULL_STRENGTH ? 'Stockfish' : `Stockfish (${levelFor(setup.elo).name}, ${setup.elo})`;
+/** Who sits on the other side, for the strip next to the board. */
+export function opponentOf({ bot, elo, rating, rival }: Setup): { name: string; detail: string } {
+  if (rival) return { name: rival.name, detail: `rematch, ${rival.rating}` };
+  if (bot === 'person') return { name: 'Maia', detail: `like a ${rating} player` };
+  return { name: 'Stockfish', detail: elo >= FULL_STRENGTH ? 'full strength' : `${levelFor(elo).name}, ${elo}` };
+}
+
+/** The same in one piece, for a game's headers. */
+export function botName(setup: Setup): string {
+  const { name, detail } = opponentOf(setup);
+  if (setup.rival) return `${name} (rematch)`;
+  return detail === 'full strength' ? name : `${name} (${detail})`;
+}
 
 const today = () => {
   const now = new Date();

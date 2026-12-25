@@ -4,7 +4,7 @@ import { clickMove, dragMove, expectMoves, moves, openPosition, squareAt } from 
 test('sets up a game against a chosen opening and learns the line', async ({ page }) => {
   await page.goto('/');
   await page.getByRole('radio', { name: 'White' }).check();
-  await page.locator('.choice').click();
+  await page.locator('button.choice').click();
   await page.getByRole('button', { name: 'Any opening The bot decides' }).click();
   await page.getByRole('button', { name: /^Sicilian Defense/ }).click();
   await page.getByRole('button', { name: 'Use this opening' }).click();
@@ -275,7 +275,7 @@ test('closes the promotion choice with Escape and keeps the pawn', async ({ page
 
 test('finds openings however their names are typed', async ({ page }) => {
   await page.goto('/');
-  await page.locator('.choice').click();
+  await page.locator('button.choice').click();
   for (const [typed, name] of [['queens gambit', 'Queen'], ['caro kann', 'Caro-Kann'], ['petroff', 'Petrov'], ['sicilian dragon', 'Dragon'], ['grunfeld', 'Grünfeld']] as const) {
     await page.getByLabel('Search openings').fill(typed);
     await expect(page.locator('.opening', { hasText: name }).first()).toBeVisible();

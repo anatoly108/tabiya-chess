@@ -1,25 +1,17 @@
-import { Search, Trash2 } from 'lucide-react';
+import { Search, Swords, Trash2 } from 'lucide-react';
 import { useMemo, useState } from 'react';
 import type { GameSummary } from '../../shared/types.ts';
 import { SavedGames } from '../play/SavedGames.tsx';
 import { useSaved } from '../play/saved.ts';
+import { opponentsIn } from '../rivals/met.ts';
 import { useLibrary } from '../state/library.ts';
 import { Dialog, Link, Segmented, toast } from '../ui/bits.tsx';
 import { LABELS } from '../ui/labels.tsx';
 import { ChessCom } from './ChessCom.tsx';
 import { ImportBox } from './ImportBox.tsx';
+import { OUTCOME, outcome } from './outcome.ts';
 
 type Filter = 'all' | 'imported' | 'played';
-
-const outcome = (game: GameSummary): 'won' | 'lost' | 'drawn' | 'open' =>
-  game.result === '1/2-1/2'
-    ? 'drawn'
-    : !game.side || game.result === '*'
-      ? 'open'
-      : (game.result === '1-0') === (game.side === 'white')
-        ? 'won'
-        : 'lost';
-const OUTCOME = { won: 'Won', lost: 'Lost', drawn: 'Draw', open: '' };
 
 export function GamesPage() {
   const { games, loaded, remove } = useLibrary();
@@ -48,7 +40,7 @@ export function GamesPage() {
       {saved > 0 && (
         <section>
           <header className="section-head">
-            <h2>Continue a game against Stockfish</h2>
+            <h2>Continue a game</h2>
             {saved > 3 && <button className="text-link" onClick={() => setAllSaved(!allSaved)}>{allSaved ? 'Show fewer' : `All ${saved}`}</button>}
           </header>
           <SavedGames limit={allSaved ? undefined : 3} />
@@ -103,6 +95,7 @@ function Row({ game, onDelete }: { game: GameSummary; onDelete: () => void }) {
   const result = outcome(game);
   const progress = current?.id === game.id ? Math.round((current.done / current.total) * 100) : null;
   const { counts } = game;
+  const rival = opponentsIn([game])[0]?.name;
   return (
     <li className="game-row">
       <Link to={`/review/${game.id}`}>
@@ -130,6 +123,7 @@ function Row({ game, onDelete }: { game: GameSummary; onDelete: () => void }) {
           ) : null}
         </span>
       </Link>
+      {rival && <Link to={`/rivals/${encodeURIComponent(rival)}`} className="icon-button" title={`Rematch ${rival}`}><Swords aria-label={`Rematch ${rival}`} /></Link>}
       <button className="icon-button" aria-label={`Delete ${game.white} vs ${game.black}`} onClick={onDelete}><Trash2 /></button>
     </li>
   );

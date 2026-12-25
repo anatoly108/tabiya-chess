@@ -11,6 +11,7 @@ import type {
   ReviewUpdate,
   SavedGame,
   StoredGame,
+  StudiedPlayer,
 } from '../shared/types.ts';
 
 const SCHEMA = `
@@ -67,13 +68,25 @@ const SCHEMA = `
     about    TEXT NOT NULL,
     session  TEXT NOT NULL
   );
+
+  CREATE TABLE IF NOT EXISTS players (
+    key        TEXT PRIMARY KEY,
+    name       TEXT NOT NULL,
+    studied_at INTEGER NOT NULL,
+    study      TEXT NOT NULL
+  );
 `;
 
 type Row = Record<string, SQLOutputValue>;
 const json = <T>(value: SQLOutputValue | undefined): T | null =>
   typeof value === 'string' ? (JSON.parse(value) as T) : null;
 
+/** The number at the start of a header's text, or nothing when the header is missing. */
+const rating = (header: string) =>
+  `CASE WHEN instr(pgn, '[${header} "') THEN CAST(substr(pgn, instr(pgn, '[${header} "') + ${header.length + 3}, 5) AS INTEGER) END`;
+
 const SUMMARY = `id, source, added_at, white, black, result, played_on, opening, plies, side,
+  ${rating('WhiteElo')} AS white_rating, ${rating('BlackElo')} AS black_rating,
   review IS NOT NULL AS reviewed, strength, accuracy, counts`;
 
 const summary = (row: Row): GameSummary => ({
@@ -87,6 +100,7 @@ const summary = (row: Row): GameSummary => ({
   opening: row['opening'] as string | null,
   plies: row['plies'] as number,
   side: row['side'] as GameSummary['side'],
+  ratings: { white: (row['white_rating'] as number) || null, black: (row['black_rating'] as number) || null },
   reviewed: Boolean(row['reviewed']),
   strength: row['strength'] as number,
   accuracy: json(row['accuracy']),
@@ -320,6 +334,24 @@ export class Database {
 
   deleteSession(id: string): boolean {
     return this.db.prepare('DELETE FROM sessions WHERE id = ?').run(id).changes > 0;
+  }
+
+  // ---- Players studied for a rematch --------------------------------------------------------
+
+  listPlayers(): StudiedPlayer[] {
+    const rows = this.db.prepare('SELECT name, studied_at, study FROM players ORDER BY studied_at DESC').all() as Row[];
+    return rows.map((row) => ({ name: row['name'] as string, studiedAt: row['studied_at'] as number, study: json(row['study']) }));
+  }
+
+  savePlayer(name: string, study: unknown): StudiedPlayer {
+    const studiedAt = Date.now();
+    this.db
+      .prepare(
+        `INSERT INTO players (key, name, studied_at, study) VALUES (?, ?, ?, ?)
+         ON CONFLICT (key) DO UPDATE SET name = excluded.name, studied_at = excluded.studied_at, study = excluded.study`,
+      )
+      .run(name.toLowerCase(), name, studiedAt, JSON.stringify(study));
+    return { name, studiedAt, study };
   }
 
   readMemory(): Record<string, unknown> {

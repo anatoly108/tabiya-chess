@@ -15,9 +15,12 @@ const when = (time: number) => {
 };
 const parallelGames = (n: number) => (n === 1 ? '1 parallel game' : `${n} parallel games`);
 
-function stateOf({ end, user, fen, plies }: SavedGame['about']): string {
+/** Without the note on how they play. */
+const shortName = (opponent: string) => opponent.replace(/ \(.*$/, '');
+
+function stateOf({ end, user, fen, plies, opponent }: SavedGame['about']): string {
   const at = `move ${Math.floor(plies / 2) + 1}`;
-  if (!end) return `${turnOf(fen) === user ? 'Your turn' : 'Stockfish to move'}, ${at}`;
+  if (!end) return `${turnOf(fen) === user ? 'Your turn' : `${shortName(opponent ?? 'Stockfish')} to move`}, ${at}`;
   return `${end.winner === null ? 'Draw' : end.winner === user ? 'You won' : 'You lost'}, ${at}`;
 }
 
@@ -53,7 +56,7 @@ export function SavedGames({ limit, onOpen }: { limit?: number | undefined; onOp
                 <strong>{name}</strong>
                 <small>{stateOf(about)}</small>
                 <small>
-                  {id === current ? 'On the board now' : `Last played ${when(savedAt).replace('Yesterday', 'yesterday')}`}, {about.elo >= FULL_STRENGTH ? 'full strength' : `${levelFor(about.elo).name}, ${about.elo}`}
+                  {id === current ? 'On the board now' : `Last played ${when(savedAt).replace('Yesterday', 'yesterday')}`}, {about.opponent ?? (about.elo >= FULL_STRENGTH ? 'full strength' : `${levelFor(about.elo).name}, ${about.elo}`)}
                 </small>
                 {about.parallels > 0 && <small className="with-parallels"><GitFork aria-hidden /> {parallelGames(about.parallels)}</small>}
               </span>

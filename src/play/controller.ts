@@ -1,11 +1,15 @@
 // Drives a game: answers for the bot, checks lessons, raises the blunder alarm and stores
 // finished games. It watches the store, so it works the same after a reload.
 import { engineMove, type Style } from '../bot/bot.ts';
+import { personMove, thinkingTime } from '../bot/person.ts';
 import { INITIAL_FEN, opposite, parseSanLine, turnOf, type Color } from '../chess/core.ts';
 import { epds, fenAt, lastFen, resultOf, type GameEnd, type GameLine } from '../chess/game.ts';
 import { exportPgn } from '../chess/pgn.ts';
 import { botEngine, liveEngine } from '../engine/browser.ts';
+import { askPeople } from '../engine/people.ts';
 import { toWhite, winChance } from '../review/score.ts';
+import { leanOf } from '../rivals/report.ts';
+import { myRating, studyOf } from '../rivals/store.ts';
 import { useLibrary } from '../state/library.ts';
 import { useSettings } from '../state/settings.ts';
 import { play, soundFor } from '../ui/sound.ts';
@@ -40,8 +44,28 @@ const wait = (ms: number, signal: AbortSignal) =>
     });
   });
 
-async function chooseMove(session: Session, game: LiveGame, signal: AbortSignal): Promise<string> {
+/** The move, and how many milliseconds a player like this would think about it. */
+type Reply = { uci: string; time: number };
+
+const quick = (uci: string): Reply => ({ uci, time: 450 + Math.random() * 450 });
+
+/** Maia as anybody of a rating, or as someone in particular. */
+async function askMaia({ setup }: Session, line: GameLine, signal: AbortSignal): Promise<Reply> {
+  const { rival } = setup;
+  const study = rival ? await studyOf(rival.name) : null;
+  const person = {
+    rating: rival?.rating ?? setup.rating,
+    against: myRating(),
+    ...(study ? { book: study.book, lean: leanOf(study) } : {}),
+  };
+  const choice = await personMove(line, person, async (fen, rating, against) => (await askPeople(fen, [rating], against))[0]!);
+  signal.throwIfAborted();
+  return { uci: choice.uci, time: thinkingTime(choice, study?.pace ?? null) };
+}
+
+async function chooseMove(session: Session, game: LiveGame, signal: AbortSignal): Promise<Reply> {
   const { setup, target } = session;
+  const person = setup.bot === 'person' || setup.rival !== undefined;
   const { line } = game;
   const side = turnOf(lastFen(line));
   if (line.startFen === INITIAL_FEN) {
@@ -52,24 +76,24 @@ async function chooseMove(session: Session, game: LiveGame, signal: AbortSignal)
     if (target && (game.lesson === 'on' || !book?.isInside(path, target.families))) {
       const next = nextInLine(line, target);
       const move = next && parseSanLine(lastFen(line), [next.san])?.[0];
-      if (move) return move.uci;
+      if (move) return quick(move.uci);
     }
     if (book && target) {
       const move = book.pick(path, side, { families: target.families });
-      if (move) return move;
+      if (move) return quick(move);
     }
-    if (book && line.plies.length < bookDepth(setup.elo)) {
+    if (book && !person && line.plies.length < bookDepth(setup.elo)) {
       const liked = FAVOURITES[setup.style][side];
       const first = parseInt(session.order[0]!.slice(0, 8), 16);
       for (let i = 0; i < liked.length; i++) {
         const move = book.pick(path, side, { families: [liked[(first + i) % liked.length]!] });
-        if (move) return move;
+        if (move) return quick(move);
       }
       const move = book.pick(path, side);
-      if (move) return move;
+      if (move) return quick(move);
     }
   }
-  return engineMove(botEngine, line, setup, { signal });
+  return person ? askMaia(session, line, signal) : quick(await engineMove(botEngine, line, setup, { signal }));
 }
 
 /** Moves the user has insisted on, so the alarm does not ring twice for the same one. */
@@ -116,11 +140,10 @@ async function answer(session: Session, game: LiveGame, signal: AbortSignal) {
       }
     }
     const started = performance.now();
-    const uci = await chooseMove(session, game, signal);
+    const { uci, time } = await chooseMove(session, game, signal);
     // A reply that comes back instantly feels like a machine. Leave a beat, less in fast games.
     const pace = game.clocks && Math.min(game.clocks.white, game.clocks.black) < 60_000 ? 0.4 : 1;
-    const beat = (450 + Math.random() * 450) * pace;
-    await wait(Math.max(0, beat - (performance.now() - started)), signal);
+    await wait(Math.max(0, time * pace - (performance.now() - started)), signal);
     commitClocks();
     if (store().move(uci)) afterMove();
   } catch (error) {

@@ -1,5 +1,5 @@
 import {
-  ArrowLeft, ArrowRight, Check, Copy, Download, MessageCircleQuestion, RotateCcw, Swords, Target, X,
+  ArrowLeft, ArrowLeftRight, ArrowRight, Check, Copy, Download, MessageCircleQuestion, RotateCcw, Swords, Target, X,
 } from 'lucide-react';
 import { Fragment, useEffect, useMemo, useState } from 'react';
 import type { Color, Mistake, StoredGame } from '../../shared/types.ts';
@@ -12,15 +12,18 @@ import type { LinkedMove } from '../coach/links.ts';
 import { liveEngine } from '../engine/browser.ts';
 import { ChessCom } from '../games/ChessCom.tsx';
 import { ImportBox } from '../games/ImportBox.tsx';
+import { LookCard } from '../look/LookCard.tsx';
+import { WhyMate } from '../look/WhyMate.tsx';
 import { useBook } from '../play/SetupView.tsx';
-import { leaveGame } from '../play/controller.ts';
-import { sharedMoves, usePlay } from '../play/store.ts';
+import { sharedMoves } from '../play/store.ts';
 import { ExerciseCard } from '../practice/ExerciseCard.tsx';
 import { mistakeExercise } from '../practice/exercise.ts';
 import { useExercise } from '../practice/useExercise.ts';
+import { PlayOn } from '../rivals/PlayOn.tsx';
+import { opponentsIn } from '../rivals/met.ts';
 import { api } from '../state/api.ts';
 import { useLibrary } from '../state/library.ts';
-import { navigate, useRoute } from '../state/router.ts';
+import { useRoute } from '../state/router.ts';
 import { useSettings } from '../state/settings.ts';
 import { Board, type Badge, type Shape } from '../ui/Board.tsx';
 import { Link, Segmented, copyText, pgnFileName, saveFile, toast, useKeys } from '../ui/bits.tsx';
@@ -93,7 +96,7 @@ function ReviewStart() {
   );
 }
 
-type Tab = 'moments' | 'moves' | 'ask';
+type Tab = 'moments' | 'moves' | 'look' | 'ask';
 type Variation = { base: number; plies: Ply[] };
 
 function ReviewBoard({ game, line }: { game: StoredGame; line: GameLine }) {
@@ -109,6 +112,7 @@ function ReviewBoard({ game, line }: { game: StoredGame; line: GameLine }) {
   const [autoAsk, setAutoAsk] = useState(false);
   const [flipped, setFlipped] = useState(false);
   const [showBest, setShowBest] = useState(false);
+  const [playingOn, setPlayingOn] = useState(false);
   const preview = usePointed((s) => s.move);
   /** The question being talked about while its moves are played through on the board. */
   const [pinned, setPinned] = useState<CoachContext | null>(null);
@@ -155,11 +159,10 @@ function ReviewBoard({ game, line }: { game: StoredGame; line: GameLine }) {
   });
 
   // ---- The position on the board ---------------------------------------------------------------
-  const variationLine: GameLine | null = variation && {
-    startFen: line.startFen,
-    plies: [...line.plies.slice(0, variation.base), ...variation.plies],
-  };
-  const shownLine = variationLine ?? line;
+  const shownLine = useMemo<GameLine>(
+    () => (variation ? { startFen: line.startFen, plies: [...line.plies.slice(0, variation.base), ...variation.plies] } : line),
+    [line, variation],
+  );
   const fen = attempt ? attempt.fen : fenAt(shownLine, ply);
   const onMain = !variation || ply <= variation.base;
   const move = review && !attempt && onMain && ply > 0 ? review.moves[ply - 1]! : null;
@@ -262,6 +265,17 @@ function ReviewBoard({ game, line }: { game: StoredGame; line: GameLine }) {
       ? attempt.lastMove
       : (shownLine.plies[bestMove ? ply - 2 : ply - 1]?.uci ?? null);
 
+  /** What the look card is about: the position on the board, and the move that led to it. */
+  const seenPly = bestMove ? ply - 1 : ply;
+  const seen = useMemo(() => {
+    const before = (at: GameLine, n: number) => (n > 0 ? { fen: fenAt(at, n - 1), uci: at.plies[n - 1]!.uci } : null);
+    if (!attempt) return { fen: fenAt(shownLine, seenPly), last: before(shownLine, seenPly) };
+    const { line: tried, exercise: at } = attempt;
+    return { fen: attempt.fen, last: tried.plies.length ? before(tried, tried.plies.length) : attempt.fen === at.fen ? (at.lead ?? null) : null };
+    // The attempt is a new object on every render, but only its line and position matter here.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [shownLine, seenPly, attempt?.line, attempt?.fen]);
+
   const opening = useMemo(() => book?.nameOf(epds(shownLine).slice(0, ply + 1)) ?? null, [book, shownLine, ply]);
   const context: CoachContext =
     trying !== null || (move && lastPly)
@@ -326,14 +340,7 @@ function ReviewBoard({ game, line }: { game: StoredGame; line: GameLine }) {
       clock={clockAt(shownLine, ply, color)}
     />
   );
-  const playFromHere = async () => {
-    if (!(await leaveGame())) return;
-    const { setup } = useSettings.getState().settings;
-    const from: GameLine = { startFen: shownLine.startFen, plies: shownLine.plies.slice(0, ply) };
-    const color = side ?? turnOf(lastFen(from));
-    usePlay.getState().start({ ...setup, color, openings: [], guide: 'off' }, null, { line: from });
-    navigate('/');
-  };
+  const rival = opponentsIn([{ ...game, side }])[0]?.name ?? null;
 
   return (
     <div className="stage review">
@@ -394,7 +401,7 @@ function ReviewBoard({ game, line }: { game: StoredGame; line: GameLine }) {
             {live && ply > variation.base && <p className="hint">{live.line.length ? <>Stockfish would go on with <Say said={extend(newLine(fen), live.line.slice(0, 3)).plies.flatMap((p, i, all) => [i ? ' ' : '', { fen: all[i - 1]?.fen ?? fen, uci: p.uci }])} />.</> : `${describeScore(live.score)}. The game would end here.`}</p>}
             <div className="row">
               <button className="button" onClick={() => goMain(variation.base)}><RotateCcw aria-hidden /> Back to the game</button>
-              <button className="button" onClick={() => void playFromHere()} disabled={finished(fen) !== null}><Swords aria-hidden /> Play it out</button>
+              <button className="button" onClick={() => setPlayingOn(true)} disabled={finished(fen) !== null}><Swords aria-hidden /> Play it out</button>
             </div>
           </div>
         ) : move && lastPly ? (
@@ -409,6 +416,7 @@ function ReviewBoard({ game, line }: { game: StoredGame; line: GameLine }) {
                 </>
               )}
               <button className="button" onClick={why}><MessageCircleQuestion aria-hidden /> Why?</button>
+              {tab !== 'look' && <WhyMate key={fen} fen={fen} user={side} />}
             </div>
           </div>
         ) : null}
@@ -420,11 +428,16 @@ function ReviewBoard({ game, line }: { game: StoredGame; line: GameLine }) {
           options={[
             { value: 'moments', label: 'Key moments' },
             { value: 'moves', label: 'Moves' },
+            { value: 'look', label: 'Look' },
             { value: 'ask', label: 'Coach' },
           ]}
         />
         {tab === 'moves' ? (
           <MoveList line={line} moves={review?.moves} current={trying !== null ? trying + 1 : onMain ? ply : -1} onSelect={goMain} pointable />
+        ) : tab === 'look' ? (
+          <div className="panel-scroll">
+            <LookCard fen={seen.fen} user={side} last={seen.last} without={attempt && !over ? ['threat'] : []} />
+          </div>
         ) : tab === 'ask' ? (
           <div className="panel-scroll">
             <CoachPanel
@@ -453,11 +466,35 @@ function ReviewBoard({ game, line }: { game: StoredGame; line: GameLine }) {
                 onHabit={(p) => goMain(p + 1)}
               />
             )}
+            {rival && (
+              <Link to={`/rivals/${encodeURIComponent(rival)}`} className="choice">
+                <Swords aria-hidden />
+                <span>
+                  <strong>Rematch {rival}</strong>
+                  <small>Their openings, their level, their habits</small>
+                </span>
+                <ArrowRight aria-hidden />
+              </Link>
+            )}
             {side && review && <SideNote game={game} side={side} />}
           </div>
         )}
-        <div className="panel-foot"><StepButtons ply={ply} last={shownLine.plies.length} onStep={go} /></div>
+        <div className="panel-foot tools">
+          <StepButtons ply={ply} last={shownLine.plies.length} onStep={go} />
+          <div className="tool-row">
+            <button onClick={() => setPlayingOn(true)} disabled={!!attempt || finished(fen) !== null}><Swords aria-hidden />Play on</button>
+            <button onClick={() => setFlipped(!flipped)}><ArrowLeftRight aria-hidden />Turn</button>
+          </div>
+        </div>
       </aside>
+      {playingOn && (
+        <PlayOn
+          from={{ startFen: shownLine.startFen, plies: shownLine.plies.slice(0, ply) }}
+          color={side ?? turnOf(fen)}
+          opponent={rival}
+          onClose={() => setPlayingOn(false)}
+        />
+      )}
     </div>
   );
 }

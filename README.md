@@ -22,13 +22,21 @@ The app opens at <http://127.0.0.1:4640>. Another port: `PORT=5000 npm start`.
 - **Play.** Pick a side, one or more openings for the bot, its strength (300 to full Stockfish),
   its style and a clock. *Show me* explains each move of the line, *Test me* asks for it from
   memory, *Just play* leaves you alone. Move by clicking or dragging. Blunder alarm, hints, a
-  "checks, captures, attacks" look at the board, take back, premoves.
+  take back, premoves.
+- **Look.** Six ways to see a position, during a game, in a review and after an exercise: every
+  check and capture, what they threaten, pieces that are not protected, who controls which squares,
+  what the last move changed, and how safe the kings are. Point at any piece or square to read
+  what it does. After a checkmate, *Why is it checkmate?* shows it on the board.
 - **Parallel games.** Copy the position at any point and try something else, against the bot or
   moving both sides. The original waits, unchanged. Make as many as you like.
 - **Games that wait for you.** *New game* starts another one at any time. The game you leave is
   kept with its parallel games, moves and clocks; *Your games* takes you back to it.
 - **Your chess.com games.** Give your username once. Every finished game comes in, and new ones
   follow whenever the app is open. No password: chess.com publishes finished games.
+- **Rematch.** Pick someone you played on chess.com. Tabiya goes through their recent games, tells
+  you how they play and what they get wrong, and plays on as they do: their openings, their level,
+  their habits. The moves come from [Maia-3](https://github.com/CSSLab/maia3), a network that
+  learned from millions of games by people. *Play on* in a review does the same from any position.
 - **Review.** Paste a PGN anywhere in the app (Cmd+V), or drop files. Stockfish finds missed
   checkmates, blunders and missed chances. You get to find the better move before you see it.
   A quick look comes first, then a longer one in the background (Settings, Analysis).
@@ -50,10 +58,11 @@ Everything is in `~/.tabiya` (or `TABIYA_DATA_DIR`):
   finished, the analyses, your practice progress and history, and settings. Copy this file to back
   everything up.
 - `chatgpt.json`: the ChatGPT sign-in, readable only by you. Settings, Disconnect removes it.
+- `engines/maia3.onnx`: Maia, downloaded once (44 MB) when you first play against a person.
 
-The server listens on this computer only. Two things leave it: what you ask the coach (your question
-and the position it is about, sent to OpenAI), and your username when it looks for new games on
-chess.com.
+The server listens on this computer only. What leaves it: what you ask the coach (your question and
+the position it is about, sent to OpenAI), and usernames when it looks for games on chess.com, yours
+and those of the opponents you ask for a rematch.
 
 ## Development
 
@@ -67,7 +76,9 @@ npm run test:e2e    # plays in Chrome with a temporary data folder
 | Folder | What is in it |
 | --- | --- |
 | `server/` | Local server (Hono): database, chess.com games, ChatGPT sign-in and streaming |
-| `src/chess/`, `src/engine/`, `src/review/`, `src/bot/` | Rules, Stockfish, analysis, the bot |
+| `src/chess/`, `src/engine/`, `src/review/`, `src/bot/` | Rules, Stockfish and Maia, analysis, the bot |
+| `src/look/` | Ways to look at a position |
+| `src/rivals/` | Studying an opponent, and the rematch |
 | `src/data/` | Opening lessons, opening book, puzzles |
 | `src/play/`, `src/review/`, `src/practice/`, `src/games/`, `src/coach/`, `src/settings/` | Screens (React) |
 
@@ -77,6 +88,8 @@ npm run test:e2e    # plays in Chrome with a temporary data folder
 
 - [Stockfish](https://stockfishchess.org) 19 through
   [stockfish.js](https://github.com/nmrugg/stockfish.js), GPLv3
+- [Maia-3](https://github.com/CSSLab/maia3) by the CSSLab at the University of Toronto, GPLv3, run by
+  [ONNX Runtime](https://onnxruntime.ai), MIT
 - [Chessground](https://github.com/lichess-org/chessground) and
   [chessops](https://github.com/niklasf/chessops), GPLv3
 - [Lichess](https://database.lichess.org) puzzles and

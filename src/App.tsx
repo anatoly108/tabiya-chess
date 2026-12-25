@@ -6,6 +6,7 @@ import { catchUp as catchUpGames } from './play/saved.ts';
 import { PlayPage } from './play/PlayPage.tsx';
 import { PracticePage } from './practice/PracticePage.tsx';
 import { ReviewPage } from './review/ReviewPage.tsx';
+import { RivalsPage } from './rivals/RivalsPage.tsx';
 import { GamesPage } from './games/GamesPage.tsx';
 import { useImportAnywhere } from './games/ImportBox.tsx';
 import { SettingsPage } from './settings/SettingsPage.tsx';
@@ -112,7 +113,7 @@ export function App() {
           <span>Tabiya</span>
         </a>
         {PAGES.map(({ id: key, path, label, Icon }) => (
-          <Link key={key} to={path} className="rail-link" current={page === key}>
+          <Link key={key} to={path} className="rail-link" current={page === key || (page === 'rivals' && key === 'play')}>
             <Icon aria-hidden />
             <span>{label}</span>
           </Link>
@@ -124,6 +125,8 @@ export function App() {
           <ReviewPage key={id} id={id} />
         ) : page === 'practice' ? (
           <PracticePage key={id} deck={id} />
+        ) : page === 'rivals' ? (
+          <RivalsPage name={id} />
         ) : page === 'games' ? (
           <GamesPage />
         ) : page === 'settings' ? (

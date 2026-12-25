@@ -9,6 +9,7 @@ import { asCoachError } from './chatgpt/errors.ts';
 import { activeModel, chooseModel, disconnect, models, status } from './chatgpt/session.ts';
 import { gamesOf, monthsOf } from './chesscom.ts';
 import type { Database } from './db.ts';
+import { maia } from './engines.ts';
 
 const LOOPBACK = new Set(['127.0.0.1', 'localhost']);
 
@@ -54,6 +55,7 @@ const savedGame = z.object({
     opening: z.string().max(200).nullable(),
     user: color,
     elo: z.number(),
+    opponent: z.string().max(200).nullish(),
     fen: z.string().max(200),
     plies: z.number().int().nonnegative(),
     parallels: z.number().int().nonnegative(),
@@ -125,6 +127,18 @@ export function createApi(db: Database, port: number) {
   api.get('/api/chesscom/:name/:year/:month', async (c) => {
     const { name, year, month } = c.req.param();
     return c.json(await gamesOf(playerName.parse(name), `${year}/${month}`));
+  });
+
+  api.get('/api/players', (c) => c.json(db.listPlayers()));
+  api.put('/api/players/:name', async (c) =>
+    c.json(db.savePlayer(playerName.parse(c.req.param('name')), z.record(z.string(), z.unknown()).parse(await c.req.json()))),
+  );
+
+  // ---- Maia, the engine that plays like people ------------------------------------------------
+  api.get('/api/maia', (c) => c.json(maia.status()));
+  api.post('/api/maia', (c) => {
+    void maia.fetch();
+    return c.json(maia.status());
   });
 
   // ---- Practice ----------------------------------------------------------------------------

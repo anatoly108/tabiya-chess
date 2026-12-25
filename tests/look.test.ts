@@ -1,0 +1,153 @@
+import { describe, expect, it } from 'vitest';
+import { INITIAL_FEN, fenAfter, sanOf } from '../src/chess/core.ts';
+import { changePicture, controlPicture, kingPicture, loosePicture, pointAt, type Picture } from '../src/look/pictures.ts';
+import { withSpots, type Said } from '../src/ui/MoveName.tsx';
+
+const words = (said: Said) => said.map((part) => (typeof part === 'string' ? part : 'uci' in part ? sanOf(part.fen, part.uci) : part.text)).join('');
+const lines = ({ rows }: Picture) => rows.map(({ said }) => words(said));
+const marked = ({ squares }: Picture, mark: string) => Object.keys(squares).filter((s) => squares[s] === mark).sort();
+const arrows = ({ shapes }: Picture, kind: string) => shapes.filter((s) => s.kind === kind).map((s) => `${s.from}${s.to}`).sort();
+
+/** After 1.e4 e5 2.Nf3 Nc6 3.Bb5. */
+const SPANISH = fenAfter(INITIAL_FEN, ['e2e4', 'e7e5', 'g1f3', 'b8c6', 'f1b5']);
+
+describe('pointing at the board', () => {
+  it('says who attacks and protects a piece, and where it can go', () => {
+    const picture = pointAt(SPANISH, 'c6', 'white');
+    expect(words(picture.title!)).toBe('Their knight on c6');
+    expect(lines(picture).slice(0, 2)).toEqual(['Attacked by the bishop on b5.', 'Protected by the pawn on b7 and the pawn on d7.']);
+    expect(arrows(picture, 'threat')).toEqual(['b5c6']);
+    expect(arrows(picture, 'best')).toEqual(['b7c6', 'd7c6']);
+    // To d4 it trades itself for the knight that takes it, and on a5 or b4 nothing can touch it.
+    expect(marked(picture, 'go')).toEqual(expect.arrayContaining(['a5', 'b4', 'b8', 'e7']));
+    expect(lines(picture).at(-1)).toMatch(/lost\.$|go to\.$/);
+  });
+
+  it('warns of a piece that can be taken, also when the taker is worth less than what protects it', () => {
+    // The queen on h5 is attacked by the knight on f6 and protected by nothing.
+    const free = pointAt('rnbqkb1r/pppp1ppp/5n2/4p2Q/4P3/8/PPPP1PPP/RNB1KBNR w KQkq - 2 3', 'h5', 'white');
+    expect(lines(free)).toContain('It can be taken for free.');
+    // A rook attacked by a bishop: protected, but the trade costs two points.
+    const trade = pointAt('4k3/8/8/4b3/8/8/8/R4RK1 b - - 0 1', 'a1', 'white');
+    expect(lines(trade)).toContain('It can still be taken: the trade costs more than it gives.');
+  });
+
+  it('tells good captures, even trades and losing squares apart', () => {
+    // White knight e5: takes the free pawn on d7? No: queen protects. Takes f7: king protects.
+    const picture = pointAt('rnbqkbnr/pppp1ppp/8/4N3/4P3/8/PPPP1PPP/RNBQKB1R b KQkq - 0 3', 'e5', 'white');
+    expect(marked(picture, 'risk')).toEqual(expect.arrayContaining(['d7', 'f7', 'c6', 'g6']));
+    expect(marked(picture, 'go')).toEqual(expect.arrayContaining(['f3', 'd3', 'c4', 'g4']));
+    const hungry = pointAt('4k3/8/8/3r4/8/2N5/8/4K3 w - - 0 1', 'c3', 'white');
+    expect(marked(hungry, 'win')).toEqual(['d5']);
+    expect(lines(hungry)).toContain('Wins something on d5.');
+  });
+
+  it('says who controls an empty square', () => {
+    const picture = pointAt(SPANISH, 'd4', 'black');
+    expect(words(picture.title!)).toBe('D4, an empty square');
+    expect(lines(picture)).toEqual(['You control it with the pawn on e5 and the knight on c6.', 'They control it with the knight on f3.']);
+  });
+
+  it('works for a piece that may not move now, and when nobody is "you"', () => {
+    const checked = 'rnbqkbnr/ppppp1pp/8/5p1Q/4P3/8/PPPP1PPP/RNB1KBNR b KQkq - 1 2';
+    expect(lines(pointAt(checked, 'a7', null))).toContain('It has nowhere to go.');
+    expect(words(pointAt(checked, 'h5', null).title!)).toBe('White’s queen on h5');
+  });
+});
+
+describe('overviews', () => {
+  it('finds pieces that can be won and pieces nothing protects', () => {
+    // Black's bishop on g4 can be taken by the pawn. A knight or a pawn can go after the bishop on a5.
+    const picture = loosePicture('rn1qkbnr/ppp2ppp/3p4/B3p3/4P1b1/3P1P2/PPP3PP/RN1QKBNR b KQkq - 0 4', 'white');
+    expect(marked(picture, 'chance')).toEqual(['g4']);
+    expect(marked(picture, 'danger')).toEqual([]);
+    expect(marked(picture, 'bare')).toEqual(['a5']);
+    expect(lines(picture)).toEqual([
+      'Nothing of yours can be won right now.',
+      'They can lose the bishop on g4.',
+      'Not protected, and one move from being attacked: your bishop on a5.',
+    ]);
+    // Rooks at home have no protection either, but nothing is after them.
+    expect(loosePicture(INITIAL_FEN, 'white').squares).toEqual({});
+  });
+
+  it('counts who controls the board', () => {
+    const start = controlPicture(INITIAL_FEN, 'white');
+    expect(lines(start)[0]).toBe('You control 22 squares.');
+    expect(lines(start)[1]).toBe('They control 22 squares.');
+    expect(lines(start).at(-1)).toBe('In the centre it is level.');
+    const moved = controlPicture(fenAfter(INITIAL_FEN, ['e2e4']), 'white');
+    expect(lines(moved).at(-1)).toBe('In the centre you lead 1 to 0.');
+    expect(moved.squares['d5']).toBe('mine1');
+    expect(lines(controlPicture(fenAfter(INITIAL_FEN, ['e2e4']), null)).at(-1)).toBe('In the centre White leads 1 to 0.');
+  });
+
+  it('says what a move changed', () => {
+    const first = changePicture(INITIAL_FEN, 'e2e4', 'white');
+    expect(words(first.title!)).toBe('e4, your last move');
+    expect(lines(first)).toEqual(['Opens the way for the queen on d1 and the bishop on f1.']);
+    // The knight attacks e5, which is protected by nothing.
+    const attack = changePicture(fenAfter(INITIAL_FEN, ['e2e4', 'e7e5']), 'g1f3', 'white');
+    expect(lines(attack)[0]).toBe('Now attacks the pawn on e5.');
+    expect(marked(attack, 'chance')).toEqual(['e5']);
+    const save = changePicture(fenAfter(INITIAL_FEN, ['e2e4', 'e7e5', 'g1f3']), 'b8c6', 'white');
+    expect(lines(save)).toContain('Gets the pawn on e5 out of danger.');
+    expect(lines(changePicture('4k2r/8/8/8/8/8/8/4K3 b k - 0 1', 'e8g8', 'black'))[0]).toContain('The king goes into hiding');
+    expect(lines(changePicture('4k3/8/8/3p4/4P3/8/8/4K3 w - - 0 1', 'e4d5', 'white'))).toEqual(['Takes the pawn.', 'Gets the pawn on d5 out of danger.']);
+    // A knight that stops protecting its bishop leaves it to be taken.
+    const leaves = changePicture('4k3/8/8/8/1q6/8/3N4/1B4K1 w - - 0 1', 'd2f3', 'black');
+    expect(lines(leaves).join(' ')).toContain('Leaves the bishop on b1 to be taken.');
+  });
+});
+
+describe('kings', () => {
+  it('counts the ways out, and warns of the back rank', () => {
+    const picture = kingPicture('6k1/5ppp/8/8/8/8/5PP1/3R2K1 b - - 0 1', 'black');
+    expect(lines(picture)).toEqual([
+      'Your king has 2 ways out.',
+      'It cannot leave the back rank, so a check there from a rook or a queen can be checkmate.',
+      'Their king has 3 ways out.',
+    ]);
+    expect(marked(picture, 'out')).toEqual(['f1', 'f8', 'h1', 'h2', 'h8']);
+    expect(lines(kingPicture('6rk/6pp/8/8/8/8/8/4K3 b - - 0 1', null))[0]).toBe('White’s king has 5 ways out.');
+    expect(lines(kingPicture('6rk/6pp/8/8/8/8/8/4K3 b - - 0 1', null))[1]).toContain('Black’s king has nowhere to go.');
+  });
+
+  it('explains the scholar’s mate', () => {
+    const picture = kingPicture('r1bqkb1r/pppp1Qpp/2n2n2/4p3/2B1P3/8/PPPP1PPP/RNB1K1NR b KQkq - 0 4', 'white');
+    expect(words(picture.title!)).toBe('Why it is checkmate');
+    expect(lines(picture)).toEqual([
+      'Check from the queen on f7.',
+      'The king cannot take it: the bishop on c4 protects it.',
+      'Nothing can take the queen.',
+      'E7 is covered.',
+      'Its own queen on d8 and bishop on f8 are in its way.',
+    ].map((line) => (line.startsWith('Its own') ? expect.stringMatching(/^Its own .* are in its way\.$/) : line)));
+  });
+
+  it('explains a back-rank mate and a smothered one', () => {
+    const back = lines(kingPicture('3R2k1/5ppp/8/8/8/8/8/4K3 b - - 0 1', null));
+    expect(back[0]).toBe('Check from the rook on d8.');
+    expect(back[1]).toBe('Nothing can take the rook, and nothing can step in between.');
+    expect(back.at(-1)).toContain('in its way');
+    const smothered = lines(kingPicture('6rk/5Npp/8/8/8/8/8/4K3 b - - 0 1', null));
+    expect(smothered).toEqual(['Check from the knight on f7.', 'Nothing can take the knight.', expect.stringContaining('in its way')]);
+  });
+
+  it('says why a pinned piece cannot help', () => {
+    const picture = lines(kingPicture('4R1k1/5qpp/8/8/2B5/8/8/4K3 b - - 0 1', null));
+    expect(picture).toEqual([
+      'Check from the rook on e8.',
+      'The queen on f7 cannot take it without giving up the king.',
+      '2 squares next to it are covered.',
+      expect.stringMatching(/^Its own .*queen on f7.* are in its way\.$/),
+    ]);
+  });
+});
+
+describe('squares in a sentence', () => {
+  it('finds them together with the piece, and leaves moves alone', () => {
+    expect(withSpots('Attacks the knight on c6 and h7.')).toEqual(['Attacks the ', { text: 'knight on c6', squares: ['c6'] }, ' and ', { text: 'h7', squares: ['h7'] }, '.']);
+    expect(withSpots('Nf3 exd5 O-O')).toEqual(['Nf3 exd5 O-O']);
+  });
+});

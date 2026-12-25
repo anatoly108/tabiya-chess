@@ -5,14 +5,15 @@ import {
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { CoachPanel } from '../coach/CoachPanel.tsx';
 import { contextKey, type CoachContext } from '../coach/facts.ts';
-import { FULL_STRENGTH, levelFor } from '../bot/bot.ts';
 import { INITIAL_FEN, opposite, parseSanLine, positionFromFen, turnOf, type Color } from '../chess/core.ts';
 import { epds, fenAt, lastFen, moveLabel, type GameEnd, type GameLine } from '../chess/game.ts';
-import { describe, describeMove, loosePieces, passMove, scan, type MoveFacts, type Previous } from '../chess/tactics.ts';
+import { describe, describeMove, type Previous } from '../chess/tactics.ts';
 import { liveEngine } from '../engine/browser.ts';
+import { LookCard } from '../look/LookCard.tsx';
+import { WhyMate } from '../look/WhyMate.tsx';
 import { navigate } from '../state/router.ts';
 import { Board, type Shape } from '../ui/Board.tsx';
-import { Switch, ask, copyText, pgnFileName, saveFile, toast, useKeys } from '../ui/bits.tsx';
+import { Switch, ask, copyText, letGo, pgnFileName, saveFile, toast, useKeys } from '../ui/bits.tsx';
 import { MoveName, stopPointing, usePointed } from '../ui/MoveName.tsx';
 import { MoveList, PlayerStrip, StepButtons } from '../ui/table.tsx';
 import { useClocks } from './clock.ts';
@@ -20,7 +21,7 @@ import { SavedGames } from './SavedGames.tsx';
 import { endGame, keepMove, leaveGame, offerDraw, store, switchGame, takeBack, userMove, worthKeeping } from './controller.ts';
 import { loadBook, nextInLine, noteAt } from './openings.ts';
 import { deal, useBook } from './SetupView.tsx';
-import { activeGame, botName, floorOf, sessionPgn, sharedMoves, usePlay, type LiveGame, type Session } from './store.ts';
+import { activeGame, botName, floorOf, opponentOf, sessionPgn, sharedMoves, usePlay, type LiveGame, type Session } from './store.ts';
 
 type Tool = 'none' | 'look' | 'ask' | 'games';
 /** `line` is what the engine expects after the move. */
@@ -45,7 +46,6 @@ export function GameView({ session }: { session: Session }) {
   const [flipped, setFlipped] = useState(false);
   const [tool, setTool] = useState<Tool>('none');
   const [hint, setHint] = useState<Hint | null>(null);
-  const [shown, setShown] = useState<MoveFacts[] | null>(null);
   const preview = usePointed((s) => s.move);
   const orientation = flipped ? opposite(session.user) : session.user;
 
@@ -57,7 +57,6 @@ export function GameView({ session }: { session: Session }) {
   // Anything drawn for one position makes no sense in the next.
   useEffect(() => {
     setHint(null);
-    setShown(null);
     stopPointing();
   }, [fen, game.id]);
 
@@ -70,7 +69,6 @@ export function GameView({ session }: { session: Session }) {
 
   const shapes: Shape[] = [];
   if (preview) shapes.push({ from: preview.uci.slice(0, 2), to: preview.uci.slice(2, 4), kind: preview.kind });
-  else if (shown) for (const m of shown) shapes.push({ from: m.from, to: m.to, kind: turnOf(fen) === session.user ? 'hint' : 'threat' });
   else if (pause?.kind === 'left-line') shapes.push({ from: line.plies.at(-1)!.uci.slice(2, 4), kind: 'played' });
   else if (pause?.kind === 'blunder') shapes.push({ from: line.plies.at(-1)!.uci.slice(2, 4), kind: 'threat' });
   else if (showing) shapes.push({ from: lessonMove.uci.slice(0, 2), to: lessonMove.uci.slice(2, 4), kind: 'best' });
@@ -79,7 +77,6 @@ export function GameView({ session }: { session: Session }) {
 
   const askHint = async () => {
     if (tool === 'look') setTool('none');
-    setShown(null);
     if (hint && hint.fen === fen) return setHint({ ...hint, step: 2 });
     if (lessonMove) {
       usePlay.getState().patchGame(game.id, { clean: false });
@@ -132,13 +129,14 @@ export function GameView({ session }: { session: Session }) {
     played: null,
     best: null,
   };
+  const opponent = opponentOf(session.setup);
   const strip = (color: Color) => {
     const you = color === session.user;
     return (
       <PlayerStrip
         color={color}
-        name={you ? 'You' : 'Stockfish'}
-        detail={you ? null : session.setup.elo >= FULL_STRENGTH ? 'Full strength' : `${levelFor(session.setup.elo).name}, ${session.setup.elo}`}
+        name={you ? 'You' : opponent.name}
+        detail={you ? null : opponent.detail}
         fen={fen}
         clock={clocks?.[color] ?? null}
         active={!game.end && turn === color}
@@ -237,7 +235,7 @@ export function GameView({ session }: { session: Session }) {
                   </div>
                 </div>
               )}
-              {tool === 'look' && !pause && !game.end && <LookCard fen={fen} user={session.user} onShow={setShown} />}
+              {tool === 'look' && !(live && pause) && <LookCard fen={fen} user={session.user} last={moveBefore(line, ply)} />}
             </div>
             <MoveList
               line={line}
@@ -254,11 +252,12 @@ export function GameView({ session }: { session: Session }) {
           <div className="tool-row">
             <button onClick={takeBack} disabled={count <= floorOf(session, game) && !game.end}><Undo2 aria-hidden />Take back</button>
             <button onClick={() => void askHint()} disabled={!usersTurn || !live || !!pause || !!showing}><Lightbulb aria-hidden />Hint</button>
-            <button aria-pressed={tool === 'look'} onClick={() => { setTool(tool === 'look' ? 'none' : 'look'); setShown(null); setHint(null); }} disabled={!!game.end}><Eye aria-hidden />Look</button>
+            <button aria-pressed={tool === 'look'} onClick={() => { setTool(tool === 'look' ? 'none' : 'look'); setHint(null); }}><Eye aria-hidden />Look</button>
             <button aria-pressed={tool === 'ask'} onClick={() => setTool(tool === 'ask' ? 'none' : 'ask')}><MessageCircleQuestion aria-hidden />Ask</button>
             <button onClick={() => switchGame(usePlay.getState().split)} title="Copy this position and play it separately"><GitFork aria-hidden />Parallel</button>
             <MoreMenu
               game={game}
+              opponent={opponent.name}
               onFlip={() => setFlipped(!flipped)}
               onResign={() => void resign()}
               onCopy={() => void copyText(sessionPgn(session, game, opening), 'PGN copied')}
@@ -298,7 +297,7 @@ function GameTabs({ session }: { session: Session }) {
       {session.order.map((id) => {
         const game = session.games[id]!;
         return (
-          <button key={id} role="tab" aria-selected={id === session.active} onClick={() => switchGame(() => usePlay.getState().switchTo(id))}>
+          <button key={id} role="tab" aria-selected={id === session.active} onClick={(event) => { letGo(event); switchGame(() => usePlay.getState().switchTo(id)); }}>
             {game.parent && <GitFork aria-hidden />}
             {game.name}
           </button>
@@ -441,67 +440,6 @@ function PauseCard({ session }: { session: Session }) {
   );
 }
 
-/** Checks, captures, attacks: the scan worth doing before every move. */
-function LookCard({ fen, user, onShow }: { fen: string; user: Color; onShow: (moves: MoveFacts[] | null) => void }) {
-  const pos = useMemo(() => positionFromFen(fen), [fen]);
-  // Nobody can skip a turn while in check, so there is nothing to scan for the other side then.
-  const checked = pos.isCheck() ? (pos.turn === user ? 'you' : 'them') : null;
-  const mine = useMemo(() => {
-    const view = pos.turn === user ? pos : passMove(pos);
-    return view ? scan(view) : null;
-  }, [pos, user]);
-  const theirs = useMemo(() => {
-    const view = pos.turn === user ? passMove(pos) : pos;
-    return view ? scan(view) : null;
-  }, [pos, user]);
-  const loose = useMemo(() => loosePieces(pos, user), [pos, user]);
-  const [open, setOpen] = useState<string | null>(null);
-  useEffect(() => setOpen(null), [fen]);
-
-  const row = (key: string, label: string, moves: MoveFacts[]) => (
-    <button
-      className={open === key ? 'on' : ''}
-      aria-pressed={open === key}
-      disabled={!moves.length}
-      onClick={() => {
-        setOpen(open === key ? null : key);
-        onShow(open === key ? null : moves);
-      }}
-    >
-      <b>{moves.length}</b> {moves.length === 1 ? label.slice(0, -1) : label}
-    </button>
-  );
-  const winning = (moves: MoveFacts[]) => moves.filter((m) => m.gain > 0);
-  return (
-    <div className="card look">
-      <h3>Before you move</h3>
-      {checked && <p>{checked === 'you' ? 'You are in check. Move the king, block, or take the attacker.' : 'They are in check and have to answer it.'}</p>}
-      {mine && (
-        <div className="look-row" aria-label="Your options">
-          <span>You</span>
-          {row('checks', 'checks', mine.checks)}
-          {row('captures', 'captures', mine.captures)}
-          {row('attacks', 'attacks', mine.attacks)}
-        </div>
-      )}
-      {theirs && (
-        <div className="look-row" aria-label="Their options">
-          <span>Them</span>
-          {row('their-checks', 'checks', theirs.checks)}
-          {row('their-captures', 'captures', theirs.captures)}
-        </div>
-      )}
-      <p className="hint">
-        {loose.length
-          ? `In danger: your ${loose.map((p) => `${p.role} on ${p.square}`).join(', ')}.`
-          : theirs && winning(theirs.captures).length === 0
-            ? 'None of your pieces can be won right now.'
-            : ''}
-      </p>
-    </div>
-  );
-}
-
 const REASONS: Record<GameEnd['reason'], string> = {
   checkmate: 'by checkmate',
   resignation: 'by resignation',
@@ -551,6 +489,7 @@ function ResultCard({
       <h2>{title}</h2>
       <p>{REASONS[end.reason]}</p>
       <button className="button primary" onClick={() => void review()} disabled={busy || !worthKeeping(game)}>Review game</button>
+      {end.reason === 'checkmate' && <WhyMate fen={lastFen(game.line)} user={session.user} />}
       <div className="row">
         {!game.parent && (
           <>
@@ -566,12 +505,14 @@ function ResultCard({
 
 function MoreMenu({
   game,
+  opponent,
   onFlip,
   onResign,
   onCopy,
   onSave,
 }: {
   game: LiveGame;
+  opponent: string;
   onFlip: () => void;
   onResign: () => void;
   onCopy: () => void;
@@ -596,7 +537,7 @@ function MoreMenu({
     action();
   };
   const draw = async () => {
-    if (!(await offerDraw())) toast('Stockfish wants to play on.');
+    if (!(await offerDraw())) toast(`${opponent} wants to play on.`);
   };
   const running = !game.end && !game.both;
   return (

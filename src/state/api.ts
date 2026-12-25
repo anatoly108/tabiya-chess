@@ -6,6 +6,7 @@ import type {
   CoachStatus,
   Color,
   DoneExercise,
+  EngineStatus,
   FinishedGame,
   GameSummary,
   Mistake,
@@ -14,6 +15,7 @@ import type {
   ReviewUpdate,
   SavedGame,
   StoredGame,
+  StudiedPlayer,
 } from '../../shared/types.ts';
 
 export class ApiError extends Error {
@@ -52,6 +54,10 @@ export const api = {
   chessComMonths: (name: string) => call<string[]>('GET', `/api/chesscom/${encodeURIComponent(name)}`),
   chessComGames: (name: string, month: string) =>
     call<FinishedGame[]>('GET', `/api/chesscom/${encodeURIComponent(name)}/${month}`),
+  players: () => call<StudiedPlayer[]>('GET', '/api/players'),
+  savePlayer: (name: string, study: unknown) => call<StudiedPlayer>('PUT', `/api/players/${encodeURIComponent(name)}`, study),
+  maia: () => call<EngineStatus>('GET', '/api/maia'),
+  fetchMaia: () => call<EngineStatus>('POST', '/api/maia'),
   mistakes: () => call<Mistake[]>('GET', '/api/mistakes'),
   attempt: (id: string, solved: boolean) =>
     call<{ box: number; dueAt: number }>('POST', `/api/mistakes/${id}/attempt`, { solved }),

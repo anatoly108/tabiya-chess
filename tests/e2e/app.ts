@@ -21,7 +21,7 @@ const freePort = () =>
  * Every worker has the app to itself, with an empty data folder: tests never touch the user's own
  * games, and never spend time analysing each other's.
  */
-export const test = base.extend<object, { app: string }>({
+export const test = base.extend<{ empty: void }, { app: string }>({
   app: [
     async ({}, use) => {
       const data = mkdtempSync(join(tmpdir(), 'tabiya-e2e-'));
@@ -42,6 +42,15 @@ export const test = base.extend<object, { app: string }>({
       rmSync(data, { recursive: true, force: true });
     },
     { scope: 'worker' },
+  ],
+  // The games of the test before would turn up in this one.
+  empty: [
+    async ({ app }, use) => {
+      const games = (await fetch(`${app}/api/games`).then((r) => r.json())) as { id: string }[];
+      for (const { id } of games) await fetch(`${app}/api/games/${id}`, { method: 'DELETE', headers: { origin: app } });
+      await use();
+    },
+    { auto: true },
   ],
   baseURL: async ({ app }, use) => use(app),
 });

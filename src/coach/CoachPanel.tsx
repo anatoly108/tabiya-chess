@@ -3,7 +3,7 @@ import { Fragment, useEffect, useMemo, useRef, useState } from 'react';
 import type { CoachErrorCode } from '../../shared/types.ts';
 import { fenAfter, sanOf } from '../chess/core.ts';
 import { Link } from '../ui/bits.tsx';
-import { MoveName } from '../ui/MoveName.tsx';
+import { MoveName, Say } from '../ui/MoveName.tsx';
 import { questionFor, type CoachContext } from './facts.ts';
 import { moveReader, type LinkedMove } from './links.ts';
 import { EMPTY_THREAD, useCoach } from './store.ts';
@@ -171,7 +171,7 @@ function Answer({
         const body = paragraph.slice(remember?.[0].length ?? bullet?.[0].length ?? 0);
         const content = read(body.replaceAll('**', '').replaceAll('`', '')).map((piece, j) =>
           typeof piece === 'string' ? (
-            piece
+            <Say key={j} said={piece} />
           ) : (
             <MoveName key={j} move={{ fen: piece.before, uci: piece.uci }} onPlay={onPlay && (() => onPlay(piece))}>
               {piece.text}

@@ -1,0 +1,66 @@
+import { ArrowRight } from 'lucide-react';
+import { useState } from 'react';
+import { FULL_STRENGTH, levelFor } from '../bot/bot.ts';
+import type { Color } from '../chess/core.ts';
+import type { GameLine } from '../chess/game.ts';
+import { prepareMaia } from '../engine/people.ts';
+import { leaveGame } from '../play/controller.ts';
+import { usePlay } from '../play/store.ts';
+import { navigate } from '../state/router.ts';
+import { useSettings, type Setup } from '../state/settings.ts';
+import { Dialog } from '../ui/bits.tsx';
+import { MaiaProgress, type MaiaState } from './MaiaProgress.tsx';
+import { myRating, studyOf, useRivals } from './store.ts';
+
+/** Asks who to play a position out against, and starts that game. */
+export function PlayOn({ from, color, opponent, onClose }: { from: GameLine; color: Color; opponent: string | null; onClose: () => void }) {
+  const { setup } = useSettings((s) => s.settings);
+  const [busy, setBusy] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const progress = useRivals((s) => s.progress);
+  const rating = myRating();
+
+  const begin = (kind: string, choose: () => Promise<Partial<Setup>>) => async () => {
+    setBusy(kind);
+    setError(null);
+    try {
+      const chosen = await choose();
+      if (!(await leaveGame())) return setBusy(null);
+      usePlay.getState().start({ ...setup, color, openings: [], guide: 'off', ...chosen }, null, { user: color, line: from });
+      navigate('/');
+    } catch (e) {
+      setError((e as Error).message);
+      setBusy(null);
+    }
+  };
+  const option = (kind: string, title: string, about: string, choose: () => Promise<Partial<Setup>>) => (
+    <button className="choice" onClick={() => void begin(kind, choose)()} disabled={busy !== null}>
+      <span>
+        <strong>{title}</strong>
+        <small>{busy === kind ? (progress ? 'Looking at how they play' : 'One moment') : about}</small>
+      </span>
+      <ArrowRight aria-hidden />
+    </button>
+  );
+  const waiting: MaiaState = { ready: false, error: null, retry: () => undefined };
+  return (
+    <Dialog title="Play on from here" onClose={onClose}>
+      <p>You have {color === 'white' ? 'White' : 'Black'}. Who takes the other side?</p>
+      <div className="play-on">
+        {opponent &&
+          option('rival', opponent, 'With their habits, at their level', async () => {
+            const [study] = await Promise.all([studyOf(opponent).then((known) => known ?? useRivals.getState().study(opponent)), prepareMaia()]);
+            const theirs = study.rating ?? rating;
+            return { bot: 'person', rating: theirs, rival: { name: study.name, rating: theirs } };
+          })}
+        {option('person', 'Maia', `Plays like the people you meet, about ${rating}`, async () => {
+          await prepareMaia();
+          return { bot: 'person', rating };
+        })}
+        {option('stockfish', 'Stockfish', setup.elo >= FULL_STRENGTH ? 'Full strength' : `${levelFor(setup.elo).name}, ${setup.elo}, as in your last game`, async () => ({ bot: 'stockfish' }))}
+      </div>
+      {busy && busy !== 'stockfish' && <MaiaProgress maia={waiting} />}
+      {error && <p className="field-error" role="alert">{error}</p>}
+    </Dialog>
+  );
+}

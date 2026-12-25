@@ -1,13 +1,17 @@
-import { ArrowLeft, BookOpen, Check, ChevronRight, Search, Shuffle } from 'lucide-react';
+import { ArrowLeft, BookOpen, Check, ChevronRight, Search, Shuffle, Swords } from 'lucide-react';
 import { useEffect, useMemo, useState } from 'react';
 import { FULL_STRENGTH, MIN_ELO, levelFor } from '../bot/bot.ts';
 import { INITIAL_FEN, opposite, parseSanLine, type Color } from '../chess/core.ts';
 import type { Book, OpeningName } from '../chess/book.ts';
-import { extend, fenAt, newLine } from '../chess/game.ts';
+import { extend, newLine } from '../chess/game.ts';
 import { lessonById, type Lesson } from '../data/repertoire.ts';
 import { useSettings, type Clock, type Guide, type Setup } from '../state/settings.ts';
-import { Board, PieceIcon } from '../ui/Board.tsx';
-import { Segmented, Switch } from '../ui/bits.tsx';
+import { MaiaProgress, useMaiaFor } from '../rivals/MaiaProgress.tsx';
+import { useLibrary } from '../state/library.ts';
+import { opponentsIn } from '../rivals/met.ts';
+import { PieceIcon } from '../ui/Board.tsx';
+import { Link, Segmented, Switch } from '../ui/bits.tsx';
+import { LinePreview } from '../ui/LinePreview.tsx';
 import { play } from '../ui/sound.ts';
 import { SavedGames } from './SavedGames.tsx';
 import { useSaved } from './saved.ts';
@@ -60,9 +64,16 @@ export function SetupView() {
   const only = setup.openings.length === 1 ? setup.openings[0]! : null;
   const shown = hovered ?? only ?? (picking ? (setup.openings.at(-1) ?? null) : null);
   const target = useMemo(() => (shown ? targetFor(shown, book) : null), [shown, book]);
+  const line = useMemo(() => {
+    const moves = target ? parseSanLine(INITIAL_FEN, target.moves) : null;
+    return extend(newLine(), moves?.map((m) => m.uci) ?? []);
+  }, [target]);
   const side: Color =
     setup.color !== 'random' ? setup.color : target?.lesson ? opposite(target.lesson.bot) : 'white';
   const level = levelFor(setup.elo);
+  const maia = useMaiaFor(setup.bot === 'person');
+  const games = useLibrary((s) => s.games);
+  const met = useMemo(() => opponentsIn(games).length, [games]);
   const lesson = only ? lessonById(only) : undefined;
 
   const begin = () => {
@@ -80,7 +91,7 @@ export function SetupView() {
   return (
     <div className="stage">
       <section className="table">
-        <PreviewBoard target={target} orientation={side} />
+        <LinePreview line={line} orientation={side} label="Opening preview"><span className="done">The board is set.</span></LinePreview>
       </section>
       <aside className="panel">
         {browsing ? (
@@ -157,43 +168,56 @@ export function SetupView() {
 
               <fieldset>
                 <legend>Opponent</legend>
-                <div className="level">
-                  <strong>{level.name}</strong>
-                  <span>{setup.elo >= FULL_STRENGTH ? 'no limits' : `about ${setup.elo}`}</span>
-                </div>
-                <input
-                  type="range"
-                  aria-label="Strength"
-                  aria-valuetext={`${level.name}, about ${setup.elo}`}
-                  min={MIN_ELO}
-                  max={FULL_STRENGTH}
-                  step={100}
-                  value={setup.elo}
-                  onChange={(event) => changeSetup({ elo: Number(event.target.value) })}
-                  style={{ '--fill': `${((setup.elo - MIN_ELO) / (FULL_STRENGTH - MIN_ELO)) * 100}%` } as React.CSSProperties}
-                />
-                <p className="hint">{level.about}</p>
                 <Segmented
-                  label="Style"
-                  value={setup.style}
-                  onChange={(style) => changeSetup({ style })}
+                  label="Kind of opponent"
+                  value={setup.bot}
+                  onChange={(bot) => changeSetup({ bot })}
                   options={[
-                    { value: 'balanced', label: 'Balanced' },
-                    { value: 'attacking', label: 'Attacking' },
-                    { value: 'solid', label: 'Solid' },
+                    { value: 'stockfish', label: 'Stockfish' },
+                    { value: 'person', label: 'Like a person' },
                   ]}
                 />
+                {setup.bot === 'person' ? (
+                  <>
+                    <div className="level">
+                      <strong>{setup.rating}</strong>
+                      <span>on chess.com</span>
+                    </div>
+                    <Strength label="Rating" min={300} max={2400} step={50} value={setup.rating} said={`${setup.rating} on chess.com`} onChange={(rating) => changeSetup({ rating })} />
+                    <p className="hint">Maia learned from millions of games between people. It plays the moves players with this rating choose, good and bad.</p>
+                    <MaiaProgress maia={maia} />
+                  </>
+                ) : (
+                  <>
+                    <div className="level">
+                      <strong>{level.name}</strong>
+                      <span>{setup.elo >= FULL_STRENGTH ? 'no limits' : `about ${setup.elo}`}</span>
+                    </div>
+                    <Strength label="Strength" min={MIN_ELO} max={FULL_STRENGTH} step={100} value={setup.elo} said={`${level.name}, about ${setup.elo}`} onChange={(elo) => changeSetup({ elo })} />
+                    <p className="hint">{level.about}</p>
+                    <Segmented
+                      label="Style"
+                      value={setup.style}
+                      onChange={(style) => changeSetup({ style })}
+                      options={[
+                        { value: 'balanced', label: 'Balanced' },
+                        { value: 'attacking', label: 'Attacking' },
+                        { value: 'solid', label: 'Solid' },
+                      ]}
+                    />
+                  </>
+                )}
+                <Link to="/rivals" className="choice">
+                  <Swords aria-hidden />
+                  <span>
+                    <strong>Rematch someone from chess.com</strong>
+                    <small>{met ? `One of the ${met} people you met there, or anybody else` : 'Their openings, their level, their habits'}</small>
+                  </span>
+                  <ChevronRight aria-hidden />
+                </Link>
               </fieldset>
 
-              <fieldset>
-                <legend>Time</legend>
-                <Segmented
-                  label="Time"
-                  value={CLOCKS.find((c) => c.clock?.initial === setup.clock?.initial && c.clock?.increment === setup.clock?.increment)?.value ?? 'none'}
-                  onChange={(value) => changeSetup({ clock: CLOCKS.find((c) => c.value === value)!.clock })}
-                  options={CLOCKS.map(({ value, label }) => ({ value, label }))}
-                />
-              </fieldset>
+              <TimeChoice />
 
               <Switch checked={setup.alarm} onChange={(alarm) => changeSetup({ alarm })}>
                 <strong>Blunder alarm</strong>
@@ -201,7 +225,7 @@ export function SetupView() {
               </Switch>
             </div>
             <div className="panel-foot">
-              <button className="button primary big" onClick={begin} disabled={setup.openings.some((k) => k.startsWith('book:')) && !book}>
+              <button className="button primary big" onClick={begin} disabled={(setup.openings.some((k) => k.startsWith('book:')) && !book) || (setup.bot === 'person' && !maia.ready)}>
                 Start game
               </button>
             </div>
@@ -212,40 +236,32 @@ export function SetupView() {
   );
 }
 
-/** Plays the opening on the board, over and over, so its shape sinks in before the game. */
-function PreviewBoard({ target, orientation }: { target: Target | null; orientation: Color }) {
-  const line = useMemo(() => {
-    const moves = target ? parseSanLine(INITIAL_FEN, target.moves) : null;
-    return extend(newLine(), moves?.map((m) => m.uci) ?? []);
-  }, [target]);
-  const [ply, setPly] = useState(0);
-  const last = line.plies.length;
-  const still = matchMedia('(prefers-reduced-motion: reduce)').matches;
-
-  useEffect(() => setPly(still ? last : 0), [line, still, last]);
-  useEffect(() => {
-    if (!last || still) return;
-    const timer = setTimeout(() => setPly(ply >= last ? 0 : ply + 1), ply >= last ? 2600 : ply === 0 ? 500 : 750);
-    return () => clearTimeout(timer);
-  }, [ply, last, still]);
-
-  const at = Math.min(ply, last);
+function Strength({ label, said, onChange, ...range }: { label: string; said: string; min: number; max: number; step: number; value: number; onChange: (value: number) => void }) {
   return (
-    <div className="preview">
-      <Board fen={fenAt(line, at)} orientation={orientation} lastMove={line.plies[at - 1]?.uci ?? null} label="Opening preview" />
-      <p className="preview-line" aria-live="off">
-        {target ? (
-          line.plies.map((move, i) => (
-            <span key={i} className={i < at ? 'done' : ''}>
-              {i % 2 === 0 && <i>{i / 2 + 1}.</i>}
-              {move.san}
-            </span>
-          ))
-        ) : (
-          <span className="done">The board is set.</span>
-        )}
-      </p>
-    </div>
+    <input
+      type="range"
+      aria-label={label}
+      aria-valuetext={said}
+      {...range}
+      onChange={(event) => onChange(Number(event.target.value))}
+      style={{ '--fill': `${((range.value - range.min) / (range.max - range.min)) * 100}%` } as React.CSSProperties}
+    />
+  );
+}
+
+export function TimeChoice() {
+  const { clock } = useSettings((s) => s.settings.setup);
+  const changeSetup = useSettings((s) => s.changeSetup);
+  return (
+    <fieldset>
+      <legend>Time</legend>
+      <Segmented
+        label="Time"
+        value={CLOCKS.find((c) => c.clock?.initial === clock?.initial && c.clock?.increment === clock?.increment)?.value ?? 'none'}
+        onChange={(value) => changeSetup({ clock: CLOCKS.find((c) => c.value === value)!.clock })}
+        options={CLOCKS.map(({ value, label }) => ({ value, label }))}
+      />
+    </fieldset>
   );
 }
 

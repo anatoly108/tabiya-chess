@@ -56,6 +56,8 @@ export type GameSummary = {
   plies: number;
   /** The side the user played, when known. */
   side: Color | null;
+  /** What the players were rated in the game's headers. */
+  ratings: { white: number | null; black: number | null };
   reviewed: boolean;
   /** How hard Stockfish looked: positions per move, in thousands. 0 before the first analysis. */
   strength: number;
@@ -70,7 +72,7 @@ export type StoredGame = GameSummary & {
   review: unknown;
 };
 
-export type NewGame = Omit<GameSummary, 'id' | 'addedAt' | 'reviewed' | 'strength' | 'accuracy' | 'counts'> & {
+export type NewGame = Omit<GameSummary, 'id' | 'addedAt' | 'reviewed' | 'strength' | 'accuracy' | 'counts' | 'ratings'> & {
   pgn: string;
   /** Players, date and moves. The same game imported twice is recognised by this. */
   identity: string;
@@ -135,10 +137,28 @@ export type SavedGame = {
     opening: string | null;
     user: Color;
     elo: number;
+    /** Who the opponent is, when it is not Stockfish. */
+    opponent?: string | null | undefined;
     fen: string;
     plies: number;
     end: { winner: Color | null; reason: string } | null;
     /** How many parallel games there are besides the original. */
     parallels: number;
   };
+};
+
+/** An engine file that is fetched when it is first needed. Sizes are in bytes. */
+export type EngineStatus = {
+  state: 'missing' | 'downloading' | 'ready' | 'failed';
+  done: number;
+  total: number;
+  error?: string;
+};
+
+/** A chess.com player whose games have been studied, for a rematch here. */
+export type StudiedPlayer = {
+  name: string;
+  studiedAt: number;
+  /** Its shape belongs to src/rivals. */
+  study: unknown;
 };

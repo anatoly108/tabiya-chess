@@ -7,7 +7,7 @@ import { turnOf } from '../chess/core.ts';
 import { epds, fenAt, lastFen } from '../chess/game.ts';
 import { api } from '../state/api.ts';
 import { loadBook } from './openings.ts';
-import { activeGame, floorOf, usePlay, type Session } from './store.ts';
+import { activeGame, botName, floorOf, usePlay, type Session } from './store.ts';
 
 type SavedStore = {
   games: SavedGame[];
@@ -41,6 +41,9 @@ function begun(session: Session): boolean {
   return session.order.length > 1 || root.line.plies.length - floor >= first;
 }
 
+/** Nothing for Stockfish, whose level is told by its rating. */
+const opponentNote = ({ setup }: Session) => (setup.rival || setup.bot === 'person' ? botName(setup) : null);
+
 async function describe(session: Session): Promise<SavedGame['about']> {
   const { line, end } = activeGame(session);
   const book = await loadBook().catch(() => null);
@@ -48,6 +51,7 @@ async function describe(session: Session): Promise<SavedGame['about']> {
     opening: book?.nameOf(epds(line))?.name ?? null,
     user: session.user,
     elo: session.setup.elo,
+    opponent: opponentNote(session),
     fen: lastFen(line),
     plies: line.plies.length,
     parallels: session.order.length - 1,

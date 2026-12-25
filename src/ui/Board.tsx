@@ -3,11 +3,13 @@ import type { Api } from '@lichess-org/chessground/api';
 import type { DrawShape } from '@lichess-org/chessground/draw';
 import type { Key } from '@lichess-org/chessground/types';
 import { chessgroundDests } from 'chessops/compat';
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type PointerEvent } from 'react';
 import '@lichess-org/chessground/assets/chessground.base.css';
 import { positionFromFen, turnOf, type Color, type Role } from '../chess/core.ts';
 import { makePly } from '../chess/game.ts';
+import { useLook } from '../look/store.ts';
 import { useSettings } from '../state/settings.ts';
+import { usePointed } from './MoveName.tsx';
 
 export type ArrowKind = 'best' | 'played' | 'hint' | 'threat' | 'idea' | 'quiet';
 export type Shape = { from: string; to?: string; kind: ArrowKind };
@@ -72,6 +74,10 @@ export function Board({
   const [syncs, setSyncs] = useState(0);
   const [promotion, setPromotion] = useState<{ from: string; to: string } | null>(null);
   const { coordinates, showMoves } = useSettings((s) => s.settings);
+  const spot = usePointed((s) => s.spot);
+  // A picture belongs to one position. While another one is on the board, there is nothing to draw.
+  const picture = useLook((s) => (s.picture?.fen === fen ? s.picture : null));
+  const looking = useLook((s) => s.watching);
 
   const position = useRef(fen);
 
@@ -151,9 +157,18 @@ export function Board({
     else if (movable === turn) api.playPremove();
   }, [fen, orientation, turn, check, dests, lastMove, movable, premove, coordinates, showMoves, syncs]);
 
-  const shapesKey = JSON.stringify([shapes, badge]);
   useEffect(() => {
-    const drawn: DrawShape[] = shapes.map(({ from, to, kind }) => ({
+    const marks = new Map<Key, string>();
+    const mark = (square: string, look: string) => marks.set(square as Key, `${marks.get(square as Key) ?? 'look'} look-${look}`);
+    for (const [square, look] of Object.entries(picture?.squares ?? {})) mark(square, look);
+    for (const square of spot?.squares ?? []) mark(square, 'spot');
+    ground.current!.set({ highlight: { custom: marks } });
+  }, [picture, spot]);
+
+  const looks = spot ? (spot.shapes ?? []) : (picture?.shapes ?? []);
+  const shapesKey = JSON.stringify([shapes, badge, looks]);
+  useEffect(() => {
+    const drawn: DrawShape[] = [...looks, ...shapes].map(({ from, to, kind }) => ({
       orig: from as Key,
       ...(to ? { dest: to as Key } : {}),
       brush: kind,
@@ -172,6 +187,15 @@ export function Board({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [shapesKey, orientation]);
 
+  /** Tells the look card what is under the pointer; a piece that was picked up comes first. */
+  const point = (event: PointerEvent<HTMLElement>) => {
+    const { selected, draggable } = ground.current!.state;
+    const box = event.currentTarget.getBoundingClientRect();
+    const [x, y] = [event.clientX - box.left, event.clientY - box.top].map((n) => Math.max(0, Math.min(7, Math.floor((n / box.width) * 8)))) as [number, number];
+    const under = orientation === 'white' ? `${'abcdefgh'[x]}${8 - y}` : `${'abcdefgh'[7 - x]}${y + 1}`;
+    useLook.setState({ at: draggable.current?.orig ?? selected ?? under });
+  };
+
   const finishPromotion = (role: Role | null) => {
     if (promotion && role) onMove?.(`${promotion.from}${promotion.to}${role === 'knight' ? 'n' : role[0]}`);
     setPromotion(null);
@@ -180,7 +204,15 @@ export function Board({
 
   return (
     <div className={`board${fallen ? ` fallen-${fallen}` : ''}`} role="group" aria-label={label ?? 'Chess board'}>
-      <div ref={element} className="cg-wrap" />
+      <div
+        ref={element}
+        className="cg-wrap"
+        {...(looking && {
+          onPointerMove: point,
+          onPointerUp: point,
+          onPointerLeave: (event) => event.pointerType !== 'touch' && !ground.current!.state.selected && useLook.setState({ at: null }),
+        })}
+      />
       {promotion && (
         <div
           className="promotion"

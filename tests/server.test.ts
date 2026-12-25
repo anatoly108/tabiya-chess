@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { SignJWT, exportJWK, generateKeyPair } from 'jose';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { CoachEvent, DoneExercise, GameSummary, Mistake, NewGame, ReviewUpdate } from '../shared/types.ts';
+import type { CoachEvent, DoneExercise, GameSummary, Mistake, NewGame, ReviewUpdate, StudiedPlayer } from '../shared/types.ts';
 import { createApi } from '../server/api.ts';
 import { readEvents } from '../server/chatgpt/ask.ts';
 import { readConnection, updateConnection } from '../server/chatgpt/store.ts';
@@ -465,6 +465,29 @@ describe('models and answers', () => {
     const events = [];
     for await (const event of readEvents(body)) events.push(event);
     expect(events).toEqual([{ type: 'a', delta: 'é' }, { type: 'b' }]);
+  });
+});
+
+describe('players', () => {
+  it('keeps the latest study of each, whatever the case of the name', async () => {
+    expect((await call('PUT', '/api/players/Some_One', { version: 1, games: 3 })).status).toBe(200);
+    await call('PUT', '/api/players/other', { version: 1, games: 9 });
+    await call('PUT', '/api/players/some_one', { version: 1, games: 4 });
+    const players = await json<StudiedPlayer[]>(call('GET', '/api/players'));
+    expect(players.map(({ name, study }) => [name, study]).sort()).toEqual([
+      ['other', { version: 1, games: 9 }],
+      ['some_one', { version: 1, games: 4 }],
+    ]);
+    expect((await call('PUT', `/api/players/${'x'.repeat(101)}`, {})).status).toBe(400);
+    expect((await call('PUT', '/api/players/other', 'text')).status).toBe(400);
+  });
+
+  it('reads the ratings from the game itself', async () => {
+    const rated = '[White "me"]\n[Black "them"]\n[WhiteElo "616"]\n[BlackElo "1204"]\n\n1. e4 *';
+    await call('POST', '/api/games', { ...game('rated'), pgn: rated });
+    await call('POST', '/api/games', game('plain'));
+    const games = await json<GameSummary[]>(call('GET', '/api/games'));
+    expect(games.map((g) => g.ratings)).toEqual(expect.arrayContaining([{ white: 616, black: 1204 }, { white: null, black: null }]));
   });
 });
 
