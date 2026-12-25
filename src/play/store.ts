@@ -57,6 +57,8 @@ type PlayStore = {
   engineError: boolean;
   start: (setup: Setup, target: Target | null, options?: { user?: Color; line?: GameLine | null }) => void;
   quit: () => void;
+  /** Goes on with a game from the database. */
+  open: (session: Session) => void;
   move: (uci: string) => boolean;
   takeBack: () => void;
   end: (end: GameEnd) => void;
@@ -167,6 +169,7 @@ export const usePlay = create<PlayStore>((set, get) => {
     },
 
     quit: () => set({ session: null, viewing: null, thinking: false, engineError: false }),
+    open: (session) => set({ session, viewing: null, thinking: false, engineError: false }),
 
     move(uci) {
       const { session } = get();

@@ -116,7 +116,7 @@ export async function gatherFacts(
   if (danger) lines.push(`If ${cap(side)} did nothing, ${cap(them)} would have: ${danger}.`);
 
   if (count) {
-    const { lines: all } = await engine.search({ fen, limit: { nodes: 700_000 }, multipv: count, signal });
+    const { lines: all } = await engine.search({ fen, limit: { nodes: 400_000 }, multipv: count, signal });
     const ranked = all.map((line) => ({ pv: line.pv, score: toWhite(line.score, side) }));
     const known = context.best?.line.length ? context.best : null;
     const best = known
@@ -138,7 +138,7 @@ export async function gatherFacts(
       if (after.length && own) {
         const refutation = await engine.search({
           fen,
-          limit: { nodes: 400_000 },
+          limit: { nodes: 300_000 },
           searchMoves: [context.played],
           signal,
         });

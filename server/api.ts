@@ -2,7 +2,7 @@ import { Hono } from 'hono';
 import { HTTPException } from 'hono/http-exception';
 import { streamSSE } from 'hono/streaming';
 import { z } from 'zod';
-import type { CoachErrorCode, NewGame, ReviewUpdate } from '../shared/types.ts';
+import type { CoachErrorCode, NewGame, ReviewUpdate, SavedGame } from '../shared/types.ts';
 import { ask } from './chatgpt/ask.ts';
 import { CALLBACK_PATH, beginSignIn, finishSignIn } from './chatgpt/auth.ts';
 import { asCoachError } from './chatgpt/errors.ts';
@@ -29,6 +29,7 @@ const playerName = z.string().min(1).max(100);
 const pair = z.object({ white: z.number(), black: z.number() });
 const reviewUpdate = z.object({
   review: z.unknown(),
+  strength: z.number().int().nonnegative().default(0),
   accuracy: pair.nullable(),
   counts: z.object({ missedMates: z.number(), blunders: z.number(), misses: z.number() }).nullable(),
   mistakes: z.array(
@@ -42,6 +43,23 @@ const reviewUpdate = z.object({
       mateIn: z.number().int().nullable(),
     }),
   ),
+});
+const doneExercise = z.object({
+  key: z.string().min(1).max(300),
+  card: z.record(z.string(), z.unknown()),
+  outcome: z.enum(['clean', 'helped', 'shown']),
+});
+const savedGame = z.object({
+  about: z.object({
+    opening: z.string().max(200).nullable(),
+    user: color,
+    elo: z.number(),
+    fen: z.string().max(200),
+    plies: z.number().int().nonnegative(),
+    parallels: z.number().int().nonnegative(),
+    end: z.object({ winner: color.nullable(), reason: z.string().max(40) }).nullable(),
+  }),
+  session: z.record(z.string(), z.unknown()),
 });
 const coachRequest = z.object({
   instructions: z.string().max(40_000),
@@ -116,6 +134,25 @@ export function createApi(db: Database, port: number) {
     const next = db.recordAttempt(c.req.param('id'), solved);
     return next ? c.json(next) : c.json({ error: 'Exercise not found.' }, 404);
   });
+
+  api.get('/api/done', (c) => c.json(db.listDone()));
+  api.post('/api/done', async (c) => {
+    const { key, card, outcome } = doneExercise.parse(await c.req.json());
+    return c.json(db.recordDone(key, card, outcome));
+  });
+
+  // ---- Games on the board, to continue ------------------------------------------------------
+  api.get('/api/sessions', (c) => c.json(db.listSessions()));
+  api.get('/api/sessions/:id', (c) => {
+    const saved = db.getSession(c.req.param('id'));
+    return saved ? c.json(saved) : c.json({ error: 'This game is no longer here.' }, 404);
+  });
+  api.put('/api/sessions/:id', async (c) => {
+    const { about, session } = savedGame.parse(await c.req.json());
+    const id = z.string().max(100).parse(c.req.param('id'));
+    return c.json({ savedAt: db.saveSession(id, about as SavedGame['about'], session) });
+  });
+  api.delete('/api/sessions/:id', (c) => c.json({ ok: db.deleteSession(c.req.param('id')) }));
 
   // ---- Settings and progress ---------------------------------------------------------------
   api.get('/api/memory', (c) => c.json(db.readMemory()));

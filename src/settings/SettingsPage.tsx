@@ -198,16 +198,24 @@ function Look() {
 
 function Analysis() {
   const { settings, change } = useSettings();
+  const load = useLibrary((s) => s.load);
   return (
     <section>
       <h2>Analysis</h2>
       <Segmented<Settings['depth']>
         label="Analysis depth"
         value={settings.depth}
-        onChange={(depth) => change({ depth })}
-        options={[{ value: 'normal', label: 'Normal' }, { value: 'deep', label: 'Deep' }]}
+        onChange={(depth) => {
+          change({ depth });
+          // Games that were not looked at this hard yet go back into the queue.
+          void load().catch(() => undefined);
+        }}
+        options={[{ value: 'quick', label: 'Quick' }, { value: 'normal', label: 'Normal' }, { value: 'deep', label: 'Deep' }]}
       />
-      <p className="hint">Deep looks about four times longer at every position. It applies to games analysed from now on.</p>
+      <p className="hint">
+        Every game gets a quick look first. Normal then takes a longer second look in the background, about a minute a
+        game, and Deep takes three or four. Games you already have are looked at again too.
+      </p>
     </section>
   );
 }

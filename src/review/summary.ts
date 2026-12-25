@@ -48,6 +48,7 @@ export function mistakesFor(line: GameLine, review: Review, side: Color | null):
 
 export const reviewUpdate = (line: GameLine, review: Review, side: Color | null): ReviewUpdate => ({
   review,
+  strength: review.strength ?? 0,
   accuracy: review.accuracy,
   counts: countsFor(line, review, side),
   mistakes: mistakesFor(line, review, side),

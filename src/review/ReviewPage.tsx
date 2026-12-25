@@ -2,7 +2,7 @@ import {
   ArrowLeft, ArrowRight, Check, Copy, Download, MessageCircleQuestion, RotateCcw, Swords, Target, X,
 } from 'lucide-react';
 import { Fragment, useEffect, useMemo, useState } from 'react';
-import type { Color, StoredGame } from '../../shared/types.ts';
+import type { Color, Mistake, StoredGame } from '../../shared/types.ts';
 import { fenAfter, inWords, opposite, turnOf } from '../chess/core.ts';
 import { epds, extend, fenAt, lastFen, makePly, moveLabel, newLine, type GameLine, type Ply } from '../chess/game.ts';
 import { importPgn } from '../chess/pgn.ts';
@@ -13,10 +13,11 @@ import { liveEngine } from '../engine/browser.ts';
 import { ChessCom } from '../games/ChessCom.tsx';
 import { ImportBox } from '../games/ImportBox.tsx';
 import { useBook } from '../play/SetupView.tsx';
-import { mayLeave } from '../play/controller.ts';
+import { leaveGame } from '../play/controller.ts';
 import { sharedMoves, usePlay } from '../play/store.ts';
 import { ExerciseCard } from '../practice/ExerciseCard.tsx';
-import { mistakeExercise, useExercise } from '../practice/exercise.ts';
+import { mistakeExercise } from '../practice/exercise.ts';
+import { useExercise } from '../practice/useExercise.ts';
 import { api } from '../state/api.ts';
 import { useLibrary } from '../state/library.ts';
 import { navigate, useRoute } from '../state/router.ts';
@@ -117,21 +118,41 @@ function ReviewBoard({ game, line }: { game: StoredGame; line: GameLine }) {
   const moments = useMemo(() => momentsOf(line, review, side), [line, review, side]);
 
   // ---- Try it yourself -----------------------------------------------------------------------
-  const exercise = useMemo(() => {
+  const longest = useSettings((s) => s.settings.mateLimit);
+  const moment = useMemo((): Mistake | null => {
     if (trying === null || !review) return null;
     const move = review.moves[trying]!;
-    return mistakeExercise(
-      {
-        id: `${game.id}:${trying}`,
-        fen: fenAt(line, trying),
-        line: review.positions[trying]!.line,
-        kind: kindOf(move) ?? 'blunder',
-        mateIn: move.missedMate,
-      },
-      trying > 0 ? { fen: fenAt(line, trying - 1), uci: line.plies[trying - 1]!.uci } : undefined,
-    );
-  }, [trying, review, line, game.id]);
-  const attempt = useExercise(exercise);
+    const { line: best } = review.positions[trying]!;
+    return {
+      id: `${game.id}:${trying}`,
+      gameId: game.id,
+      ply: trying,
+      kind: kindOf(move) ?? 'blunder',
+      fen: fenAt(line, trying),
+      played: line.plies[trying]!.uci,
+      best: best[0]!,
+      line: best,
+      mateIn: move.missedMate,
+      white: game.white,
+      black: game.black,
+      playedOn: game.playedOn,
+      box: 0,
+      dueAt: 0,
+    };
+  }, [trying, review, line, game]);
+  const exercise = useMemo(
+    () =>
+      moment &&
+      mistakeExercise(
+        moment,
+        longest,
+        moment.ply > 0 ? { fen: fenAt(line, moment.ply - 1), uci: line.plies[moment.ply - 1]!.uci } : undefined,
+      ),
+    [moment, longest, line],
+  );
+  const attempt = useExercise(exercise, (outcome) => {
+    if (moment && turnOf(moment.fen) === side) void useLibrary.getState().finish({ from: 'game', mistake: moment }, outcome).catch(() => undefined);
+  });
 
   // ---- The position on the board ---------------------------------------------------------------
   const variationLine: GameLine | null = variation && {
@@ -221,7 +242,7 @@ function ReviewBoard({ game, line }: { game: StoredGame; line: GameLine }) {
     if (attempt.next && attempt.hint > 0)
       shapes.push({ from: attempt.next.slice(0, 2), ...(attempt.hint === 2 ? { to: attempt.next.slice(2, 4) } : {}), kind: 'hint' });
     if (attempt.status === 'wrong' && attempt.lastMove === attempt.wrong)
-      badge = { square: attempt.wrong!.slice(2, 4), glyph: '✕', tone: LABELS.blunder.tone };
+      badge = { square: attempt.wrong!.slice(2, 4), ...(attempt.slow ? { glyph: '…', tone: LABELS.inaccuracy.tone } : { glyph: '✕', tone: LABELS.blunder.tone }) };
     if (attempt.status === 'solved') badge = { square: attempt.lastMove!.slice(2, 4), glyph: '✓', tone: LABELS.best.tone };
   } else if (move && lastPly) {
     badge = { square: lastPly.uci.slice(2, 4), glyph: LABELS[move.label].glyph, tone: LABELS[move.label].tone };
@@ -306,7 +327,7 @@ function ReviewBoard({ game, line }: { game: StoredGame; line: GameLine }) {
     />
   );
   const playFromHere = async () => {
-    if (!(await mayLeave())) return;
+    if (!(await leaveGame())) return;
     const { setup } = useSettings.getState().settings;
     const from: GameLine = { startFen: shownLine.startFen, plies: shownLine.plies.slice(0, ply) };
     const color = side ?? turnOf(lastFen(from));
@@ -349,7 +370,7 @@ function ReviewBoard({ game, line }: { game: StoredGame; line: GameLine }) {
         {attempt ? (
           <ExerciseCard
             state={attempt}
-            task={<TryTask review={review!} line={line} ply={trying!} mine={side === null || turnOf(fenAt(line, trying!)) === side} />}
+            task={<TryTask review={review!} line={line} ply={trying!} longest={longest} mine={side === null || turnOf(fenAt(line, trying!)) === side} />}
             onAsk={why}
             after={
               <button className="button primary" onClick={next}>
@@ -558,7 +579,7 @@ function momentsOf(line: GameLine, review: Review | null, side: Color | null): M
   });
 }
 
-function TryTask({ review, line, ply, mine }: { review: Review; line: GameLine; ply: number; mine: boolean }) {
+function TryTask({ review, line, ply, longest, mine }: { review: Review; line: GameLine; ply: number; longest: number; mine: boolean }) {
   const move = review.moves[ply]!;
   const { uci } = line.plies[ply]!;
   const fen = fenAt(line, ply);
@@ -567,7 +588,7 @@ function TryTask({ review, line, ply, mine }: { review: Review; line: GameLine; 
   return (
     <p>
       {move.missedMate !== null
-        ? <>{who} played {played}. But there was checkmate in {move.missedMate}. Find it.</>
+        ? <>{who} played {played}. But there was checkmate in {move.missedMate}. {move.missedMate > longest ? 'Find its first move.' : 'Find it.'}</>
         : move.label === 'missed-chance'
           ? <>The opponent just slipped, and {mine ? 'you' : 'the player'} answered {played}. How do you punish it?</>
           : <>{who} played {played}. Find something better.</>}

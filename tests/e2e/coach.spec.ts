@@ -77,7 +77,7 @@ test('lets the user pick the model and the effort', async ({ page }) => {
   const chosen = await connect(page, '', []);
   await page.goto('/settings');
   await page.getByRole('radio', { name: 'High' }).check();
-  await page.getByRole('radio', { name: /Quick/ }).check();
+  await page.getByRole('radio', { name: /Quick Answers fast/ }).check();
   await expect.poll(() => chosen).toEqual([
     { model: 'deep', effort: 'high' },
     { model: 'quick', effort: 'low' },

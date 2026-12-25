@@ -23,6 +23,12 @@ export class EnginePool {
     return new Promise((resolve) => this.waiting.push(resolve));
   }
 
+  /** Closes engines with nothing to do, which gives their memory back. New ones start when needed. */
+  rest() {
+    this.made -= this.idle.length;
+    for (const engine of this.idle.splice(0)) engine.dispose();
+  }
+
   async search(request: SearchRequest): Promise<SearchResult> {
     request.signal?.throwIfAborted();
     const engine = await this.take();

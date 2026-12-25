@@ -1,6 +1,8 @@
 import { Search, Trash2 } from 'lucide-react';
 import { useMemo, useState } from 'react';
 import type { GameSummary } from '../../shared/types.ts';
+import { SavedGames } from '../play/SavedGames.tsx';
+import { useSaved } from '../play/saved.ts';
 import { useLibrary } from '../state/library.ts';
 import { Dialog, Link, Segmented, toast } from '../ui/bits.tsx';
 import { LABELS } from '../ui/labels.tsx';
@@ -23,6 +25,8 @@ export function GamesPage() {
   const { games, loaded, remove } = useLibrary();
   const [filter, setFilter] = useState<Filter>('all');
   const [query, setQuery] = useState('');
+  const saved = useSaved((s) => s.games.length);
+  const [allSaved, setAllSaved] = useState(false);
   const [deleting, setDeleting] = useState<GameSummary | null>(null);
   const visible = useMemo(() => {
     const words = query.toLowerCase().split(/\s+/).filter(Boolean);
@@ -41,6 +45,16 @@ export function GamesPage() {
       </header>
       <ChessCom />
       <ImportBox compact={games.length > 0} />
+      {saved > 0 && (
+        <section>
+          <header className="section-head">
+            <h2>Continue a game against Stockfish</h2>
+            {saved > 3 && <button className="text-link" onClick={() => setAllSaved(!allSaved)}>{allSaved ? 'Show fewer' : `All ${saved}`}</button>}
+          </header>
+          <SavedGames limit={allSaved ? undefined : 3} />
+        </section>
+      )}
+      {saved > 0 && games.length > 0 && <h2>Finished games</h2>}
       {games.length > 0 && (
         <div className="filters">
           <Segmented<Filter>

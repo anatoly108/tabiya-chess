@@ -5,11 +5,14 @@ import type {
   CoachRequest,
   CoachStatus,
   Color,
+  DoneExercise,
   FinishedGame,
   GameSummary,
   Mistake,
   NewGame,
+  Outcome,
   ReviewUpdate,
+  SavedGame,
   StoredGame,
 } from '../../shared/types.ts';
 
@@ -52,6 +55,14 @@ export const api = {
   mistakes: () => call<Mistake[]>('GET', '/api/mistakes'),
   attempt: (id: string, solved: boolean) =>
     call<{ box: number; dueAt: number }>('POST', `/api/mistakes/${id}/attempt`, { solved }),
+  done: () => call<DoneExercise[]>('GET', '/api/done'),
+  recordDone: (key: string, card: unknown, outcome: Outcome) =>
+    call<DoneExercise>('POST', '/api/done', { key, card, outcome }),
+  sessions: () => call<SavedGame[]>('GET', '/api/sessions'),
+  session: (id: string) => call<{ savedAt: number; session: unknown }>('GET', `/api/sessions/${id}`),
+  saveSession: (id: string, about: SavedGame['about'], session: unknown) =>
+    call<{ savedAt: number }>('PUT', `/api/sessions/${id}`, { about, session }),
+  deleteSession: (id: string) => call('DELETE', `/api/sessions/${id}`),
   memory: () => call<Record<string, unknown>>('GET', '/api/memory'),
   /** `leaving` lets the request outlive the page. */
   remember: (key: string, value: unknown, leaving = false) => call('PUT', `/api/memory/${key}`, value, leaving),

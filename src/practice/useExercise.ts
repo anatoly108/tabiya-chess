@@ -1,0 +1,207 @@
+// Runs one exercise on a board: the opponent's lead, the user's moves, replies, hints and the answer.
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import type { Outcome } from '../../shared/types.ts';
+import { turnOf, type Color } from '../chess/core.ts';
+import { extend, lastFen, makePly, newLine, type GameLine } from '../chess/game.ts';
+import { liveEngine } from '../engine/browser.ts';
+import { play, soundFor } from '../ui/sound.ts';
+import { answerLength, judgeMove, type Exercise } from './exercise.ts';
+
+export type ExerciseState = {
+  exercise: Exercise;
+  side: Color;
+  line: GameLine;
+  fen: string;
+  lastMove: string | null;
+  status: 'leading' | 'your-turn' | 'checking' | 'replying' | 'wrong' | 'solved' | 'revealed';
+  /** The last wrong move, in UCI. */
+  wrong: string | null;
+  /** That move forces checkmate all the same, but only in this many moves. */
+  slow: number | null;
+  /** Moves still to play until checkmate, once the first one is found. */
+  left: number | null;
+  /** 0 none, 1 which piece, 2 the move. */
+  hint: 0 | 1 | 2;
+  /** Solved without a wrong move, a hint or looking at the answer. */
+  clean: boolean;
+  /** The user is on, or finished on, another good way than the solution. */
+  alternative: boolean;
+  /** The move the solution wants now. */
+  next: string | null;
+  move: (uci: string) => void;
+  giveHint: () => void;
+  reveal: () => void;
+  retry: () => void;
+};
+
+/** Runs one exercise. `onDone` is called once, however often it is played again after that. */
+export function useExercise(exercise: Exercise | null, onDone?: (outcome: Outcome) => void): ExerciseState | null {
+  const start = useMemo(() => (exercise ? newLine(exercise.fen) : null), [exercise]);
+  const [line, setLine] = useState(start);
+  const [status, setStatus] = useState<ExerciseState['status']>(exercise?.lead ? 'leading' : 'your-turn');
+  const [wrong, setWrong] = useState<string | null>(null);
+  const [hint, setHint] = useState<0 | 1 | 2>(0);
+  const [clean, setClean] = useState(true);
+  const [slow, setSlow] = useState<number | null>(null);
+  const [left, setLeft] = useState<number | null>(null);
+  /** The moves expected from the start, which change when the user goes another way. */
+  const [plan, setPlan] = useState<string[]>(exercise?.solution ?? []);
+  const [current, setCurrent] = useState(exercise);
+  const abort = useRef<AbortController>(new AbortController());
+  const reported = useRef<string | null>(null);
+  const done = useRef(onDone);
+  useEffect(() => {
+    done.current = onDone;
+  });
+
+  const reset = () => {
+    setLine(start);
+    setPlan(exercise?.solution ?? []);
+    setWrong(null);
+    setSlow(null);
+    setLeft(null);
+    setHint(0);
+  };
+  // A new exercise starts from scratch, in the same render that brings it in.
+  if (exercise !== current) {
+    setCurrent(exercise);
+    reset();
+    setStatus(exercise?.lead ? 'leading' : 'your-turn');
+    setClean(true);
+  }
+
+  useEffect(() => {
+    abort.current = new AbortController();
+    reported.current = null;
+    const { lead } = exercise ?? {};
+    const timer = lead
+      ? setTimeout(() => {
+          const ply = makePly(lead.fen, lead.uci);
+          if (ply) play(soundFor(ply.san));
+          setStatus('your-turn');
+        }, 650)
+      : undefined;
+    return () => {
+      clearTimeout(timer);
+      abort.current.abort();
+    };
+  }, [exercise]);
+
+  const report = useCallback(
+    (outcome: Outcome) => {
+      if (!exercise || reported.current === exercise.id) return;
+      reported.current = exercise.id;
+      done.current?.(outcome);
+    },
+    [exercise],
+  );
+
+  if (!exercise || !line) return null;
+  const step = line.plies.length;
+  const fen = status === 'leading' ? exercise.lead!.fen : lastFen(line);
+  const played = line.plies.map((p) => p.uci);
+  const next = played.every((uci, i) => uci === plan[i]) ? (plan[step] ?? null) : null;
+  const alternative = !played.every((uci, i) => uci === exercise.solution[i]);
+
+  const move = (uci: string) => {
+    if (status !== 'your-turn' && status !== 'wrong') return;
+    const before = lastFen(line);
+    const ply = makePly(before, uci);
+    if (!ply) return;
+    const { signal } = abort.current;
+    const moved = extend(line, [uci]);
+    setLine(moved);
+    setStatus('checking');
+    setHint(0);
+    setSlow(null);
+    play(soundFor(ply.san));
+    void judgeMove(exercise, played, uci, liveEngine, signal)
+      .then((verdict) => {
+        if (signal.aborted) return;
+        if (!verdict.ok) {
+          // A long way to checkmate is still a way, so it is taken back without counting as a slip.
+          if (!verdict.slow) {
+            play('wrong');
+            setClean(false);
+          }
+          setSlow(verdict.slow);
+          setWrong(uci);
+          setStatus('wrong');
+          // Leave the wrong move on the board long enough to be seen.
+          setTimeout(() => !signal.aborted && setLine(line), 550);
+          return;
+        }
+        setWrong(null);
+        setLeft(verdict.left);
+        const finish = () => {
+          play('right');
+          setStatus('solved');
+          report(clean ? 'clean' : 'helped');
+        };
+        if (verdict.done) return void setTimeout(() => !signal.aborted && finish(), 200);
+        setPlan([...played, ply.uci, ...verdict.rest]);
+        setStatus('replying');
+        setTimeout(() => {
+          if (signal.aborted) return;
+          const answered = extend(moved, verdict.rest.slice(0, 1));
+          play(soundFor(answered.plies.at(-1)!.san));
+          setLine(answered);
+          setStatus('your-turn');
+        }, 420);
+      })
+      .catch(() => {
+        if (signal.aborted) return;
+        setLine(line);
+        setStatus('your-turn');
+      });
+  };
+
+  return {
+    exercise,
+    side: turnOf(exercise.fen),
+    line,
+    fen,
+    lastMove: status === 'leading' ? null : (line.plies.at(-1)?.uci ?? exercise.lead?.uci ?? null),
+    status,
+    wrong,
+    slow,
+    left,
+    hint,
+    clean,
+    alternative,
+    next,
+    move,
+    giveHint: () => {
+      setClean(false);
+      setHint(hint === 0 ? 1 : 2);
+    },
+    reveal: () => {
+      setClean(false);
+      setWrong(null);
+      setSlow(null);
+      setPlan(exercise.solution);
+      setStatus('revealed');
+      report('shown');
+      // Show the whole idea, from the position it starts in, until the user takes over.
+      abort.current.abort();
+      abort.current = new AbortController();
+      const full = extend(start!, exercise.solution.slice(0, answerLength(exercise)));
+      const { signal } = abort.current;
+      const show = (n: number) => {
+        if (signal.aborted) return;
+        setLine({ ...full, plies: full.plies.slice(0, n) });
+        if (n > 0) play(soundFor(full.plies[n - 1]!.san));
+        if (n < full.plies.length) setTimeout(() => show(n + 1), 800);
+      };
+      const shared = alternative ? 0 : line.plies.length;
+      show(Math.min(shared, full.plies.length - 1));
+    },
+    retry: () => {
+      abort.current.abort();
+      abort.current = new AbortController();
+      reset();
+      setStatus('your-turn');
+    },
+  };
+}
+

@@ -1,5 +1,5 @@
 import {
-  ArrowLeft, ArrowLeftRight, Copy, Download, Eye, Flag, GitFork, Handshake, Lightbulb, MessageCircleQuestion,
+  ArrowLeft, ArrowLeftRight, Copy, Download, Eye, Flag, GitBranchPlus, GitFork, Handshake, History, Lightbulb, MessageCircleQuestion,
   MoreHorizontal, Plus, RotateCcw, Trash2, Undo2,
 } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
@@ -16,12 +16,13 @@ import { Switch, ask, copyText, pgnFileName, saveFile, toast, useKeys } from '..
 import { MoveName, stopPointing, usePointed } from '../ui/MoveName.tsx';
 import { MoveList, PlayerStrip, StepButtons } from '../ui/table.tsx';
 import { useClocks } from './clock.ts';
-import { endGame, keepMove, mayLeave, offerDraw, store, switchGame, takeBack, userMove, worthKeeping } from './controller.ts';
+import { SavedGames } from './SavedGames.tsx';
+import { endGame, keepMove, leaveGame, offerDraw, store, switchGame, takeBack, userMove, worthKeeping } from './controller.ts';
 import { loadBook, nextInLine, noteAt } from './openings.ts';
 import { deal, useBook } from './SetupView.tsx';
 import { activeGame, botName, floorOf, sessionPgn, sharedMoves, usePlay, type LiveGame, type Session } from './store.ts';
 
-type Tool = 'none' | 'look' | 'ask';
+type Tool = 'none' | 'look' | 'ask' | 'games';
 /** `line` is what the engine expects after the move. */
 type Hint = { fen: string; uci: string; line: string[]; step: 1 | 2 };
 
@@ -119,7 +120,7 @@ export function GameView({ session }: { session: Session }) {
     if (sure) endGame({ winner: opposite(session.user), reason: 'resignation' });
   };
   const newGame = async () => {
-    if (await mayLeave()) usePlay.getState().quit();
+    if (await leaveGame()) usePlay.getState().quit();
   };
 
   const context: CoachContext = {
@@ -167,6 +168,10 @@ export function GameView({ session }: { session: Session }) {
       </section>
 
       <aside className="panel">
+        <header className="game-bar">
+          <button className="button" onClick={() => void newGame()}><Plus aria-hidden /> New game</button>
+          <button className="button" aria-pressed={tool === 'games'} onClick={() => setTool(tool === 'games' ? 'none' : 'games')}><History aria-hidden /> Your games</button>
+        </header>
         <GameTabs session={session} />
         {game.parent && <ParallelBar session={session} game={game} />}
         <div className="opening-name">
@@ -174,7 +179,12 @@ export function GameView({ session }: { session: Session }) {
           {session.target && <TargetNote session={session} />}
         </div>
 
-        {tool === 'ask' ? (
+        {tool === 'games' ? (
+          <div className="tool-view">
+            <button className="back" onClick={() => setTool('none')}><ArrowLeft aria-hidden /> Back to this game</button>
+            <SavedGames onOpen={() => setTool('none')} />
+          </div>
+        ) : tool === 'ask' ? (
           <div className="tool-view">
             <button className="back" onClick={() => setTool('none')}><ArrowLeft aria-hidden /> Back to the moves</button>
             <CoachPanel
@@ -251,7 +261,6 @@ export function GameView({ session }: { session: Session }) {
               game={game}
               onFlip={() => setFlipped(!flipped)}
               onResign={() => void resign()}
-              onNew={() => void newGame()}
               onCopy={() => void copyText(sessionPgn(session, game, opening), 'PGN copied')}
               onSave={() => saveFile(pgnFileName(session.user === 'white' ? 'You' : botName(session.setup), session.user === 'black' ? 'You' : botName(session.setup), session.startedOn), sessionPgn(session, game, opening))}
             />
@@ -295,7 +304,7 @@ function GameTabs({ session }: { session: Session }) {
           </button>
         );
       })}
-      <button className="add" aria-label="New parallel game from this position" onClick={() => switchGame(usePlay.getState().split)}><Plus aria-hidden /></button>
+      <button className="add" aria-label="New parallel game from this position" title="New parallel game from this position" onClick={() => switchGame(usePlay.getState().split)}><GitBranchPlus aria-hidden /></button>
     </div>
   );
 }
@@ -519,7 +528,7 @@ function ResultCard({
 }) {
   const [busy, setBusy] = useState(false);
   const rematch = async () => {
-    if (!(await mayLeave())) return;
+    if (!(await leaveGame())) return;
     const book = await loadBook().catch(() => null);
     const { target, user } = session.origin ? { target: null, user: session.user } : deal(session.setup, book);
     usePlay.getState().start(session.setup, target, { ...(user ? { user } : {}), line: session.origin });
@@ -559,14 +568,12 @@ function MoreMenu({
   game,
   onFlip,
   onResign,
-  onNew,
   onCopy,
   onSave,
 }: {
   game: LiveGame;
   onFlip: () => void;
   onResign: () => void;
-  onNew: () => void;
   onCopy: () => void;
   onSave: () => void;
 }) {
@@ -602,7 +609,6 @@ function MoreMenu({
           <button role="menuitem" onClick={act(onSave)}><Download aria-hidden />Save PGN file</button>
           {running && <button role="menuitem" onClick={act(() => void draw())}><Handshake aria-hidden />Offer a draw</button>}
           {running && <button role="menuitem" onClick={act(onResign)}><Flag aria-hidden />Resign</button>}
-          <button role="menuitem" onClick={act(onNew)}><Plus aria-hidden />New game</button>
         </div>
       )}
     </div>

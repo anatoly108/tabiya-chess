@@ -25,15 +25,20 @@ The app opens at <http://127.0.0.1:4640>. Another port: `PORT=5000 npm start`.
   "checks, captures, attacks" look at the board, take back, premoves.
 - **Parallel games.** Copy the position at any point and try something else, against the bot or
   moving both sides. The original waits, unchanged. Make as many as you like.
+- **Games that wait for you.** *New game* starts another one at any time. The game you leave is
+  kept with its parallel games, moves and clocks; *Your games* takes you back to it.
 - **Your chess.com games.** Give your username once. Every finished game comes in, and new ones
   follow whenever the app is open. No password: chess.com publishes finished games.
 - **Review.** Paste a PGN anywhere in the app (Cmd+V), or drop files. Stockfish finds missed
   checkmates, blunders and missed chances. You get to find the better move before you see it.
+  A quick look comes first, then a longer one in the background (Settings, Analysis).
 - **Practice.** Those moments come back as exercises, spaced out as you get them right, next to
-  990 puzzles on eleven basic patterns.
+  990 puzzles on eleven basic patterns. Any move that forces checkmate counts, and you are told
+  when there is a quicker one. Choose how long the checkmates may be (3 moves to start with).
+  *Done before* keeps every exercise you finished, to replay as often as you like.
 - **Coach.** Ask why a move is good or bad in your own words. It uses your ChatGPT plan,
-  with GPT-6.2 Sol at high effort where the account has it; change both in Settings. Stockfish works out the facts, the model
-  explains them.
+  with GPT-6.2 Sol at high effort where the account has it; change both in Settings. Stockfish
+  works out the facts, the model explains them.
 
 PGN export (copy or file) is on every game. Parallel games are saved in it as variations.
 
@@ -41,8 +46,9 @@ PGN export (copy or file) is on every game. Parallel games are saved in it as va
 
 Everything is in `~/.tabiya` (or `TABIYA_DATA_DIR`):
 
-- `tabiya.db`: a SQLite database with every game you played or imported, the analyses, your
-  practice progress and settings. Copy this file to back everything up.
+- `tabiya.db`: a SQLite database with every game you played or imported, games you have not
+  finished, the analyses, your practice progress and history, and settings. Copy this file to back
+  everything up.
 - `chatgpt.json`: the ChatGPT sign-in, readable only by you. Settings, Disconnect removes it.
 
 The server listens on this computer only. Two things leave it: what you ask the coach (your question

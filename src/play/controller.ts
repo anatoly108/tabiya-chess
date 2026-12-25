@@ -9,10 +9,11 @@ import { toWhite, winChance } from '../review/score.ts';
 import { useLibrary } from '../state/library.ts';
 import { useSettings } from '../state/settings.ts';
 import { play, soundFor } from '../ui/sound.ts';
-import { ask } from '../ui/bits.tsx';
+import { toast } from '../ui/bits.tsx';
 import { commitClocks, resetClocks, startClocks } from './clock.ts';
 import { loadBook, nextInLine, playedLine } from './openings.ts';
-import { activeGame, botName, floorOf, headersFor, usePlay, type LiveGame, type Session } from './store.ts';
+import { keep, openSaved, startKeeping } from './saved.ts';
+import { activeGame, botName, headersFor, usePlay, type LiveGame, type Session } from './store.ts';
 
 /** What each style likes to steer for when the user did not pick an opening. */
 const FAVOURITES: Record<Style, Record<Color, string[]>> = {
@@ -289,29 +290,33 @@ export function switchGame(change: () => void) {
   resetClocks();
 }
 
-/** Asks before a game that is still going, or parallel games, are thrown away. */
-export async function mayLeave(): Promise<boolean> {
-  const { session } = usePlay.getState();
-  if (!session) return true;
-  const root = session.games[session.order[0]!]!;
-  const running = !root.end && root.line.plies.length > floorOf(session, root);
-  const parallels = session.order.filter((id) => {
-    const game = session.games[id]!;
-    return game.parent && game.line.plies.length > game.fork;
-  }).length;
-  if (!running && !parallels) return true;
-  const side = parallels === 1 ? 'its parallel game' : `its ${parallels} parallel games`;
-  return ask({
-    title: running ? 'Leave this game?' : 'Leave the parallel games?',
-    text: running
-      ? `The unfinished game${parallels ? ` and ${side}` : ''} will not be kept. Copy the PGN first if you want it.`
-      : `Your game is saved, but ${side} will not be kept. Copy the PGN first if you want ${parallels === 1 ? 'it' : 'them'}.`,
-    yes: 'Leave',
-    no: 'Stay',
-  });
+/** Puts the game on the board away, to be continued later. False when it could not be saved. */
+export async function leaveGame(): Promise<boolean> {
+  commitClocks();
+  try {
+    await keep();
+    return true;
+  } catch (error) {
+    toast((error as Error).message, true);
+    return false;
+  }
+}
+
+/** Puts the game on the board away and goes on with another one. */
+export async function continueGame(id: string): Promise<boolean> {
+  if (!(await leaveGame())) return false;
+  try {
+    await openSaved(id);
+  } catch (error) {
+    toast((error as Error).message, true);
+    return false;
+  }
+  resetClocks();
+  return true;
 }
 
 export function startController() {
+  void startKeeping();
   usePlay.subscribe(schedule);
   startClocks((winner) => endGame({ winner, reason: 'timeout' }));
   schedule();

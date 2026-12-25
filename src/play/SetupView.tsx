@@ -9,6 +9,8 @@ import { useSettings, type Clock, type Guide, type Setup } from '../state/settin
 import { Board, PieceIcon } from '../ui/Board.tsx';
 import { Segmented, Switch } from '../ui/bits.tsx';
 import { play } from '../ui/sound.ts';
+import { SavedGames } from './SavedGames.tsx';
+import { useSaved } from './saved.ts';
 import { bookKey, lessonsFor, loadBook, matcher, openingLabel, searchOpenings, targetFor, type Target } from './openings.ts';
 import { usePlay } from './store.ts';
 
@@ -51,6 +53,8 @@ export function SetupView() {
   const start = usePlay((s) => s.start);
   const book = useBook();
   const [picking, setPicking] = useState(false);
+  const [browsing, setBrowsing] = useState(false);
+  const saved = useSaved((s) => s.games.length);
   const [hovered, setHovered] = useState<string | null>(null);
 
   const only = setup.openings.length === 1 ? setup.openings[0]! : null;
@@ -79,11 +83,28 @@ export function SetupView() {
         <PreviewBoard target={target} orientation={side} />
       </section>
       <aside className="panel">
-        {picking ? (
+        {browsing ? (
+          <>
+            <header className="panel-head">
+              <button className="icon-button" aria-label="Back" onClick={() => setBrowsing(false)}><ArrowLeft /></button>
+              <h1>Your games</h1>
+            </header>
+            <div className="panel-scroll"><SavedGames /></div>
+          </>
+        ) : picking ? (
           <OpeningPicker setup={setup} book={book} onHover={setHovered} onDone={() => { setPicking(false); setHovered(null); }} />
         ) : (
           <>
             <div className="panel-scroll setup">
+              {saved > 0 && (
+                <section className="continue">
+                  <header className="section-head">
+                    <h2>Continue</h2>
+                    {saved > 1 && <button className="text-link" onClick={() => setBrowsing(true)}>All {saved} games</button>}
+                  </header>
+                  <SavedGames limit={1} />
+                </section>
+              )}
               <h1>New game</h1>
 
               <fieldset>

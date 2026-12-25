@@ -1,60 +1,34 @@
-import { ArrowLeft, ArrowRight, CalendarCheck, Sparkles, Trophy } from 'lucide-react';
-import { useEffect, useMemo, useState } from 'react';
-import type { Mistake, MistakeKind } from '../../shared/types.ts';
-import { inWords, opposite, type Color } from '../chess/core.ts';
-import { fenAt } from '../chess/game.ts';
-import { importPgn } from '../chess/pgn.ts';
-import { CoachPanel } from '../coach/CoachPanel.tsx';
-import { contextKey, type CoachContext } from '../coach/facts.ts';
+import { ArrowRight, CalendarCheck, History, Trophy } from 'lucide-react';
+import { useEffect, useState } from 'react';
+import type { Mistake } from '../../shared/types.ts';
+import { opposite } from '../chess/core.ts';
 import { lessonById, type Lesson } from '../data/repertoire.ts';
-import { mayLeave } from '../play/controller.ts';
+import { leaveGame } from '../play/controller.ts';
 import { targetFor } from '../play/openings.ts';
 import { usePlay } from '../play/store.ts';
-import { api } from '../state/api.ts';
 import { useLibrary } from '../state/library.ts';
 import { navigate } from '../state/router.ts';
 import { useSettings } from '../state/settings.ts';
-import { Board, type Shape } from '../ui/Board.tsx';
-import { Link, useKeys } from '../ui/bits.tsx';
+import { Link, Segmented } from '../ui/bits.tsx';
 import { LABELS } from '../ui/labels.tsx';
-import { MoveName, usePointed } from '../ui/MoveName.tsx';
-import { ExerciseCard } from './ExerciseCard.tsx';
-import { mistakeExercise, useExercise, type Exercise } from './exercise.ts';
-import { PATTERNS, loadPuzzles, puzzleExercise, type Puzzle } from './patterns.ts';
-
-const KINDS: { kind: MistakeKind; name: string; about: string }[] = [
-  { kind: 'missed-mate', name: 'Missed checkmates', about: 'You could have ended the game here' },
-  { kind: 'blunder', name: 'Blunders', about: 'The moves that cost you the most' },
-  { kind: 'missed-chance', name: 'Missed chances', about: 'Your opponent slipped and got away with it' },
-];
-const SESSION = 10;
-
-type Card =
-  | { from: 'game'; mistake: Mistake }
-  | { from: 'pattern'; pattern: string; puzzle: Puzzle };
-
-const due = (mistakes: Mistake[], kind?: MistakeKind) =>
-  mistakes
-    .filter((m) => (!kind || m.kind === kind) && m.dueAt <= Date.now())
-    .sort((a, b) => a.box - b.box || a.dueAt - b.dueAt);
-
-function patternCards(pattern: string, puzzles: Puzzle[], solved: string[], count: number): Card[] {
-  const known = new Set(solved);
-  const fresh = puzzles.filter(([id]) => !known.has(id));
-  return (fresh.length ? fresh : puzzles).slice(0, count).map((puzzle) => ({ from: 'pattern', pattern, puzzle }));
-}
+import { CardView } from './CardView.tsx';
+import { DonePage } from './DonePage.tsx';
+import { KINDS, dealCards, due, inReach, keyOf, type Card } from './cards.ts';
+import { PATTERNS } from './patterns.ts';
 
 export function PracticePage({ deck }: { deck: string | null }) {
-  return deck ? <Session deck={deck} /> : <Decks />;
+  return deck === 'done' ? <DonePage /> : deck ? <Session deck={deck} /> : <Decks />;
 }
 
 function Decks() {
-  const { mistakes, games, loaded, queue } = useLibrary();
-  const { patterns, openings } = useSettings();
+  const { mistakes: found, games, loaded, queue, done } = useLibrary();
+  const { patterns, openings, change } = useSettings();
   const start = usePlay((s) => s.start);
-  const { setup } = useSettings((s) => s.settings);
+  const { setup, mateLimit } = useSettings((s) => s.settings);
+  const mistakes = found.filter((m) => inReach(m, mateLimit));
+  const longer = found.length - mistakes.length;
   const test = async (lesson: Lesson) => {
-    if (!(await mayLeave())) return;
+    if (!(await leaveGame())) return;
     start({ ...setup, color: opposite(lesson.bot), openings: [lesson.id], guide: 'test' }, targetFor(lesson.id, null));
     navigate('/');
   };
@@ -83,8 +57,31 @@ function Decks() {
         <ArrowRight aria-hidden />
       </Link>
 
+      {done.length > 0 && (
+        <Link to="/practice/done" className="solved-link">
+          <History aria-hidden />
+          <span>
+            <strong>Done before</strong>
+            <small>{done.length === 1 ? 'One exercise' : `${done.length} exercises`} to go through again</small>
+          </span>
+          <ArrowRight aria-hidden />
+        </Link>
+      )}
+
       <section>
-        <h2>From your games</h2>
+        <header className="section-head">
+          <h2>From your games</h2>
+          <div className="mate-limit">
+            <span>Checkmates in up to</span>
+            <Segmented
+              label="Longest checkmate to practise, in moves"
+              value={String(mateLimit)}
+              onChange={(value) => change({ mateLimit: Number(value) })}
+              options={['1', '2', '3', '4', '5'].map((value) => ({ value, label: value }))}
+            />
+            <span>{mateLimit === 1 ? 'move' : 'moves'}</span>
+          </div>
+        </header>
         <div className="decks">
           {KINDS.map(({ kind, name, about }) => {
             const all = mistakes.filter((m) => m.kind === kind);
@@ -104,7 +101,12 @@ function Decks() {
             );
           })}
         </div>
-        {loaded && !mistakes.length && (
+        {longer > 0 && (
+          <p className="hint">
+            {longer === 1 ? 'One longer checkmate from your games is' : `${longer} longer checkmates from your games are`} left out.
+          </p>
+        )}
+        {loaded && !found.length && (
           <p className="hint">
             {queue.length ? (
               'Your games are being analysed. Positions to practise appear here as they are found.'
@@ -171,43 +173,18 @@ function Boxes({ mistakes, tone }: { mistakes: Mistake[]; tone: string }) {
   );
 }
 
-async function buildCards(deck: string, mistakes: Mistake[]): Promise<Card[]> {
-  const { patterns } = useSettings.getState();
-  const own = (list: Mistake[]): Card[] => list.map((mistake) => ({ from: 'game', mistake }));
-  if (KINDS.some((k) => k.kind === deck)) {
-    const kind = deck as MistakeKind;
-    const ready = due(mistakes, kind);
-    // Nothing is due, but the user came to practise: go through them anyway.
-    return own((ready.length ? ready : mistakes.filter((m) => m.kind === kind)).slice(0, SESSION));
-  }
-  const puzzles = await loadPuzzles();
-  if (deck !== 'today') {
-    const list = puzzles[deck];
-    return list ? patternCards(deck, list, patterns[deck]?.solved ?? [], SESSION) : [];
-  }
-  const mine = own(due(mistakes).slice(0, 6));
-  // The first patterns are the easiest; harder ones join as those are solved.
-  const open = PATTERNS.filter((_, i) => i < 4 || (patterns[PATTERNS[i - 3]!.id]?.solved.length ?? 0) >= 5);
-  const needed = SESSION - mine.length;
-  const byPattern = open.map((p) => patternCards(p.id, puzzles[p.id]!, patterns[p.id]?.solved ?? [], needed));
-  const mixed: Card[] = [];
-  for (let i = 0; mixed.length < needed && i < needed; i++)
-    for (const cards of byPattern) if (cards[i] && mixed.length < needed) mixed.push(cards[i]!);
-  // One of your own, then a pattern, and so on.
-  return Array.from({ length: SESSION }, (_, i) => [mine[i], mixed[i]]).flat().filter((c) => c !== undefined);
-}
-
 function Session({ deck }: { deck: string }) {
   const { loaded } = useLibrary();
   const [cards, setCards] = useState<Card[] | null>(null);
   const [index, setIndex] = useState(0);
-  const [results, setResults] = useState<boolean[]>([]);
+  /** Whether each one was solved at the first try, once it is done. */
+  const [results, setResults] = useState<(boolean | undefined)[]>([]);
   const [round, setRound] = useState(0);
 
   useEffect(() => {
     if (!loaded) return;
     let live = true;
-    void buildCards(deck, useLibrary.getState().mistakes).then((list) => {
+    void dealCards(deck, useLibrary.getState().mistakes).then((list) => {
       if (!live) return;
       setCards(list);
       setIndex(0);
@@ -236,172 +213,22 @@ function Session({ deck }: { deck: string }) {
     );
   return (
     <CardView
-      key={card.from === 'game' ? card.mistake.id : card.puzzle[0]}
+      key={keyOf(card)}
       card={card}
       title={title}
-      index={index}
-      results={results}
-      count={cards.length}
-      onResult={(clean) => setResults((r) => [...r, clean])}
+      back="/practice"
+      place={
+        <div className="session-dots" aria-label={`Exercise ${index + 1} of ${cards.length}`}>
+          {cards.map((_, i) => (
+            <i key={i} className={i === index ? 'now' : results[i] === undefined ? '' : results[i] ? 'right' : 'wrong'} />
+          ))}
+        </div>
+      }
+      last={index + 1 === cards.length}
+      replay={results[index] !== undefined}
+      onResult={(clean) => setResults((r) => Object.assign([...r], { [index]: r[index] ?? clean }))}
       onNext={() => setIndex(index + 1)}
+      onPrevious={index ? () => setIndex(index - 1) : undefined}
     />
   );
 }
-
-function CardView({
-  card,
-  title,
-  index,
-  count,
-  results,
-  onResult,
-  onNext,
-}: {
-  card: Card;
-  title: string;
-  index: number;
-  count: number;
-  results: boolean[];
-  onResult: (clean: boolean) => void;
-  onNext: () => void;
-}) {
-  const attempt = useLibrary((s) => s.attempt);
-  const recordPattern = useSettings((s) => s.recordPattern);
-  const [lead, setLead] = useState<Exercise['lead'] | null>(card.from === 'pattern' ? undefined : null);
-  const [history, setHistory] = useState<string[]>([]);
-  const [asking, setAsking] = useState(false);
-  const preview = usePointed((s) => s.move);
-
-  // The move before a mistake is often the whole point, so fetch it from the game.
-  useEffect(() => {
-    if (card.from !== 'game') return;
-    let live = true;
-    const { gameId, ply } = card.mistake;
-    api
-      .game(gameId)
-      .then((game) => {
-        const line = importPgn(game.pgn).games[0]?.line;
-        if (!live) return;
-        setHistory(line?.plies.slice(0, ply).map((p) => p.san) ?? []);
-        setLead(line && ply > 0 ? { fen: fenAt(line, ply - 1), uci: line.plies[ply - 1]!.uci } : undefined);
-      })
-      .catch(() => live && setLead(undefined));
-    return () => {
-      live = false;
-    };
-  }, [card]);
-
-  const exercise = useMemo(
-    () => (lead === null ? null : card.from === 'game' ? mistakeExercise(card.mistake, lead) : puzzleExercise(card.puzzle)),
-    [card, lead],
-  );
-  const state = useExercise(exercise, (clean) => {
-    onResult(clean);
-    if (card.from === 'game') void attempt(card.mistake.id, clean).catch(() => undefined);
-    else recordPattern(card.pattern, card.puzzle[0], clean);
-  });
-
-  const over = state?.status === 'solved' || state?.status === 'revealed';
-  useKeys((event) => {
-    if (event.key === 'Enter' && over && !(event.target as HTMLElement).closest('button')) onNext();
-  });
-
-  const fen = state?.fen ?? (card.from === 'game' ? card.mistake.fen : card.puzzle[1]);
-  const side: Color = state?.side ?? (card.from === 'game' ? (card.mistake.fen.split(' ')[1] === 'w' ? 'white' : 'black') : 'white');
-  const shapes: Shape[] = [];
-  if (preview) shapes.push({ from: preview.uci.slice(0, 2), to: preview.uci.slice(2, 4), kind: preview.kind });
-  else if (state?.next && state.hint > 0)
-    shapes.push({ from: state.next.slice(0, 2), ...(state.hint === 2 ? { to: state.next.slice(2, 4) } : {}), kind: 'hint' });
-
-  const pattern = card.from === 'pattern' ? PATTERNS.find((p) => p.id === card.pattern)! : null;
-  const context: CoachContext | null = exercise && {
-    fen: exercise.fen,
-    history,
-    previous: exercise.lead,
-    user: side,
-    opening: null,
-    played: card.from === 'game' ? card.mistake.played : null,
-    best: { line: exercise.solution, score: null },
-    note: pattern ? `This is a puzzle about this pattern: ${pattern.name}. ${pattern.idea}` : 'This position is from one of the student’s own games.',
-  };
-
-  return (
-    <div className="stage">
-      <section className="table">
-        <div className="table-in alone">
-        <Board
-          fen={preview ? preview.after : fen}
-          orientation={side}
-          lastMove={preview ? preview.uci : (state?.lastMove ?? null)}
-          movable={!preview && (state?.status === 'your-turn' || state?.status === 'wrong') ? side : null}
-          onMove={state?.move ?? (() => undefined)}
-          shapes={shapes}
-          badge={
-            state?.status === 'wrong' && state.wrong && state.lastMove === state.wrong
-              ? { square: state.wrong.slice(2, 4), glyph: '✕', tone: LABELS.blunder.tone }
-              : state?.status === 'solved' && state.lastMove
-                ? { square: state.lastMove.slice(2, 4), glyph: '✓', tone: LABELS.best.tone }
-                : null
-          }
-        />
-        </div>
-      </section>
-      <aside className="panel">
-        <header className="panel-head">
-          <Link to="/practice" className="icon-button"><ArrowLeft aria-label="All practice" /></Link>
-          <h1>{title}</h1>
-        </header>
-        <div className="session-dots" aria-label={`Exercise ${index + 1} of ${count}`}>
-          {Array.from({ length: count }, (_, i) => (
-            <i key={i} className={i < results.length ? (results[i] ? 'right' : 'wrong') : i === index ? 'now' : ''} />
-          ))}
-        </div>
-        <div className="panel-scroll">
-          {state && (
-            <ExerciseCard
-              state={state}
-              task={card.from === 'game' ? <OwnTask mistake={card.mistake} /> : <p>{pattern!.task}</p>}
-              onAsk={asking ? undefined : () => setAsking(true)}
-              after={
-                <button className="button primary" onClick={onNext} autoFocus>
-                  {index + 1 < count ? 'Next' : 'Finish'} <ArrowRight aria-hidden />
-                </button>
-              }
-            />
-          )}
-          {over && card.from === 'game' && (
-            <Link className="text-link" to={`/review/${card.mistake.gameId}?ply=${card.mistake.ply + 1}`}>See it in the game</Link>
-          )}
-          {pattern && over && <p className="pattern-idea"><Sparkles aria-hidden />{pattern.idea}</p>}
-          {asking && over && context && (
-            <CoachPanel
-              threadKey={`practice|${contextKey(context)}`}
-              context={context}
-              autoAsk
-            />
-          )}
-        </div>
-      </aside>
-    </div>
-  );
-}
-
-function OwnTask({ mistake }: { mistake: Mistake }) {
-  const played = <><MoveName move={{ fen: mistake.fen, uci: mistake.played, kind: 'played' }} />, {inWords(mistake.fen, mistake.played)}</>;
-  const task =
-    mistake.kind === 'missed-mate'
-      ? <>You had checkmate in {mistake.mateIn} and played {played}. Find the mate.</>
-      : mistake.kind === 'blunder'
-        ? <>You played {played}. It went wrong. What is better?</>
-        : <>Your opponent just made a mistake. You played {played}. How do you punish it?</>;
-  return (
-    <>
-      <p>{task}</p>
-      <small>
-        {mistake.white} vs {mistake.black}
-        {mistake.playedOn ? `, ${mistake.playedOn}` : ''}, move {mistake.fen.split(' ')[5]}
-      </small>
-    </>
-  );
-}
-

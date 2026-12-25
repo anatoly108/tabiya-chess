@@ -1,11 +1,12 @@
 // Every game the user has played here or imported, and the queue that analyses them.
 import { create } from 'zustand';
-import type { Color, GameSummary, Mistake, NewGame } from '../../shared/types.ts';
+import type { Color, DoneExercise, GameSummary, Mistake, NewGame, Outcome } from '../../shared/types.ts';
 import { epds } from '../chess/game.ts';
 import { detectSide, importPgn, toNewGame } from '../chess/pgn.ts';
 import { reviewEngines } from '../engine/browser.ts';
 import { loadBook } from '../play/openings.ts';
-import { analyseGame, type Review } from '../review/analyse.ts';
+import { keyOf, type Card } from '../practice/cards.ts';
+import { analyseGame, strengthOf, type Review } from '../review/analyse.ts';
 import { reviewUpdate } from '../review/summary.ts';
 import { ApiError, api } from './api.ts';
 import { useSettings } from './settings.ts';
@@ -22,7 +23,10 @@ export type ImportReport = {
 type LibraryStore = {
   games: GameSummary[];
   mistakes: Mistake[];
+  /** Exercises finished at least once, the latest first. */
+  done: DoneExercise[];
   loaded: boolean;
+  /** Games to analyse: new ones, then those waiting for a second, deeper look. */
   queue: string[];
   current: { id: string; done: number; total: number } | null;
   paused: boolean;
@@ -39,15 +43,21 @@ type LibraryStore = {
   claim: (name: string) => Promise<number>;
   refresh: () => Promise<void>;
   remove: (id: string) => Promise<void>;
+  /** Decides when a position from the user's own games comes back. */
   attempt: (id: string, solved: boolean) => Promise<void>;
+  /** Remembers a finished exercise, so that it can be played again. */
+  finish: (card: Card, outcome: Outcome) => Promise<void>;
 };
 
-let running: { id: string; abort: AbortController } | null = null;
+/** `again` is a second, deeper look at a game that already has a review. */
+let running: { id: string; again: boolean; abort: AbortController } | null = null;
+
+const wanted = () => strengthOf(useSettings.getState().settings.depth);
 
 export const useLibrary = create<LibraryStore>((set, get) => {
   const refresh = async () => {
-    const [games, mistakes] = await Promise.all([api.games(), api.mistakes()]);
-    set({ games, mistakes, loaded: true });
+    const [games, mistakes, done] = await Promise.all([api.games(), api.mistakes(), api.done()]);
+    set({ games, mistakes, done, loaded: true });
   };
 
   /** Says which side the user was, and works out their mistakes again if the review is there. */
@@ -58,33 +68,40 @@ export const useLibrary = create<LibraryStore>((set, get) => {
     if (line && game.review) await api.saveReview(id, reviewUpdate(line, game.review as Review, side));
   };
 
-  const finished = async (id: string) => {
-    set((s) => ({ queue: s.queue.filter((q) => q !== id) }));
-    await refresh();
+  /** Games without a review keep their order; after them come second looks, the latest game first. */
+  const arrange = (queue: string[]) => {
+    const { games } = get();
+    const reviewed = games.filter((g) => g.reviewed).map((g) => g.id);
+    return [...queue.filter((id) => !reviewed.includes(id)), ...reviewed.filter((id) => queue.includes(id))];
   };
 
   async function work() {
     if (running || get().paused) return;
     const id = get().queue[0];
-    if (!id) return;
+    if (!id) return reviewEngines.rest();
+    const again = get().games.find((g) => g.id === id)?.reviewed ?? false;
     const abort = new AbortController();
-    running = { id, abort };
+    running = { id, again, abort };
     set({ current: { id, done: 0, total: 1 } });
     try {
       const game = await api.game(id);
-      if (game.reviewed) return await finished(id);
-      const line = importPgn(game.pgn).games[0]?.line;
-      if (!line) throw new Error('This game has no moves to analyse.');
-      const review = await analyseGame(line, reviewEngines, {
-        book: await loadBook(),
-        depth: useSettings.getState().settings.depth,
-        signal: abort.signal,
-        onProgress: (done, total) => set({ current: { id, done, total } }),
-      });
-      // While the engine was busy the side may have been chosen, or another tab may have finished.
-      const now = await api.game(id);
-      if (!now.reviewed) await api.saveReview(id, reviewUpdate(line, review, now.side));
-      await finished(id);
+      if (game.strength < wanted()) {
+        const line = importPgn(game.pgn).games[0]?.line;
+        if (!line) throw new Error('This game has no moves to analyse.');
+        // A new game gets a quick look first, so that nobody waits for the thorough one.
+        const review = await analyseGame(line, reviewEngines, {
+          book: await loadBook(),
+          depth: game.reviewed ? useSettings.getState().settings.depth : 'quick',
+          signal: abort.signal,
+          onProgress: (done, total) => set({ current: { id, done, total } }),
+        });
+        // While the engine was busy the side may have been chosen, or another tab may have finished.
+        const now = await api.game(id);
+        if (now.strength < review.strength! || !now.reviewed) await api.saveReview(id, reviewUpdate(line, review, now.side));
+      }
+      await refresh();
+      const more = (get().games.find((g) => g.id === id)?.strength ?? Infinity) < wanted();
+      set((s) => ({ queue: arrange(more ? s.queue : s.queue.filter((q) => q !== id)) }));
     } catch (error) {
       if (!abort.signal.aborted) {
         console.error(error);
@@ -105,14 +122,17 @@ export const useLibrary = create<LibraryStore>((set, get) => {
       const rest = s.queue.filter((id) => !ids.includes(id));
       const failed = { ...s.failed };
       for (const id of ids) delete failed[id];
-      return { queue: front ? [...ids, ...rest] : [...rest, ...ids], failed };
+      return { queue: arrange(front ? [...ids, ...rest] : [...rest, ...ids]), failed };
     });
+    // A second look can wait: it starts over once the new games are through.
+    if (running?.again && get().queue[0] !== running.id) running.abort.abort();
     void work();
   };
 
   return {
     games: [],
     mistakes: [],
+    done: [],
     loaded: false,
     queue: [],
     current: null,
@@ -121,8 +141,10 @@ export const useLibrary = create<LibraryStore>((set, get) => {
 
     async load() {
       await refresh();
-      const waiting = get().games.filter((g) => !g.reviewed).map((g) => g.id);
-      if (waiting.length) enqueue(waiting);
+      const { games } = get();
+      const fresh = games.filter((g) => !g.reviewed);
+      const again = games.filter((g) => g.reviewed && g.strength < wanted());
+      if (fresh.length + again.length) enqueue([...fresh, ...again].map((g) => g.id));
     },
 
     async add(game) {
@@ -201,6 +223,12 @@ export const useLibrary = create<LibraryStore>((set, get) => {
     async attempt(id, solved) {
       const next = await api.attempt(id, solved);
       set((s) => ({ mistakes: s.mistakes.map((m) => (m.id === id ? { ...m, ...next } : m)) }));
+    },
+
+    async finish(card, outcome) {
+      const key = keyOf(card);
+      const entry = await api.recordDone(key, card, outcome);
+      set((s) => ({ done: [entry, ...s.done.filter((d) => d.key !== key)] }));
     },
   };
 });

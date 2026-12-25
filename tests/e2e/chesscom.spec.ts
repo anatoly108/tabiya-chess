@@ -19,7 +19,7 @@ async function chessCom(page: Page, months: Record<string, FinishedGame[]>) {
 
 // The tests of one worker share an app, and each starts without a player.
 test.beforeEach(async ({ request, app }) => {
-  const reset = await request.put('/api/memory/settings', { data: {}, headers: { origin: app } });
+  const reset = await request.put('/api/memory/settings', { data: { depth: 'quick' }, headers: { origin: app } });
   expect(reset.ok()).toBe(true);
 });
 

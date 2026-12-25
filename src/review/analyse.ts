@@ -41,6 +41,8 @@ export type MoveReview = {
 
 export type Review = {
   version: 1;
+  /** The strength it was made with; missing in the first ones. */
+  strength?: number;
   positions: PositionEval[];
   moves: MoveReview[];
   accuracy: { white: number; black: number };
@@ -49,11 +51,14 @@ export type Review = {
 export const MATE_HORIZON = 5;
 const QUICK_MATE = 3;
 
-export type Depth = 'normal' | 'deep';
-const NODES: Record<Depth, { scan: number; confirm: number }> = {
-  normal: { scan: 300_000, confirm: 1_000_000 },
-  deep: { scan: 1_000_000, confirm: 4_000_000 },
+export type Depth = 'quick' | 'normal' | 'deep';
+export const NODES: Record<Depth, { scan: number; confirm: number }> = {
+  quick: { scan: 150_000, confirm: 500_000 },
+  normal: { scan: 700_000, confirm: 3_000_000 },
+  deep: { scan: 2_500_000, confirm: 10_000_000 },
 };
+/** Positions looked at for every move, in thousands: tells whether another analysis would see more. */
+export const strengthOf = (depth: Depth) => NODES[depth].scan / 1000;
 
 /** The result when a position ends the game by itself. */
 export function finished(fen: string): Score | null {
@@ -189,7 +194,8 @@ export async function analyseGame(
   },
 ): Promise<Review> {
   const { signal, onProgress } = options;
-  const nodes = NODES[options.depth ?? 'normal'];
+  const depth = options.depth ?? 'normal';
+  const nodes = NODES[depth];
   const count = line.plies.length + 1;
   const ucis = line.plies.map((p) => p.uci);
   let done = 0;
@@ -226,7 +232,8 @@ export async function analyseGame(
 
   const doubtful = new Set<number>();
   judgeGame(line, positions, null).moves.forEach((move, ply) => {
-    if (move.before - move.after >= 4 || move.missedMate !== null || move.allowedMate !== null) {
+    // A move that makes things better than they were shows that the scan had missed something.
+    if (Math.abs(move.before - move.after) >= 4 || move.missedMate !== null || move.allowedMate !== null) {
       doubtful.add(ply);
       doubtful.add(ply + 1);
     }
@@ -238,7 +245,7 @@ export async function analyseGame(
     }),
   );
   onProgress?.(total, total);
-  return judgeGame(line, positions, options.book);
+  return { ...judgeGame(line, positions, options.book), strength: strengthOf(depth) };
 }
 
 export const isSide = (line: GameLine, ply: number, side: Color | null) =>

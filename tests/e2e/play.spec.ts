@@ -184,19 +184,73 @@ test('saves a game lost on time, and gives the time back with a take back', asyn
   await expect(page.locator('.clock.running')).not.toHaveText('0:00.0');
 });
 
-test('asks before a running game is thrown away', async ({ page }) => {
-  await openPosition(page, START);
+test('puts a game with its parallel games away, and goes on with it later', async ({ page }) => {
+  await openPosition(page, START, { clock: { initial: 300, increment: 0 } });
   await clickMove(page, 'e2e4');
   await expect.poll(async () => (await moves(page)).length).toBe(2);
-  await page.getByRole('button', { name: 'More' }).click();
-  await page.getByRole('menuitem', { name: 'New game' }).click();
-  await expect(page.getByRole('dialog')).toContainText('will not be kept');
-  await page.getByRole('button', { name: 'Stay' }).click();
-  expect(await moves(page)).toHaveLength(2);
-  await page.getByRole('button', { name: 'More' }).click();
-  await page.getByRole('menuitem', { name: 'New game' }).click();
-  await page.getByRole('button', { name: 'Leave', exact: true }).click();
+  const original = await moves(page);
+  await page.getByRole('button', { name: 'Parallel', exact: true }).click();
+  await clickMove(page, 'b1c3');
+  await expect.poll(async () => (await moves(page)).length).toBe(4);
+  const parallel = await moves(page);
+
+  // A new game needs no question, because nothing is lost.
+  await page.getByRole('button', { name: 'New game' }).click();
   await expect(page.getByRole('heading', { name: 'New game' })).toBeVisible();
+  await expect(page.locator('.continue')).toContainText('1 parallel game');
+  await page.getByRole('button', { name: 'Start game' }).click();
+  await clickMove(page, 'e2e4');
+  await expect.poll(async () => (await moves(page)).length).toBe(2);
+  const second = await moves(page);
+
+  // From one game straight to the other.
+  await page.getByRole('button', { name: 'Your games' }).click();
+  await expect(page.locator('.saved-game').first()).toContainText('On the board now');
+  await page.locator('.saved-game', { hasText: '1 parallel game' }).first().click();
+  await expectMoves(page, parallel);
+  await page.getByRole('tab', { name: 'Original' }).click();
+  await expectMoves(page, original);
+  await expect(page.locator('.clock').first()).toHaveText(/4:5\d/);
+  await clickMove(page, 'g1f3');
+  await expect.poll(async () => (await moves(page)).length).toBe(4);
+  const later = await moves(page);
+
+  // The browser forgets everything, and the games are still there.
+  await expect.poll(() => page.evaluate(() => JSON.parse(localStorage.getItem('tabiya-game')!).games)).toBeTruthy();
+  const stored = () => page.request.get('/api/sessions').then((r) => r.json() as Promise<{ id: string; about: { plies: number; parallels: number } }[]>);
+  await expect.poll(async () => (await stored()).find((g) => g.about.parallels === 1)?.about.plies).toBe(4);
+  await page.goto('/settings');
+  await page.evaluate(() => localStorage.clear());
+  await page.goto('/games');
+  await page.locator('.saved-game', { hasText: '1 parallel game' }).first().click();
+  await expect(page).toHaveURL(/\/$/);
+  await expectMoves(page, later);
+
+  await page.getByRole('button', { name: 'Your games' }).click();
+  const other = page.locator('.saved-games li').filter({ hasNotText: 'parallel game' }).first();
+  const all = await stored();
+  const gone = all.find((g) => g.about.parallels === 0)!;
+  expect(gone.about.plies).toBe(second.length);
+  await other.getByRole('button', { name: /^Delete/ }).click();
+  await page.getByRole('button', { name: 'Delete', exact: true }).click();
+  await expect.poll(async () => (await stored()).map((g) => g.id)).toEqual(all.filter((g) => g !== gone).map((g) => g.id));
+  await page.getByRole('button', { name: 'Back to this game' }).click();
+  await expectMoves(page, later);
+});
+
+test('keeps a finished game too, and never an empty one', async ({ page }) => {
+  await openPosition(page, '6k1/5ppp/8/8/8/8/5PPP/R5K1 w - - 0 1');
+  await page.getByRole('button', { name: 'New game' }).click();
+  await expect(page.getByRole('heading', { name: 'New game' })).toBeVisible();
+  const mates = () => page.request.get('/api/sessions').then(async (r) => ((await r.json()) as { about: { end: { reason: string } | null } }[]).filter((g) => g.about.end?.reason === 'checkmate').length);
+  const before = await mates();
+  await openPosition(page, '6k1/5ppp/8/8/8/8/5PPP/R5K1 w - - 0 1');
+  await dragMove(page, 'a1a8');
+  await expect(page.getByRole('heading', { name: 'You won' })).toBeVisible();
+  await expect.poll(mates).toBe(before + 1);
+  await page.locator('.game-bar').getByRole('button', { name: 'New game' }).click();
+  await page.locator('.continue .saved-game').click();
+  await expect(page.getByRole('heading', { name: 'You won' })).toBeVisible();
 });
 
 test('says when an earlier position is on the board', async ({ page }) => {

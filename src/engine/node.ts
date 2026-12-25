@@ -4,8 +4,8 @@ import { createRequire } from 'node:module';
 import { createInterface } from 'node:readline';
 import { UciEngine } from './uci.ts';
 
-export function nodeEngine(): UciEngine {
-  const path = createRequire(import.meta.url).resolve('stockfish/bin/stockfish-19-lite-single.js');
+export function nodeEngine(network: 'lite' | 'full' = 'lite'): UciEngine {
+  const path = createRequire(import.meta.url).resolve(`stockfish/bin/stockfish-19-${network === 'lite' ? 'lite-' : ''}single.js`);
   const child = spawn(process.execPath, [path], { stdio: ['pipe', 'pipe', 'ignore'] });
   const lines = createInterface({ input: child.stdout });
   return new UciEngine({

@@ -35,6 +35,8 @@ export const test = base.extend<object, { app: string }>({
         if (tries > 100) throw new Error('The test server did not start.');
         await new Promise((resolve) => setTimeout(resolve, 50));
       }
+      // The second, longer look at every game would only slow the tests down.
+      await fetch(`${url}/api/memory/settings`, { method: 'PUT', headers: { origin: url }, body: JSON.stringify({ depth: 'quick' }) });
       await use(url);
       server.kill();
       rmSync(data, { recursive: true, force: true });

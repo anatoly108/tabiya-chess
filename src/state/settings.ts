@@ -25,6 +25,8 @@ export type Settings = {
   coordinates: boolean;
   showMoves: boolean;
   depth: Depth;
+  /** The longest checkmate that comes up in practice, in moves. */
+  mateLimit: number;
   /** The user's player names on chess.com and elsewhere. */
   names: string[];
   /** Whose games to bring in, and when the newest one already here ended (in seconds). */
@@ -44,6 +46,7 @@ const DEFAULTS: Settings = {
   coordinates: true,
   showMoves: true,
   depth: 'normal',
+  mateLimit: 3,
   names: [],
   chessCom: null,
   setup: {

@@ -3,10 +3,13 @@ import { mkdirSync } from 'node:fs';
 import { dirname } from 'node:path';
 import { DatabaseSync, type SQLOutputValue } from 'node:sqlite';
 import type {
+  DoneExercise,
   GameSummary,
   Mistake,
   NewGame,
+  Outcome,
   ReviewUpdate,
+  SavedGame,
   StoredGame,
 } from '../shared/types.ts';
 
@@ -49,6 +52,21 @@ const SCHEMA = `
     key   TEXT PRIMARY KEY,
     value TEXT NOT NULL
   );
+
+  CREATE TABLE IF NOT EXISTS done (
+    key     TEXT PRIMARY KEY,
+    card    TEXT NOT NULL,
+    times   INTEGER NOT NULL,
+    at      INTEGER NOT NULL,
+    outcome TEXT NOT NULL
+  );
+
+  CREATE TABLE IF NOT EXISTS sessions (
+    id       TEXT PRIMARY KEY,
+    saved_at INTEGER NOT NULL,
+    about    TEXT NOT NULL,
+    session  TEXT NOT NULL
+  );
 `;
 
 type Row = Record<string, SQLOutputValue>;
@@ -56,7 +74,7 @@ const json = <T>(value: SQLOutputValue | undefined): T | null =>
   typeof value === 'string' ? (JSON.parse(value) as T) : null;
 
 const SUMMARY = `id, source, added_at, white, black, result, played_on, opening, plies, side,
-  review IS NOT NULL AS reviewed, accuracy, counts`;
+  review IS NOT NULL AS reviewed, strength, accuracy, counts`;
 
 const summary = (row: Row): GameSummary => ({
   id: row['id'] as string,
@@ -70,6 +88,7 @@ const summary = (row: Row): GameSummary => ({
   plies: row['plies'] as number,
   side: row['side'] as GameSummary['side'],
   reviewed: Boolean(row['reviewed']),
+  strength: row['strength'] as number,
   accuracy: json(row['accuracy']),
   counts: json(row['counts']),
 });
@@ -88,6 +107,23 @@ export class Database {
     // No write-ahead log: everything is always in the one file, so copying it is a full backup.
     this.db.exec('PRAGMA busy_timeout = 3000; PRAGMA journal_mode = DELETE; PRAGMA foreign_keys = ON;');
     this.db.exec(SCHEMA);
+    this.transaction(() => this.upgrade());
+  }
+
+  /** Brings a database from an earlier version of the app up to date, keeping everything in it. */
+  private upgrade() {
+    const { user_version: version } = this.db.prepare('PRAGMA user_version').get() as { user_version: number };
+    if (version < 1) {
+      this.db.exec('ALTER TABLE games ADD COLUMN strength INTEGER NOT NULL DEFAULT 0');
+      // Exercises were not remembered once they were done, but the date they return on gives them away.
+      const add = this.db.prepare('INSERT OR IGNORE INTO done (key, card, times, at, outcome) VALUES (?, ?, ?, ?, ?)');
+      for (const mistake of this.listMistakes()) {
+        const { kind, fen, box, dueAt } = mistake;
+        if (dueAt > 0)
+          add.run(`${kind}|${fen}`, JSON.stringify({ from: 'game', mistake }), Math.max(1, box), dueAt - INTERVALS[box]!, box ? 'clean' : 'helped');
+      }
+      this.db.exec('PRAGMA user_version = 1');
+    }
   }
 
   private transaction<T>(job: () => T): T {
@@ -152,9 +188,10 @@ export class Database {
   saveReview(id: string, update: ReviewUpdate): boolean {
     return this.transaction(() => {
       const { changes } = this.db
-        .prepare('UPDATE games SET review = ?, accuracy = ?, counts = ? WHERE id = ?')
+        .prepare('UPDATE games SET review = ?, strength = ?, accuracy = ?, counts = ? WHERE id = ?')
         .run(
           JSON.stringify(update.review),
+          update.strength,
           JSON.stringify(update.accuracy),
           JSON.stringify(update.counts),
           id,
@@ -226,6 +263,63 @@ export class Database {
       .prepare('UPDATE mistakes SET box = ?, due_at = ? WHERE fen = ? AND kind = ?')
       .run(box, dueAt, row['fen']!, row['kind']!);
     return { box, dueAt };
+  }
+
+  // ---- Finished exercises ------------------------------------------------------------------
+
+  listDone(): DoneExercise[] {
+    const rows = this.db.prepare('SELECT * FROM done ORDER BY at DESC').all() as Row[];
+    return rows.map((row) => ({
+      key: row['key'] as string,
+      card: json(row['card']),
+      times: row['times'] as number,
+      at: row['at'] as number,
+      outcome: row['outcome'] as Outcome,
+    }));
+  }
+
+  recordDone(key: string, card: unknown, outcome: Outcome): DoneExercise {
+    const at = Date.now();
+    const row = this.db
+      .prepare(
+        `INSERT INTO done (key, card, times, at, outcome) VALUES (?, ?, 1, ?, ?)
+         ON CONFLICT (key) DO UPDATE SET
+           card = excluded.card, times = times + 1, at = excluded.at, outcome = excluded.outcome
+         RETURNING times`,
+      )
+      .get(key, JSON.stringify(card), at, outcome) as Row;
+    return { key, card, times: row['times'] as number, at, outcome };
+  }
+
+  // ---- Games on the board ------------------------------------------------------------------
+
+  listSessions(): SavedGame[] {
+    const rows = this.db.prepare('SELECT id, saved_at, about FROM sessions ORDER BY saved_at DESC').all() as Row[];
+    return rows.map((row) => ({
+      id: row['id'] as string,
+      savedAt: row['saved_at'] as number,
+      about: json<SavedGame['about']>(row['about'])!,
+    }));
+  }
+
+  getSession(id: string): { savedAt: number; session: unknown } | null {
+    const row = this.db.prepare('SELECT saved_at, session FROM sessions WHERE id = ?').get(id) as Row | undefined;
+    return row ? { savedAt: row['saved_at'] as number, session: json(row['session']) } : null;
+  }
+
+  saveSession(id: string, about: SavedGame['about'], session: unknown): number {
+    const at = Date.now();
+    this.db
+      .prepare(
+        `INSERT INTO sessions (id, saved_at, about, session) VALUES (?, ?, ?, ?)
+         ON CONFLICT (id) DO UPDATE SET saved_at = excluded.saved_at, about = excluded.about, session = excluded.session`,
+      )
+      .run(id, at, JSON.stringify(about), JSON.stringify(session));
+    return at;
+  }
+
+  deleteSession(id: string): boolean {
+    return this.db.prepare('DELETE FROM sessions WHERE id = ?').run(id).changes > 0;
   }
 
   readMemory(): Record<string, unknown> {

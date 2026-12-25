@@ -190,6 +190,16 @@ export function saveFile(name: string, text: string) {
 export const pgnFileName = (white: string, black: string, date: string | null) =>
   `${[white, 'vs', black, date].filter(Boolean).join(' ').replace(/[^\p{L}\p{N}]+/gu, '-').replace(/^-|-$/g, '')}.pgn`;
 
+/** "Today", "Yesterday", or the date. */
+export function dayName(time: number): string {
+  const day = new Date(time);
+  const now = new Date();
+  const ago = Math.round((new Date(now).setHours(0, 0, 0, 0) - new Date(time).setHours(0, 0, 0, 0)) / 86_400_000);
+  if (ago <= 0) return 'Today';
+  if (ago === 1) return 'Yesterday';
+  return day.toLocaleDateString('en-GB', { day: 'numeric', month: 'long', ...(day.getFullYear() === now.getFullYear() ? {} : { year: 'numeric' }) });
+}
+
 /** Runs a key handler unless the user is typing. */
 export function useKeys(handler: (event: KeyboardEvent) => void) {
   const latest = useRef(handler);

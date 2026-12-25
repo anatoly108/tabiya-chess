@@ -57,6 +57,8 @@ export type GameSummary = {
   /** The side the user played, when known. */
   side: Color | null;
   reviewed: boolean;
+  /** How hard Stockfish looked: positions per move, in thousands. 0 before the first analysis. */
+  strength: number;
   accuracy: { white: number; black: number } | null;
   /** Counts for the user's side, or both sides when the side is unknown. */
   counts: { missedMates: number; blunders: number; misses: number } | null;
@@ -68,7 +70,7 @@ export type StoredGame = GameSummary & {
   review: unknown;
 };
 
-export type NewGame = Omit<GameSummary, 'id' | 'addedAt' | 'reviewed' | 'accuracy' | 'counts'> & {
+export type NewGame = Omit<GameSummary, 'id' | 'addedAt' | 'reviewed' | 'strength' | 'accuracy' | 'counts'> & {
   pgn: string;
   /** Players, date and moves. The same game imported twice is recognised by this. */
   identity: string;
@@ -79,6 +81,7 @@ export type FinishedGame = { ended: number; pgn: string | null };
 
 export type ReviewUpdate = {
   review: unknown;
+  strength: number;
   accuracy: GameSummary['accuracy'];
   counts: GameSummary['counts'];
   mistakes: NewMistake[];
@@ -107,4 +110,35 @@ export type Mistake = NewMistake & {
   /** Leitner box: 0 is new, 5 is well known. */
   box: number;
   dueAt: number;
+};
+
+/** How an exercise ended: at the first try, after a slip or a hint, or by looking at the answer. */
+export type Outcome = 'clean' | 'helped' | 'shown';
+
+/** An exercise that was finished at least once. It outlives the game and the analysis it came from. */
+export type DoneExercise = {
+  key: string;
+  /** Everything needed to play it again; its shape belongs to src/practice. */
+  card: unknown;
+  times: number;
+  /** When it was last finished, and how that went. */
+  at: number;
+  outcome: Outcome;
+};
+
+/** A game played here, with its parallel games, that can be opened again at any time. */
+export type SavedGame = {
+  id: string;
+  savedAt: number;
+  /** The original or parallel game that was open last, for the list. */
+  about: {
+    opening: string | null;
+    user: Color;
+    elo: number;
+    fen: string;
+    plies: number;
+    end: { winner: Color | null; reason: string } | null;
+    /** How many parallel games there are besides the original. */
+    parallels: number;
+  };
 };

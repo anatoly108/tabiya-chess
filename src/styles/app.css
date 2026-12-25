@@ -302,7 +302,25 @@ input[type='range']::-moz-range-thumb { width: 0.9rem; height: 0.9rem; border-ra
 .pips i { width: 0.45rem; height: 0.45rem; border-radius: 50%; box-shadow: inset 0 0 0 1.5px var(--muted); }
 .pips i.on { background: var(--good); box-shadow: none; }
 
+.section-head { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 0.5rem 1rem; }
+.mini-board { position: relative; flex: none; display: grid; grid-template: repeat(8, 1fr) / repeat(8, 1fr); width: 4.5rem; aspect-ratio: 1; border-radius: 0.3rem; overflow: hidden; background: repeating-conic-gradient(var(--sq-dark) 0 25%, var(--sq-light) 0 50%) 0 0 / 25% 25%; }
+.mini-board i { min-width: 0; min-height: 0; }
+.mini-board .piece-icon { width: 100%; height: 100%; object-fit: contain; }
+.saved-games { display: grid; gap: 0.4rem; }
+.saved-games li { display: flex; align-items: center; gap: 0.25rem; padding-right: 0.35rem; border-radius: var(--radius); background: var(--raised); }
+.saved-games li:hover, .saved-games li.on { box-shadow: inset 0 0 0 1px var(--wood); }
+.saved-game { flex: 1; min-width: 0; display: flex; align-items: center; gap: 0.85rem; padding: 0.6rem; border-radius: inherit; }
+.saved-game > span:last-child { min-width: 0; display: grid; line-height: 1.35; }
+.saved-game strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.with-parallels { display: flex; align-items: center; gap: 0.3rem; }
+.page .saved-games { grid-template-columns: repeat(auto-fill, minmax(17rem, 1fr)); }
+.page .saved-games li { background: var(--panel); }
+.continue { padding-bottom: 1.35rem; border-bottom: 1px solid var(--line); }
+
 /* ---- Playing ------------------------------------------------------------------------------------ */
+.game-bar { display: flex; gap: 0.4rem; padding: 0.75rem 0.75rem 0; flex: none; }
+.game-bar .button { flex: 1; }
+.tool-view .saved-games { overflow-y: auto; min-height: 0; scrollbar-width: thin; scrollbar-color: var(--line) transparent; }
 .game-tabs { position: relative; display: flex; gap: 0.2rem; padding: 0.6rem 0.75rem 0; overflow-x: auto; scrollbar-width: none; flex: none; }
 .game-tabs button { display: flex; align-items: center; gap: 0.35rem; padding: 0.45rem 0.75rem; border-radius: 0.5rem; color: var(--muted); font-weight: 600; font-size: 0.8438rem; white-space: nowrap; }
 .game-tabs button:hover { color: var(--ink); background: var(--wood-wash); }
@@ -399,6 +417,22 @@ input[type='range']::-moz-range-thumb { width: 0.9rem; height: 0.9rem; border-ra
 .session-dots .right { background: var(--good); }
 .session-dots .wrong { background: var(--bad); }
 .session-dots .now { background: var(--wood); }
+.place { padding: 0 1.15rem 0.25rem; color: var(--muted); font-size: 0.875rem; }
+.row.between { justify-content: space-between; }
+.solved-link { display: flex; align-items: center; gap: 1.1rem; margin-top: -1rem; padding: 0.9rem 1.5rem; border-radius: 0.875rem; background: var(--panel); text-decoration: none; }
+.solved-link > span { flex: 1; display: grid; }
+.solved-link > svg:first-child { width: 1.5rem; height: 1.5rem; margin-inline: 0.25rem; color: var(--wood); }
+.solved-link:hover { box-shadow: inset 0 0 0 1px var(--wood); }
+.mate-limit { display: flex; align-items: center; gap: 0.6rem; color: var(--muted); font-size: 0.875rem; white-space: nowrap; }
+.mate-limit .segmented { background: var(--panel); }
+.mate-limit .segmented label { min-width: 2.1rem; }
+.done-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(18rem, 1fr)); gap: 0.6rem; }
+.done-tile { display: flex; align-items: center; gap: 0.9rem; height: 100%; padding: 0.7rem; border-radius: var(--radius); background: var(--panel); text-decoration: none; }
+.done-tile:hover { box-shadow: inset 0 0 0 1px var(--wood); }
+.done-tile .mini-board { width: 6rem; }
+.done-tile > span:last-child { min-width: 0; display: grid; gap: 0.1rem; line-height: 1.35; }
+.done-how { display: flex; align-items: center; gap: 0.3rem; }
+.done-how.clean svg { color: var(--good); }
 .exercise .task { display: grid; gap: 0.3rem; }
 .exercise .verdict { font-weight: 560; }
 .pattern-idea { display: flex; gap: 0.6rem; color: var(--muted); }
@@ -410,6 +444,7 @@ input[type='range']::-moz-range-thumb { width: 0.9rem; height: 0.9rem; border-ra
 .page-head { display: flex; align-items: baseline; justify-content: space-between; gap: 1rem; flex-wrap: wrap; }
 .page-head h1 { font-size: 2rem; font-weight: 740; font-stretch: 122%; letter-spacing: -0.015em; }
 .page-head p { color: var(--muted); }
+.page-actions { display: flex; flex-wrap: wrap; gap: 0.5rem; }
 .page section { display: grid; gap: 0.85rem; }
 .page h2 { font-size: 1.15rem; }
 .finished { justify-items: center; text-align: center; padding-top: 20vh; gap: 0.75rem; }
@@ -520,6 +555,7 @@ a.deck:hover { box-shadow: inset 0 0 0 1px var(--wood); }
   .panel { border-radius: 0; background: none; overflow: visible; }
   .panel-scroll { overflow: visible; }
   /* What needs an answer comes right under the board, above the buttons that stay in view. */
+  .game-bar { order: -3; }
   .game-tabs { order: -2; }
   .cards, .tool-view { order: -1; }
   .tool-view { padding-top: 0.75rem; }
@@ -532,6 +568,8 @@ a.deck:hover { box-shadow: inset 0 0 0 1px var(--wood); }
   .sides label, .choice, .card, .steps button, .suggestions button { background: var(--panel); }
   .look-row button { background: var(--raised); }
   .page { padding: 1.35rem 1rem 3rem; }
+  .mate-limit { gap: 0.45rem; }
+  .mate-limit .segmented label { min-width: 0; padding-inline: 0.65rem; }
   .toasts { bottom: 5rem; }
   .game-row > a { grid-template-columns: 2.9rem minmax(0, 1fr); gap: 0.35rem 0.75rem; }
   .game-counts { grid-column: 2; }

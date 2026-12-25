@@ -2,6 +2,7 @@ import { BookOpenCheck, Dumbbell, LibraryBig, Pause, Play, Settings2, Swords } f
 import { useEffect, useState } from 'react';
 import { useCoach } from './coach/store.ts';
 import { startController } from './play/controller.ts';
+import { catchUp as catchUpGames } from './play/saved.ts';
 import { PlayPage } from './play/PlayPage.tsx';
 import { PracticePage } from './practice/PracticePage.tsx';
 import { ReviewPage } from './review/ReviewPage.tsx';
@@ -72,6 +73,7 @@ export function App() {
     const catchUp = () => {
       void useSettings.getState().load().catch(() => undefined);
       void useLibrary.getState().refresh().catch(() => undefined);
+      void catchUpGames().catch(() => undefined);
       lookForGames();
     };
     lookForGames();
@@ -155,21 +157,22 @@ export function App() {
 }
 
 function AnalysisChip() {
-  const { queue, current, paused, setPaused } = useLibrary();
+  const { queue, current, paused, setPaused, games } = useLibrary();
   if (!queue.length) return null;
+  const fresh = queue.filter((id) => !games.find((g) => g.id === id)?.reviewed).length;
   const share = current ? current.done / current.total : 0;
   return (
     <button
       className="analysis-chip"
       onClick={() => setPaused(!paused)}
-      title={paused ? 'Continue analysing' : 'Pause analysing'}
+      title={paused ? 'Continue analysing' : fresh ? 'Pause analysing' : 'Stockfish is taking a longer look at your games. Click to pause.'}
     >
       <svg viewBox="0 0 36 36" aria-hidden>
         <circle cx="18" cy="18" r="15" />
         <circle cx="18" cy="18" r="15" pathLength="1" strokeDasharray={`${share} 1`} transform="rotate(-90 18 18)" />
       </svg>
       {paused ? <Play aria-hidden /> : <Pause aria-hidden />}
-      <span>{paused ? 'Paused' : `${queue.length} to analyse`}</span>
+      <span>{paused ? 'Paused' : fresh ? `${fresh} to analyse` : `Second look, ${queue.length} left`}</span>
     </button>
   );
 }

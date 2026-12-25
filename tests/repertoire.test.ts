@@ -29,10 +29,6 @@ describe.concurrent('opening lessons', () => {
 
 describe('the moves we teach', () => {
   // The student's moves must be good. The bot may play a gambit, which is the point of some.
-  // 4.Nc3 against the Englund is a little below the engine's favourite, but it keeps a clear
-  // advantage and cannot fall into the trap on b4.
-  const SAFER_ON_PURPOSE = new Set(['englund 7.Nc3']);
-
   it('barely cost the student anything', { timeout: 120_000 }, async () => {
     const jobs = LESSONS.flatMap((lesson) => {
       const line = parseSanLine(INITIAL_FEN, lesson.moves)!;
@@ -47,18 +43,18 @@ describe('the moves we teach', () => {
     const unique = [...new Map(jobs.map((j) => [epdOf(j.fen) + j.uci, j])).values()];
     const poor: string[] = [];
     await Promise.all(
-      Array.from({ length: 6 }, async () => {
-        const engine = nodeEngine();
+      Array.from({ length: 5 }, async () => {
+        const engine = nodeEngine('full');
         for (let job = unique.pop(); job; job = unique.pop()) {
           const fen = fenOf(job.fen);
-          const limit = { nodes: 120_000 };
+          const limit = { nodes: 100_000 };
           const best = (await engine.search({ fen, limit })).lines[0]!.score;
           const mine = (await engine.search({ fen, limit, searchMoves: [job.uci] })).lines[0]!.score;
           // In chances rather than pawns: half a pawn matters in an equal game, not in a won one.
           const chance = (s: typeof best) => winChance(toWhite(s, 'white'), 'white');
           const loss = chance(best) - chance(mine);
           const move = `${job.lesson} ${job.ply + 1}.${job.san}`;
-          if (loss > 5.5 && !SAFER_ON_PURPOSE.has(move)) poor.push(`${move} loses ${loss.toFixed(1)}%`);
+          if (loss > 5.5) poor.push(`${move} loses ${loss.toFixed(1)}%`);
         }
         engine.dispose();
       }),

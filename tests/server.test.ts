@@ -1,9 +1,10 @@
 import { copyFileSync, mkdtempSync, readFileSync, statSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
 import { SignJWT, exportJWK, generateKeyPair } from 'jose';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { CoachEvent, GameSummary, Mistake, NewGame, ReviewUpdate } from '../shared/types.ts';
+import type { CoachEvent, DoneExercise, GameSummary, Mistake, NewGame, ReviewUpdate } from '../shared/types.ts';
 import { createApi } from '../server/api.ts';
 import { readEvents } from '../server/chatgpt/ask.ts';
 import { readConnection, updateConnection } from '../server/chatgpt/store.ts';
@@ -50,6 +51,7 @@ const game = (identity = 'a|b|1'): NewGame => ({
 });
 const review = (plies: number[]): ReviewUpdate => ({
   review: { version: 1 },
+  strength: 700,
   accuracy: { white: 70, black: 80 },
   counts: { missedMates: 1, blunders: 0, misses: 0 },
   mistakes: plies.map((ply) => ({
@@ -112,6 +114,57 @@ describe('games and practice', () => {
 
     await call('DELETE', `/api/games/${id}`);
     expect(await json<Mistake[]>(call('GET', '/api/mistakes'))).toHaveLength(0);
+  });
+
+  it('remembers finished exercises, also when their game is gone', async () => {
+    const card = { from: 'game', mistake: { fen: 'fen 4' } };
+    await call('POST', '/api/done', { key: 'a', card, outcome: 'shown' });
+    await call('POST', '/api/done', { key: 'b', card, outcome: 'clean' });
+    const again = await json<DoneExercise>(call('POST', '/api/done', { key: 'a', card, outcome: 'helped' }));
+    expect(again).toMatchObject({ key: 'a', times: 2, outcome: 'helped', card });
+    const all = await json<DoneExercise[]>(call('GET', '/api/done'));
+    expect(all.map((d) => [d.key, d.times]).sort()).toEqual([['a', 2], ['b', 1]]);
+    expect((await call('POST', '/api/done', { key: 'c', card, outcome: 'maybe' })).status).toBe(400);
+  });
+
+  it('brings a database from the first version up to date, with the exercises done until then', async () => {
+    const path = join(directory, 'old.db');
+    const old = new DatabaseSync(path);
+    old.exec(`
+      CREATE TABLE games (id TEXT PRIMARY KEY, fingerprint TEXT NOT NULL UNIQUE, source TEXT NOT NULL,
+        added_at INTEGER NOT NULL, white TEXT NOT NULL, black TEXT NOT NULL, result TEXT NOT NULL, played_on TEXT,
+        opening TEXT, plies INTEGER NOT NULL, side TEXT, pgn TEXT NOT NULL, review TEXT, accuracy TEXT, counts TEXT);
+      CREATE TABLE mistakes (id TEXT PRIMARY KEY, game_id TEXT NOT NULL REFERENCES games (id) ON DELETE CASCADE,
+        ply INTEGER NOT NULL, kind TEXT NOT NULL, fen TEXT NOT NULL, played TEXT NOT NULL, best TEXT NOT NULL,
+        line TEXT NOT NULL, mate_in INTEGER, box INTEGER NOT NULL DEFAULT 0, due_at INTEGER NOT NULL DEFAULT 0,
+        UNIQUE (game_id, ply));
+      INSERT INTO games VALUES ('g', 'f', 'imported', 1, 'me', 'them', '1-0', NULL, NULL, 9, 'white', '1. e4 *', '{}', NULL, NULL);
+      INSERT INTO mistakes VALUES ('solved', 'g', 2, 'missed-mate', 'fen 2', 'a1a2', 'a1a8', '["a1a8"]', 1, 1, 14400500);
+      INSERT INTO mistakes VALUES ('missed', 'g', 4, 'blunder', 'fen 4', 'a1a2', 'a1a8', '["a1a8"]', NULL, 0, 900);
+      INSERT INTO mistakes VALUES ('new', 'g', 6, 'blunder', 'fen 6', 'a1a2', 'a1a8', '["a1a8"]', NULL, 0, 0);`);
+    old.close();
+    for (let i = 0; i < 2; i++) {
+      const upgraded = new Database(path);
+      expect(upgraded.listGames()).toMatchObject([{ id: 'g', reviewed: true, strength: 0 }]);
+      expect(upgraded.listMistakes()).toHaveLength(3);
+      expect(upgraded.listDone()).toMatchObject([
+        { key: 'blunder|fen 4', at: 900, outcome: 'helped' },
+        { key: 'missed-mate|fen 2', at: 500, outcome: 'clean', card: { from: 'game', mistake: { id: 'solved', white: 'me' } } },
+      ]);
+      upgraded.close();
+    }
+  });
+
+  it('keeps games on the board until they are deleted', async () => {
+    const about = { opening: 'Italian Game', user: 'white', elo: 500, fen: 'fen', plies: 6, parallels: 2, end: null };
+    await call('PUT', '/api/sessions/one', { about, session: { order: ['one'], active: 'one' } });
+    const { savedAt } = await json<{ savedAt: number }>(
+      call('PUT', '/api/sessions/one', { about: { ...about, plies: 8 }, session: { order: ['one', 'two'] } }),
+    );
+    expect(await json(call('GET', '/api/sessions'))).toEqual([{ id: 'one', savedAt, about: { ...about, plies: 8 } }]);
+    expect(await json(call('GET', '/api/sessions/one'))).toEqual({ savedAt, session: { order: ['one', 'two'] } });
+    await call('DELETE', '/api/sessions/one');
+    expect((await call('GET', '/api/sessions/one')).status).toBe(404);
   });
 
   it('asks about a position once, however many stored games went through it', async () => {
