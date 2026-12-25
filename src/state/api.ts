@@ -1,0 +1,107 @@
+import type {
+  CoachErrorCode,
+  CoachEvent,
+  CoachModel,
+  CoachRequest,
+  CoachStatus,
+  Color,
+  GameSummary,
+  Mistake,
+  NewGame,
+  ReviewUpdate,
+  StoredGame,
+} from '../../shared/types.ts';
+
+export class ApiError extends Error {
+  readonly status: number;
+  constructor(message: string, status: number) {
+    super(message);
+    this.status = status;
+  }
+}
+
+async function call<T>(method: string, path: string, body?: unknown): Promise<T> {
+  let response: Response;
+  try {
+    response = await fetch(path, {
+      method,
+      ...(body === undefined
+        ? {}
+        : { headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }),
+    });
+  } catch {
+    throw new ApiError('Tabiya’s local server is not running. Start it again with npm start.', 0);
+  }
+  const data = (await response.json().catch(() => ({}))) as { error?: string };
+  if (!response.ok) throw new ApiError(data.error ?? 'The request failed.', response.status);
+  return data as T;
+}
+
+export const api = {
+  games: () => call<GameSummary[]>('GET', '/api/games'),
+  game: (id: string) => call<StoredGame>('GET', `/api/games/${id}`),
+  addGame: (game: NewGame) => call<{ id: string; existed: boolean }>('POST', '/api/games', game),
+  setSide: (id: string, side: Color | null) => call('PUT', `/api/games/${id}/side`, { side }),
+  saveReview: (id: string, update: ReviewUpdate) => call('PUT', `/api/games/${id}/review`, update),
+  deleteGame: (id: string) => call('DELETE', `/api/games/${id}`),
+  mistakes: () => call<Mistake[]>('GET', '/api/mistakes'),
+  attempt: (id: string, solved: boolean) =>
+    call<{ box: number; dueAt: number }>('POST', `/api/mistakes/${id}/attempt`, { solved }),
+  memory: () => call<Record<string, unknown>>('GET', '/api/memory'),
+  remember: (key: string, value: unknown) => call('PUT', `/api/memory/${key}`, value),
+  coach: () => call<CoachStatus>('GET', '/api/coach'),
+  coachModels: () =>
+    call<{ models: CoachModel[]; model: string; effort: string }>('GET', '/api/coach/models'),
+  chooseModel: (model: string, effort: string) => call('PUT', '/api/coach/model', { model, effort }),
+  signIn: (returnTo: string, switchAccount = false) =>
+    call<{ url: string }>('POST', '/api/chatgpt/sign-in', { returnTo, switchAccount }),
+  disconnect: () => call<{ revoked: boolean }>('POST', '/api/chatgpt/disconnect', {}),
+};
+
+export class CoachFailure extends Error {
+  readonly code: CoachErrorCode;
+  constructor(code: CoachErrorCode) {
+    super(code);
+    this.code = code;
+  }
+}
+
+/** Streams an answer, calling `onText` with everything received so far. */
+export async function askCoach(
+  request: CoachRequest,
+  onText: (text: string) => void,
+  signal: AbortSignal,
+): Promise<string> {
+  let response: Response;
+  try {
+    response = await fetch('/api/coach/ask', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(request),
+      signal,
+    });
+  } catch (error) {
+    if (signal.aborted) throw error;
+    throw new CoachFailure('unavailable');
+  }
+  if (!response.ok || !response.body) throw new CoachFailure('unavailable');
+  let text = '';
+  let buffer = '';
+  const reader = response.body.pipeThrough(new TextDecoderStream()).getReader();
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    buffer += value;
+    const blocks = buffer.split('\n\n');
+    buffer = blocks.pop()!;
+    for (const block of blocks) {
+      const data = block.split('\n').find((line) => line.startsWith('data:'));
+      if (!data) continue;
+      const event = JSON.parse(data.slice(5)) as CoachEvent;
+      if (event.type === 'delta') onText((text += event.text));
+      else if (event.type === 'error') throw new CoachFailure(event.code);
+      else if (event.type === 'done') return text;
+    }
+  }
+  throw new CoachFailure('unavailable');
+}

@@ -1,0 +1,176 @@
+import { Check, X } from 'lucide-react';
+import { useEffect, useId, useRef, type ReactNode } from 'react';
+import { create } from 'zustand';
+import { navigate } from '../state/router.ts';
+
+export function Link({
+  to,
+  className,
+  current,
+  children,
+}: {
+  to: string;
+  className?: string;
+  current?: boolean;
+  children: ReactNode;
+}) {
+  return (
+    <a
+      href={to}
+      className={className}
+      aria-current={current ? 'page' : undefined}
+      onClick={(event) => {
+        if (event.metaKey || event.ctrlKey || event.shiftKey) return;
+        event.preventDefault();
+        navigate(to);
+      }}
+    >
+      {children}
+    </a>
+  );
+}
+
+export function Segmented<T extends string>({
+  label,
+  options,
+  value,
+  onChange,
+}: {
+  label: string;
+  options: { value: T; label: ReactNode }[];
+  value: T;
+  onChange: (value: T) => void;
+}) {
+  const name = useId();
+  return (
+    <div className="segmented" role="radiogroup" aria-label={label}>
+      {options.map((option) => (
+        <label key={option.value} className={option.value === value ? 'on' : ''}>
+          <input
+            type="radio"
+            name={name}
+            checked={option.value === value}
+            onChange={() => onChange(option.value)}
+          />
+          {option.label}
+        </label>
+      ))}
+    </div>
+  );
+}
+
+export function Switch({
+  checked,
+  onChange,
+  children,
+}: {
+  checked: boolean;
+  onChange: (checked: boolean) => void;
+  children: ReactNode;
+}) {
+  return (
+    <label className="switch">
+      <span>{children}</span>
+      <input type="checkbox" role="switch" checked={checked} onChange={(e) => onChange(e.target.checked)} />
+      <i aria-hidden />
+    </label>
+  );
+}
+
+export function Dialog({
+  title,
+  children,
+  onClose,
+}: {
+  title: string;
+  children: ReactNode;
+  onClose: () => void;
+}) {
+  const ref = useRef<HTMLDialogElement>(null);
+  const heading = useId();
+  useEffect(() => {
+    const dialog = ref.current!;
+    dialog.showModal();
+    return () => dialog.close();
+  }, []);
+  return (
+    <dialog
+      ref={ref}
+      className="dialog"
+      aria-labelledby={heading}
+      onCancel={(event) => {
+        event.preventDefault();
+        onClose();
+      }}
+      onClick={(event) => event.target === ref.current && onClose()}
+    >
+      <div>
+        <h2 id={heading}>{title}</h2>
+        {children}
+      </div>
+    </dialog>
+  );
+}
+
+type Toast = { id: number; text: string; bad: boolean };
+const useToasts = create<{ toasts: Toast[] }>(() => ({ toasts: [] }));
+let nextToast = 1;
+
+export function toast(text: string, bad = false) {
+  const id = nextToast++;
+  useToasts.setState((s) => ({ toasts: [...s.toasts.slice(-2), { id, text, bad }] }));
+  setTimeout(() => useToasts.setState((s) => ({ toasts: s.toasts.filter((t) => t.id !== id) })), bad ? 7000 : 3200);
+}
+
+export function Toasts() {
+  const { toasts } = useToasts();
+  return (
+    <div className="toasts" role="status">
+      {toasts.map((t) => (
+        <p key={t.id} className={t.bad ? 'bad' : ''}>
+          {t.bad ? <X aria-hidden /> : <Check aria-hidden />}
+          {t.text}
+        </p>
+      ))}
+    </div>
+  );
+}
+
+export async function copyText(text: string, done: string) {
+  try {
+    await navigator.clipboard.writeText(text);
+    toast(done);
+  } catch {
+    toast('The browser did not allow copying. Use the download button instead.', true);
+  }
+}
+
+export function saveFile(name: string, text: string) {
+  const url = URL.createObjectURL(new Blob([text], { type: 'application/x-chess-pgn' }));
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = name;
+  link.click();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
+export const pgnFileName = (white: string, black: string, date: string | null) =>
+  `${[white, 'vs', black, date].filter(Boolean).join(' ').replace(/[^\p{L}\p{N}]+/gu, '-').replace(/^-|-$/g, '')}.pgn`;
+
+/** Runs a key handler unless the user is typing. */
+export function useKeys(handler: (event: KeyboardEvent) => void) {
+  const latest = useRef(handler);
+  useEffect(() => {
+    latest.current = handler;
+  });
+  useEffect(() => {
+    const listen = (event: KeyboardEvent) => {
+      const target = event.target as HTMLElement;
+      if (event.metaKey || event.ctrlKey || event.altKey) return;
+      if (target.closest('input:not([type=radio]):not([type=checkbox]), textarea, select, dialog')) return;
+      latest.current(event);
+    };
+    addEventListener('keydown', listen);
+    return () => removeEventListener('keydown', listen);
+  }, []);
+}

@@ -1,0 +1,126 @@
+import { Search, Trash2 } from 'lucide-react';
+import { useMemo, useState } from 'react';
+import type { GameSummary } from '../../shared/types.ts';
+import { useLibrary } from '../state/library.ts';
+import { Dialog, Link, Segmented, toast } from '../ui/bits.tsx';
+import { LABELS } from '../ui/labels.tsx';
+import { ImportBox } from './ImportBox.tsx';
+
+type Filter = 'all' | 'imported' | 'played';
+
+const outcome = (game: GameSummary): 'won' | 'lost' | 'drawn' | 'open' =>
+  game.result === '1/2-1/2'
+    ? 'drawn'
+    : !game.side || game.result === '*'
+      ? 'open'
+      : (game.result === '1-0') === (game.side === 'white')
+        ? 'won'
+        : 'lost';
+const OUTCOME = { won: 'Won', lost: 'Lost', drawn: 'Draw', open: '' };
+
+export function GamesPage() {
+  const { games, loaded, remove } = useLibrary();
+  const [filter, setFilter] = useState<Filter>('all');
+  const [query, setQuery] = useState('');
+  const [deleting, setDeleting] = useState<GameSummary | null>(null);
+  const visible = useMemo(() => {
+    const words = query.toLowerCase().split(/\s+/).filter(Boolean);
+    return games.filter(
+      (g) =>
+        (filter === 'all' || g.source === filter) &&
+        words.every((w) => `${g.white} ${g.black} ${g.opening ?? ''} ${g.playedOn ?? ''}`.toLowerCase().includes(w)),
+    );
+  }, [games, filter, query]);
+
+  return (
+    <div className="page">
+      <header className="page-head">
+        <h1>Games</h1>
+        {games.length > 0 && <p>{games.length} {games.length === 1 ? 'game' : 'games'}, kept on this computer</p>}
+      </header>
+      <ImportBox compact={games.length > 0} />
+      {games.length > 0 && (
+        <div className="filters">
+          <Segmented<Filter>
+            label="Which games"
+            value={filter}
+            onChange={setFilter}
+            options={[
+              { value: 'all', label: 'All' },
+              { value: 'imported', label: 'Imported' },
+              { value: 'played', label: 'Played here' },
+            ]}
+          />
+          <label className="search">
+            <Search aria-hidden />
+            <input type="search" value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Player or opening" aria-label="Search games" />
+          </label>
+        </div>
+      )}
+      <ul className="games">
+        {visible.map((game) => <Row key={game.id} game={game} onDelete={() => setDeleting(game)} />)}
+      </ul>
+      {loaded && games.length > 0 && !visible.length && <p className="hint">No games match.</p>}
+      {deleting && (
+        <Dialog title="Delete this game?" onClose={() => setDeleting(null)}>
+          <p>{deleting.white} vs {deleting.black}. Its practice positions go with it.</p>
+          <div className="row end">
+            <button className="button" autoFocus onClick={() => setDeleting(null)}>Keep it</button>
+            <button
+              className="button danger"
+              onClick={() => {
+                remove(deleting.id).then(() => toast('Game deleted'), (e: Error) => toast(e.message, true));
+                setDeleting(null);
+              }}
+            >
+              Delete
+            </button>
+          </div>
+        </Dialog>
+      )}
+    </div>
+  );
+}
+
+function Row({ game, onDelete }: { game: GameSummary; onDelete: () => void }) {
+  const { current, queue, failed } = useLibrary();
+  const result = outcome(game);
+  const progress = current?.id === game.id ? Math.round((current.done / current.total) * 100) : null;
+  const { counts } = game;
+  return (
+    <li className="game-row">
+      <Link to={`/review/${game.id}`}>
+        <span className={`outcome ${result}`}>{OUTCOME[result] || game.result}</span>
+        <span className="game-names">
+          <strong>
+            <span className={game.side === 'white' ? 'me' : ''}>{game.white}</span> vs <span className={game.side === 'black' ? 'me' : ''}>{game.black}</span>
+          </strong>
+          <small>{[game.playedOn, game.opening, game.plies <= 2 ? '1 move' : `${Math.ceil(game.plies / 2)} moves`].filter(Boolean).join(', ')}</small>
+        </span>
+        <span className="game-counts">
+          {game.reviewed && counts ? (
+            <>
+              {counts.missedMates > 0 && <Count tone={LABELS['missed-mate'].tone} n={counts.missedMates} what="missed checkmates" glyph="#" />}
+              {counts.blunders > 0 && <Count tone={LABELS.blunder.tone} n={counts.blunders} what="blunders" glyph="??" />}
+              {counts.misses > 0 && <Count tone={LABELS['missed-chance'].tone} n={counts.misses} what="missed chances" glyph="✕" />}
+              {game.side && game.accuracy && <b className="accuracy" title="Accuracy">{Math.round(game.accuracy[game.side])}%</b>}
+            </>
+          ) : failed[game.id] ? (
+            <small>Analysis failed</small>
+          ) : progress !== null ? (
+            <small>{progress}%</small>
+          ) : queue.includes(game.id) ? (
+            <small>Waiting</small>
+          ) : null}
+        </span>
+      </Link>
+      <button className="icon-button" aria-label={`Delete ${game.white} vs ${game.black}`} onClick={onDelete}><Trash2 /></button>
+    </li>
+  );
+}
+
+const Count = ({ tone, n, what, glyph }: { tone: string; n: number; what: string; glyph: string }) => (
+  <span className="count" title={`${n} ${what}`} style={{ '--tone': tone } as React.CSSProperties}>
+    <i>{glyph}</i>{n}
+  </span>
+);

@@ -1,0 +1,239 @@
+import { Chessground } from '@lichess-org/chessground';
+import type { Api } from '@lichess-org/chessground/api';
+import type { DrawShape } from '@lichess-org/chessground/draw';
+import type { Key } from '@lichess-org/chessground/types';
+import { chessgroundDests } from 'chessops/compat';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import '@lichess-org/chessground/assets/chessground.base.css';
+import { positionFromFen, turnOf, type Color, type Role } from '../chess/core.ts';
+import { useSettings } from '../state/settings.ts';
+
+export type ArrowKind = 'best' | 'played' | 'hint' | 'threat' | 'idea' | 'quiet';
+export type Shape = { from: string; to?: string; kind: ArrowKind };
+export type Badge = { square: string; glyph: string; tone: string };
+
+const COLORS: Record<ArrowKind, string> = {
+  best: '#3f9b5b',
+  played: '#c9492f',
+  hint: '#2f7fb8',
+  threat: '#c0392b',
+  idea: '#d29a2f',
+  quiet: '#6f7f7c',
+};
+const brush = (kind: ArrowKind) => ({
+  key: kind,
+  color: COLORS[kind],
+  opacity: kind === 'quiet' ? 0.55 : 0.85,
+  lineWidth: kind === 'quiet' ? 8 : 11,
+});
+const BRUSHES = {
+  green: { key: 'g', color: COLORS.best, opacity: 0.8, lineWidth: 10 },
+  red: { key: 'r', color: COLORS.threat, opacity: 0.8, lineWidth: 10 },
+  blue: { key: 'b', color: COLORS.hint, opacity: 0.8, lineWidth: 10 },
+  yellow: { key: 'y', color: COLORS.idea, opacity: 0.8, lineWidth: 10 },
+  ...Object.fromEntries((Object.keys(COLORS) as ArrowKind[]).map((kind) => [kind, brush(kind)])),
+};
+
+export type BoardProps = {
+  fen: string;
+  orientation: Color;
+  lastMove?: string | null;
+  /** Which side can be moved from here. Omit for a board to look at. */
+  movable?: Color | 'both' | null;
+  onMove?: (uci: string) => void;
+  /** Lets the user queue a move while the opponent thinks. */
+  premove?: boolean;
+  shapes?: Shape[];
+  badge?: Badge | null;
+  /** The king that falls over, once the game is lost. */
+  fallen?: Color | null;
+  label?: string;
+};
+
+const PROMOTIONS: Role[] = ['queen', 'knight', 'rook', 'bishop'];
+
+export function Board({
+  fen,
+  orientation,
+  lastMove = null,
+  movable = null,
+  onMove,
+  premove = false,
+  shapes = [],
+  badge = null,
+  fallen = null,
+  label,
+}: BoardProps) {
+  const element = useRef<HTMLDivElement>(null);
+  const ground = useRef<Api>(undefined);
+  const moveHandler = useRef(onMove);
+  const promotionCheck = useRef<(from: string, to: string) => boolean>(() => false);
+  const [syncs, setSyncs] = useState(0);
+  const [promotion, setPromotion] = useState<{ from: string; to: string } | null>(null);
+  const { coordinates, showMoves } = useSettings((s) => s.settings);
+
+  const { turn, check, dests } = useMemo(() => {
+    const pos = positionFromFen(fen);
+    return { turn: turnOf(fen), check: pos.isCheck(), dests: chessgroundDests(pos) as Map<Key, Key[]>, pos };
+  }, [fen]);
+
+  useLayoutEffect(() => {
+    moveHandler.current = onMove;
+    promotionCheck.current = (from, to) => {
+      const piece = positionFromFen(fen).board.get('abcdefgh'.indexOf(from[0]!) + 8 * (Number(from[1]) - 1));
+      return piece?.role === 'pawn' && (to[1] === '1' || to[1] === '8');
+    };
+  });
+
+  useEffect(() => {
+    const api = Chessground(element.current!, {
+      // Chessground listens for clicks only if the board is not view-only from the start, so a
+      // board that is locked for a moment must not use it.
+      viewOnly: !moveHandler.current,
+      animation: { enabled: true, duration: matchMedia('(prefers-reduced-motion: reduce)').matches ? 0 : 200 },
+      drawable: { enabled: true, brushes: BRUSHES },
+      draggable: { showGhost: true },
+      highlight: { lastMove: true, check: true },
+      movable: {
+        free: false,
+        rookCastle: true,
+        events: {
+          after: (from, to, meta) => {
+            if (promotionCheck.current(from, to)) {
+              if (meta.premove) moveHandler.current?.(`${from}${to}q`);
+              else return setPromotion({ from, to });
+            } else moveHandler.current?.(from + to);
+            // The board has already moved the piece; bring it back if the move was not kept.
+            setSyncs((n) => n + 1);
+          },
+        },
+      },
+    });
+    ground.current = api;
+    // The board measures itself once, so tell it whenever the layout changes.
+    const observer = new ResizeObserver(() => api.redrawAll());
+    observer.observe(element.current!);
+    return () => {
+      observer.disconnect();
+      api.destroy();
+    };
+  }, []);
+
+  useEffect(() => {
+    const api = ground.current!;
+    const mine = movable === 'both' ? turn : movable;
+    api.set({
+      fen,
+      orientation,
+      turnColor: turn,
+      check: check ? turn : false,
+      lastMove: lastMove ? [lastMove.slice(0, 2) as Key, lastMove.slice(2, 4) as Key] : [],
+      coordinates,
+      movable: {
+        color: mine ?? undefined,
+        dests: mine === turn ? dests : new Map(),
+        showDests: showMoves,
+      },
+      premovable: { enabled: premove, showDests: showMoves },
+    } as Parameters<Api['set']>[0]);
+    // A piece picked up in another game or for the other side is no longer selected.
+    const { selected, pieces } = api.state;
+    if (selected && (!mine || pieces.get(selected)?.color !== mine)) api.selectSquare(null);
+    if (premove && movable === turn) api.playPremove();
+    if (!premove) api.cancelPremove();
+  }, [fen, orientation, turn, check, dests, lastMove, movable, premove, coordinates, showMoves, syncs]);
+
+  const shapesKey = JSON.stringify([shapes, badge]);
+  useEffect(() => {
+    const drawn: DrawShape[] = shapes.map(({ from, to, kind }) => ({
+      orig: from as Key,
+      ...(to ? { dest: to as Key } : {}),
+      brush: kind,
+    }));
+    if (badge) {
+      const width = badge.glyph.length > 1 ? 40 : 46;
+      drawn.push({
+        orig: badge.square as Key,
+        customSvg: {
+          html: `<g transform="translate(76 4)"><circle cx="12" cy="12" r="17" fill="${badge.tone}" stroke="#fff" stroke-width="2.500"/><text x="12" y="12" text-anchor="middle" dominant-baseline="central" font-family="Archivo Variable, sans-serif" font-weight="800" font-size="${width / 2}" fill="#fff">${badge.glyph}</text></g>`,
+        },
+      });
+    }
+    ground.current!.setAutoShapes(drawn);
+    // shapesKey stands for shapes and badge, which are rebuilt on every render.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [shapesKey, orientation]);
+
+  const finishPromotion = (role: Role | null) => {
+    if (promotion && role) onMove?.(`${promotion.from}${promotion.to}${role === 'knight' ? 'n' : role[0]}`);
+    setPromotion(null);
+    setSyncs((n) => n + 1);
+  };
+
+  return (
+    <div className={`board${fallen ? ` fallen-${fallen}` : ''}`} role="group" aria-label={label ?? 'Chess board'}>
+      <div ref={element} className="cg-wrap" />
+      {promotion && (
+        <div className="promotion" onClick={() => finishPromotion(null)}>
+          <div
+            className="promotion-choices"
+            role="dialog"
+            aria-label="Choose a piece"
+            style={{
+              insetInlineStart: `${('abcdefgh'.indexOf(promotion.to[0]!) * (orientation === 'white' ? 1 : -1) + (orientation === 'white' ? 0 : 7)) * 12.5}%`,
+              [(promotion.to[1] === '8') === (orientation === 'white') ? 'top' : 'bottom']: 0,
+            }}
+          >
+            {PROMOTIONS.map((role) => (
+              <button
+                key={role}
+                aria-label={role}
+                autoFocus={role === 'queen'}
+                onClick={(event) => {
+                  event.stopPropagation();
+                  finishPromotion(role);
+                }}
+              >
+                <PieceIcon role={role} color={turn} />
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
+const LETTER: Record<Role, string> = { king: 'K', queen: 'Q', rook: 'R', bishop: 'B', knight: 'N', pawn: 'P' };
+
+export function PieceIcon({ role, color, set }: { role: Role; color: Color; set?: string }) {
+  const chosen = useSettings((s) => s.settings.pieces);
+  return <img className="piece-icon" alt="" draggable={false} src={`/pieces/${set ?? chosen}/${color[0]}${LETTER[role]}.svg`} />;
+}
+
+export const PIECE_SETS = [
+  { id: 'cburnett', name: 'Classic' },
+  { id: 'merida', name: 'Merida' },
+];
+
+export const BOARDS = [
+  { id: 'vinyl', name: 'Vinyl' },
+  { id: 'walnut', name: 'Walnut' },
+  { id: 'slate', name: 'Slate' },
+  { id: 'club', name: 'Club green' },
+];
+
+/** Piece images for the chosen set, as one small stylesheet. */
+export function PieceStyles() {
+  const { pieces, board } = useSettings((s) => s.settings);
+  useEffect(() => {
+    document.documentElement.dataset['board'] = board;
+  }, [board]);
+  const rules = (['white', 'black'] as const).flatMap((color) =>
+    (Object.keys(LETTER) as Role[]).map(
+      (role) =>
+        `.cg-wrap piece.${role}.${color}{--piece:url(/pieces/${pieces}/${color[0]}${LETTER[role]}.svg)}`,
+    ),
+  );
+  return <style>{rules.join('')}</style>;
+}

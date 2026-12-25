@@ -1,0 +1,151 @@
+import { BookOpenCheck, Dumbbell, LibraryBig, Pause, Play, Settings2, Swords } from 'lucide-react';
+import { useEffect, useState } from 'react';
+import { useCoach } from './coach/store.ts';
+import { startController } from './play/controller.ts';
+import { PlayPage } from './play/PlayPage.tsx';
+import { PracticePage } from './practice/PracticePage.tsx';
+import { ReviewPage } from './review/ReviewPage.tsx';
+import { GamesPage } from './games/GamesPage.tsx';
+import { useImportAnywhere } from './games/ImportBox.tsx';
+import { SettingsPage } from './settings/SettingsPage.tsx';
+import { useLibrary } from './state/library.ts';
+import { navigate, useRoute } from './state/router.ts';
+import { useSettings } from './state/settings.ts';
+import { PieceStyles } from './ui/Board.tsx';
+import { Dialog, Link, Toasts, toast } from './ui/bits.tsx';
+
+const PAGES = [
+  { id: 'play', path: '/', label: 'Play', Icon: Swords },
+  { id: 'review', path: '/review', label: 'Review', Icon: BookOpenCheck },
+  { id: 'practice', path: '/practice', label: 'Practice', Icon: Dumbbell },
+  { id: 'games', path: '/games', label: 'Games', Icon: LibraryBig },
+  { id: 'settings', path: '/settings', label: 'Settings', Icon: Settings2 },
+];
+
+export function App() {
+  const [state, setState] = useState<'loading' | 'ready' | string>('loading');
+  const { page, id, search } = useRoute();
+  const [planNotice, setPlanNotice] = useState(false);
+  const dropping = useImportAnywhere();
+  const signIn = search.get('chatgpt');
+
+  // ChatGPT sends the user back here after signing in, with the outcome in the address.
+  useEffect(() => {
+    if (!signIn) return;
+    const url = new URL(location.href);
+    url.searchParams.delete('chatgpt');
+    navigate(url.pathname + url.search, { replace: true });
+    if (signIn === 'connected') {
+      if (localStorage.getItem('tabiya-plan-notice')) toast('ChatGPT connected');
+      else setPlanNotice(true);
+    } else if (signIn === 'consent') toast('Signed in, but Tabiya may not use your plan yet.', true);
+    else toast(signIn === 'declined' ? 'The sign-in was cancelled.' : 'The sign-in did not work. Try again.', true);
+  }, [signIn]);
+
+  useEffect(() => {
+    let live = true;
+    useSettings
+      .getState()
+      .load()
+      .then(() => {
+        if (!live) return;
+        setState('ready');
+        startController();
+        void useLibrary.getState().load();
+        void useCoach.getState().refresh().catch(() => undefined);
+      })
+      .catch((error: Error) => live && setState(error.message));
+    return () => {
+      live = false;
+    };
+  }, []);
+
+  if (state === 'loading') return <div className="boot" aria-busy="true" />;
+  if (state !== 'ready')
+    return (
+      <div className="boot">
+        <p>{state}</p>
+        <button className="button primary" onClick={() => location.reload()}>
+          Try again
+        </button>
+      </div>
+    );
+
+  return (
+    <div className="app">
+      <PieceStyles />
+      <nav className="rail" aria-label="Main">
+        <a
+          className="brand"
+          href="/"
+          onClick={(event) => {
+            event.preventDefault();
+            navigate('/');
+          }}
+        >
+          <img src="/icon.svg" alt="" />
+          <span>Tabiya</span>
+        </a>
+        {PAGES.map(({ id: key, path, label, Icon }) => (
+          <Link key={key} to={path} className="rail-link" current={page === key}>
+            <Icon aria-hidden />
+            <span>{label}</span>
+          </Link>
+        ))}
+        <AnalysisChip />
+      </nav>
+      <main>
+        {page === 'review' ? (
+          <ReviewPage key={id} id={id} />
+        ) : page === 'practice' ? (
+          <PracticePage key={id} deck={id} />
+        ) : page === 'games' ? (
+          <GamesPage />
+        ) : page === 'settings' ? (
+          <SettingsPage />
+        ) : (
+          <PlayPage />
+        )}
+      </main>
+      <Toasts />
+      {dropping && <div className="drop-here" aria-hidden><p>Drop your PGN files</p></div>}
+      {planNotice && (
+        <Dialog title="You’re using your ChatGPT plan" onClose={() => setPlanNotice(false)}>
+          <p>The coach’s answers count towards your ChatGPT limits. You can check them under Manage usage, and pick the model and effort in Settings.</p>
+          <div className="row end">
+            <button
+              className="button primary"
+              autoFocus
+              onClick={() => {
+                localStorage.setItem('tabiya-plan-notice', '1');
+                setPlanNotice(false);
+              }}
+            >
+              Got it
+            </button>
+          </div>
+        </Dialog>
+      )}
+    </div>
+  );
+}
+
+function AnalysisChip() {
+  const { queue, current, paused, setPaused } = useLibrary();
+  if (!queue.length) return null;
+  const share = current ? current.done / current.total : 0;
+  return (
+    <button
+      className="analysis-chip"
+      onClick={() => setPaused(!paused)}
+      title={paused ? 'Continue analysing' : 'Pause analysing'}
+    >
+      <svg viewBox="0 0 36 36" aria-hidden>
+        <circle cx="18" cy="18" r="15" />
+        <circle cx="18" cy="18" r="15" pathLength="1" strokeDasharray={`${share} 1`} transform="rotate(-90 18 18)" />
+      </svg>
+      {paused ? <Play aria-hidden /> : <Pause aria-hidden />}
+      <span>{paused ? 'Paused' : `${queue.length} to analyse`}</span>
+    </button>
+  );
+}

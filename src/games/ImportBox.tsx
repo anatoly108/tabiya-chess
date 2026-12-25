@@ -1,0 +1,138 @@
+import { ClipboardPaste, FileUp } from 'lucide-react';
+import { useEffect, useRef, useState } from 'react';
+import { useLibrary, type ImportReport } from '../state/library.ts';
+import { navigate } from '../state/router.ts';
+import { toast } from '../ui/bits.tsx';
+
+const LOOKS_LIKE_PGN = /\[\s*Event\s+"|(?:^|\s)1\s*\.\s*(?:[a-h][1-8x]|[NBRQKO])/;
+
+/** Imports games and opens the result. Returns a message when nothing could be read. */
+export async function importAndOpen(text: string): Promise<string | null> {
+  let report: ImportReport;
+  try {
+    report = await useLibrary.getState().importText(text);
+  } catch (error) {
+    return (error as Error).message;
+  }
+  if (!report.ids.length)
+    return report.skipped[0] ?? 'No chess moves found in that text. On chess.com, open the game, choose Share, then copy the PGN.';
+  if (report.problems.length) toast(report.problems[0]!, true);
+  if (report.ids.length === 1) {
+    toast(report.known ? 'You already had this game' : 'Game added');
+    navigate(`/review/${report.ids[0]}`);
+  } else {
+    toast(
+      [report.added && `${report.added} games added`, report.known && `${report.known} you already had`].filter(Boolean).join(', '),
+    );
+    navigate('/games');
+  }
+  return null;
+}
+
+/** Games can be pasted or dropped anywhere in the app. */
+export function useImportAnywhere(): boolean {
+  const [over, setOver] = useState(false);
+  useEffect(() => {
+    const fail = (message: string | null) => message && toast(message, true);
+    const paste = (event: ClipboardEvent) => {
+      if ((event.target as HTMLElement).closest?.('input, textarea')) return;
+      const text = event.clipboardData?.getData('text/plain') ?? '';
+      if (!LOOKS_LIKE_PGN.test(text)) return;
+      event.preventDefault();
+      void importAndOpen(text).then(fail);
+    };
+    const hasFiles = (event: DragEvent) => event.dataTransfer?.types.includes('Files');
+    const drag = (event: DragEvent) => {
+      if (!hasFiles(event)) return;
+      event.preventDefault();
+      setOver(true);
+    };
+    const leave = (event: DragEvent) => !event.relatedTarget && setOver(false);
+    const drop = (event: DragEvent) => {
+      if (!hasFiles(event)) return;
+      event.preventDefault();
+      setOver(false);
+      void readFiles(event.dataTransfer!.files).then(importAndOpen).then(fail);
+    };
+    addEventListener('paste', paste);
+    addEventListener('dragover', drag);
+    addEventListener('dragleave', leave);
+    addEventListener('drop', drop);
+    return () => {
+      removeEventListener('paste', paste);
+      removeEventListener('dragover', drag);
+      removeEventListener('dragleave', leave);
+      removeEventListener('drop', drop);
+    };
+  }, []);
+  return over;
+}
+
+const readFiles = async (files: FileList) => (await Promise.all([...files].map((file) => file.text()))).join('\n\n');
+
+export function ImportBox({ compact = false }: { compact?: boolean }) {
+  const [text, setText] = useState('');
+  const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const file = useRef<HTMLInputElement>(null);
+
+  const run = async (pgn: string) => {
+    setBusy(true);
+    setError(null);
+    const problem = await importAndOpen(pgn);
+    setBusy(false);
+    setError(problem);
+    if (!problem) setText('');
+  };
+  const fromClipboard = async () => {
+    let clip = '';
+    try {
+      clip = await navigator.clipboard.readText();
+    } catch {
+      setError('The browser did not allow reading the clipboard. Click into the box and press Cmd+V.');
+      return;
+    }
+    await run(clip);
+  };
+
+  return (
+    <div className={`import${compact ? ' compact' : ''}`}>
+      <textarea
+        value={text}
+        onChange={(event) => setText(event.target.value)}
+        onPaste={(event) => {
+          const pasted = event.clipboardData.getData('text/plain');
+          if (text.trim() || !LOOKS_LIKE_PGN.test(pasted)) return;
+          event.preventDefault();
+          setText(pasted);
+          void run(pasted);
+        }}
+        placeholder="Paste a PGN here: one game or a whole file of them"
+        aria-label="PGN"
+        rows={compact ? 2 : 7}
+        spellCheck={false}
+      />
+      {error && <p className="field-error" role="alert">{error}</p>}
+      <div className="row">
+        {text.trim() ? (
+          <button className="button primary" disabled={busy} onClick={() => void run(text)}>Add and analyse</button>
+        ) : (
+          <button className="button primary" disabled={busy} onClick={() => void fromClipboard()}><ClipboardPaste aria-hidden /> Paste from clipboard</button>
+        )}
+        <button className="button" disabled={busy} onClick={() => file.current?.click()}><FileUp aria-hidden /> Open files</button>
+        <input
+          ref={file}
+          type="file"
+          accept=".pgn,.txt,application/x-chess-pgn,text/plain"
+          multiple
+          hidden
+          onChange={(event) => {
+            const { files } = event.target;
+            if (files?.length) void readFiles(files).then(run);
+            event.target.value = '';
+          }}
+        />
+      </div>
+    </div>
+  );
+}

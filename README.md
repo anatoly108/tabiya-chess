@@ -1,0 +1,78 @@
+# Tabiya
+
+A chess training app that runs on your own computer. Choose the opening your opponent plays, learn
+the replies, play the game out against Stockfish, and turn the mistakes in your own games into
+practice.
+
+(A *tabiya* is the position where the known opening moves end and the real game begins.)
+
+## Start
+
+Needs [Node.js](https://nodejs.org) 25 or newer.
+
+```sh
+npm install
+npm start
+```
+
+The app opens at <http://127.0.0.1:4640>. Another port: `PORT=5000 npm start`.
+
+## What it does
+
+- **Play.** Pick a side, one or more openings for the bot, its strength (300 to full Stockfish),
+  its style and a clock. *Show me* explains each move of the line, *Test me* asks for it from
+  memory, *Just play* leaves you alone. Move by clicking or dragging. Blunder alarm, hints, a
+  "checks, captures, attacks" look at the board, take back, premoves.
+- **Parallel games.** Copy the position at any point and try something else, against the bot or
+  moving both sides. The original waits, unchanged. Make as many as you like.
+- **Review.** Paste a PGN anywhere in the app (Cmd+V), or drop files. Stockfish finds missed
+  checkmates, blunders and missed chances. You get to find the better move before you see it.
+- **Practice.** Those moments come back as exercises, spaced out as you get them right, next to
+  990 puzzles on eleven basic patterns.
+- **Coach.** Ask why a move is good or bad in your own words. It uses your ChatGPT plan; you
+  choose the model and the reasoning effort in Settings. Stockfish works out the facts, the model
+  explains them.
+
+PGN export (copy or file) is on every game. Parallel games are saved in it as variations.
+
+## Where things are kept
+
+Everything is in `~/.tabiya` (or `TABIYA_DATA_DIR`):
+
+- `tabiya.db`: a SQLite database with every game you played or imported, the analyses, your
+  practice progress and settings. Copy this file to back everything up.
+- `chatgpt.json`: the ChatGPT sign-in, readable only by you. Settings, Disconnect removes it.
+
+The server listens on this computer only. The only thing that leaves it is what you ask the coach:
+your question and the position it is about.
+
+## Development
+
+```sh
+npm run dev         # reloads as you edit
+npm run typecheck
+npm test            # rules, analysis, bot, lessons, server
+npm run test:e2e    # plays in Chrome with a temporary data folder
+```
+
+| Folder | What is in it |
+| --- | --- |
+| `server/` | Local server (Hono): database, ChatGPT sign-in and streaming |
+| `src/chess/`, `src/engine/`, `src/review/`, `src/bot/` | Rules, Stockfish, analysis, the bot |
+| `src/data/` | Opening lessons, opening book, puzzles |
+| `src/play/`, `src/review/`, `src/practice/`, `src/games/`, `src/coach/`, `src/settings/` | Screens (React) |
+
+`npm run openings` rebuilds the opening book from `data/openings-src`.
+
+## Credits
+
+- [Stockfish](https://stockfishchess.org) 19 through
+  [stockfish.js](https://github.com/nmrugg/stockfish.js), GPLv3
+- [Chessground](https://github.com/lichess-org/chessground) and
+  [chessops](https://github.com/niklasf/chessops), GPLv3
+- [Lichess](https://database.lichess.org) puzzles and
+  [opening names](https://github.com/lichess-org/chess-openings), CC0
+- Pieces: Classic by Colin M.L. Burnett and Merida by Armando Hernandez Marroquin, GPLv2+
+- The training ideas follow what popular teachers repeat: *checks, captures, attacks* before each
+  move (Levy Rozman, *How to Win at Chess*) and the basic habits from chessbrah's *Building
+  Habits*

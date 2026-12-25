@@ -1,0 +1,96 @@
+import { expect, test, type Page } from '@playwright/test';
+import type { CoachRequest } from '../../shared/types.ts';
+import { openPosition } from './board.ts';
+
+const MODELS = {
+  models: [
+    { slug: 'deep', name: 'Deep', description: 'Thinks longer', efforts: ['low', 'high'], defaultEffort: 'low' },
+    { slug: 'quick', name: 'Quick', description: 'Answers fast', efforts: ['low'], defaultEffort: 'low' },
+  ],
+  model: 'deep',
+  effort: 'low',
+};
+
+/** Stands in for the ChatGPT side of the local server. */
+async function connect(page: Page, answer: string, asked: CoachRequest[], error?: string) {
+  const chosen: unknown[] = [];
+  await page.route('**/api/coach', (r) =>
+    r.fulfill({ json: { state: 'connected', email: 'player@example.com', model: null, effort: null } }),
+  );
+  await page.route('**/api/coach/models', (r) => r.fulfill({ json: MODELS }));
+  await page.route('**/api/coach/model', (r) => {
+    chosen.push(r.request().postDataJSON());
+    return r.fulfill({ json: { ok: true } });
+  });
+  await page.route('**/api/coach/ask', (r) => {
+    asked.push(r.request().postDataJSON() as CoachRequest);
+    const events = error
+      ? [{ type: 'error', code: error }]
+      : [{ type: 'thinking' }, ...answer.match(/.{1,12}/gs)!.map((text) => ({ type: 'delta', text })), { type: 'done' }];
+    return r.fulfill({
+      contentType: 'text/event-stream',
+      body: events.map((e) => `data: ${JSON.stringify(e)}\n\n`).join(''),
+    });
+  });
+  return chosen;
+}
+
+const SCHOLAR = 'r1bqkb1r/pppp1ppp/2n2n2/4p2Q/2B1P3/8/PPPP1PPP/RNB1K1NR w KQkq - 4 4';
+
+test('answers with facts from the engine and shows its moves on the board', async ({ page }) => {
+  const asked: CoachRequest[] = [];
+  await connect(page, 'Play Qxf7# at once. The bishop on c4 guards the queen.\nRemember: f7 is weak early on.', asked);
+  await openPosition(page, SCHOLAR);
+  await page.getByRole('button', { name: 'Ask', exact: true }).click();
+  await page.getByLabel('Your question').fill('What should I do?');
+  await page.getByLabel('Your question').press('Enter');
+  const link = page.getByRole('button', { name: 'Qxf7#' });
+  await expect(link).toBeVisible();
+  await expect(page.locator('.remember')).toContainText('f7 is weak early on.');
+
+  const [first] = asked;
+  expect(first!.messages[0]!.text).toContain('Best move: Qxf7#');
+  expect(first!.messages[0]!.text).toContain('My question: What should I do?');
+
+  await link.hover();
+  await expect(page.locator('piece.queen.white')).toHaveCount(1);
+  await expect(page.locator('cg-board square.check:visible')).toHaveCount(1);
+  await page.locator('.asked').hover();
+  await expect(page.locator('cg-board square.check:visible')).toHaveCount(0);
+
+  await page.getByLabel('Your question').fill('And why not Nf3?');
+  await page.getByRole('button', { name: 'Send question' }).click();
+  await expect(page.locator('.answer')).toHaveCount(2);
+  expect(asked[1]!.messages).toHaveLength(3);
+});
+
+test('explains a used-up limit', async ({ page }) => {
+  await connect(page, '', [], 'limit');
+  await openPosition(page, SCHOLAR);
+  await page.getByRole('button', { name: 'Ask', exact: true }).click();
+  await page.getByRole('button', { name: 'What is a good plan from here?' }).click();
+  await expect(page.getByRole('alert')).toContainText('usage limit');
+  await expect(page.getByRole('link', { name: 'Manage usage' })).toHaveAttribute('href', 'https://chatgpt.com/settings/usage');
+});
+
+test('lets the user pick the model and the effort', async ({ page }) => {
+  const chosen = await connect(page, '', []);
+  await page.goto('/settings');
+  await page.getByRole('radio', { name: 'High' }).check();
+  await page.getByRole('radio', { name: /Quick/ }).check();
+  await expect.poll(() => chosen).toEqual([
+    { model: 'deep', effort: 'high' },
+    { model: 'quick', effort: 'low' },
+  ]);
+});
+
+test('confirms the connection once', async ({ page }) => {
+  await connect(page, '', []);
+  await page.goto('/settings?chatgpt=connected');
+  await expect(page.getByRole('heading', { name: 'You’re using your ChatGPT plan' })).toBeVisible();
+  await expect(page).toHaveURL('/settings');
+  await page.getByRole('button', { name: 'Got it' }).click();
+  await page.goto('/settings?chatgpt=connected');
+  await expect(page.getByText('ChatGPT connected')).toBeVisible();
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+});

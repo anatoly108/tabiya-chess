@@ -24,6 +24,7 @@
     "chessops": "^0.15.2",
     "hono": "^5.0.5",
     "jose": "^6.3.1",
+    "lucide-react": "^1.96.0",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
     "stockfish": "^19.0.2",

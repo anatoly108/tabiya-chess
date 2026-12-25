@@ -1,0 +1,73 @@
+import { expect, test } from '@playwright/test';
+import { chessComGame, clickMove, dragMove } from './board.ts';
+
+test('finds a missed checkmate in a pasted game, and brings it back in practice', async ({ page }) => {
+  await page.goto('/review');
+  await page.evaluate((pgn) => navigator.clipboard.writeText(pgn), chessComGame('learner_one', 'rival_one'));
+  await page.getByRole('button', { name: 'Paste from clipboard' }).click();
+  await expect(page).toHaveURL(/\/review\/.+/);
+  await page.getByRole('button', { name: 'learner_one' }).click();
+  await expect(page.locator('.graph')).toBeVisible({ timeout: 30_000 });
+
+  const moment = page.locator('.moments button').first();
+  await expect(moment).toContainText('Missed checkmate in 1');
+  await moment.click();
+  await expect(page.getByText('there was checkmate in 1')).toBeVisible();
+  await page.waitForTimeout(800); // the opponent's move plays first
+  await clickMove(page, 'g1f3');
+  await expect(page.getByText('Nf3 is not it.')).toBeVisible();
+  await page.waitForTimeout(700); // the wrong move goes back
+  await clickMove(page, 'h5f7');
+  await expect(page.getByText('Found it.')).toBeVisible();
+  await page.getByRole('button', { name: 'Done' }).click();
+
+  // Any other move can be tried on the board, and the game itself stays as it was.
+  await page.getByText('Moves', { exact: true }).click();
+  await page.locator('.moves button', { hasText: 'Qh5' }).click();
+  await dragMove(page, 'g7g6');
+  await expect(page.locator('.variation')).toContainText('3...g6');
+  await page.getByRole('button', { name: 'Back to the game' }).click();
+  await expect(page.locator('.variation')).toHaveCount(0);
+
+  await page.goto('/practice/missed-mate');
+  await expect(page.getByText('You had checkmate in 1 and played Nf3.')).toBeVisible();
+  await page.waitForTimeout(800);
+  await dragMove(page, 'h5f7');
+  await expect(page.getByText('Yes, that is it.')).toBeVisible();
+});
+
+test('imports many games at once and recognises ones it already has', async ({ page }) => {
+  await page.goto('/games');
+  const two = `${chessComGame('learner_two', 'rival_a')}\n\n${chessComGame('rival_b', 'learner_two')}`;
+  await page.getByLabel('PGN', { exact: true }).fill(two);
+  await page.getByRole('button', { name: 'Add and analyse' }).click();
+  await expect(page.getByText('2 games added')).toBeVisible();
+  // The name in both games must be the user's.
+  await expect(page.locator('.game-row', { hasText: 'rival_a' }).locator('.outcome')).toHaveText('Lost');
+  await expect(page.locator('.game-row', { hasText: 'rival_b' }).locator('.outcome')).toHaveText('Won');
+
+  await page.setInputFiles('input[type=file]', { name: 'games.pgn', mimeType: 'text/plain', buffer: Buffer.from(two) });
+  await expect(page.getByText('2 you already had')).toBeVisible();
+  await page.getByRole('button', { name: 'Delete learner_two vs rival_a' }).click();
+  await page.getByRole('button', { name: 'Delete', exact: true }).click();
+  await expect(page.locator('.game-row', { hasText: 'rival_a' })).toHaveCount(0);
+});
+
+test('explains text that is not a game', async ({ page }) => {
+  await page.goto('/games');
+  await page.getByLabel('PGN', { exact: true }).fill('hello there');
+  await page.getByRole('button', { name: 'Add and analyse' }).click();
+  await expect(page.getByRole('alert')).toBeVisible();
+});
+
+test('goes through pattern puzzles', async ({ page }) => {
+  await page.goto('/practice/mateIn1');
+  await page.waitForTimeout(900);
+  await page.getByRole('button', { name: 'Hint' }).click();
+  await page.getByRole('button', { name: 'Another hint' }).click();
+  await expect(page.getByText(/The move is/)).toBeVisible();
+  await page.getByRole('button', { name: 'Show me' }).click();
+  await expect(page.getByText(/The answer is/)).toBeVisible();
+  await page.getByRole('button', { name: /Next/ }).click();
+  await expect(page.locator('.session-dots .wrong')).toHaveCount(1);
+});
