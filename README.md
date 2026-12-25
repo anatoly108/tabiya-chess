@@ -25,6 +25,8 @@ The app opens at <http://127.0.0.1:4640>. Another port: `PORT=5000 npm start`.
   "checks, captures, attacks" look at the board, take back, premoves.
 - **Parallel games.** Copy the position at any point and try something else, against the bot or
   moving both sides. The original waits, unchanged. Make as many as you like.
+- **Your chess.com games.** Give your username once. Every finished game comes in, and new ones
+  follow whenever the app is open. No password: chess.com publishes finished games.
 - **Review.** Paste a PGN anywhere in the app (Cmd+V), or drop files. Stockfish finds missed
   checkmates, blunders and missed chances. You get to find the better move before you see it.
 - **Practice.** Those moments come back as exercises, spaced out as you get them right, next to
@@ -43,8 +45,9 @@ Everything is in `~/.tabiya` (or `TABIYA_DATA_DIR`):
   practice progress and settings. Copy this file to back everything up.
 - `chatgpt.json`: the ChatGPT sign-in, readable only by you. Settings, Disconnect removes it.
 
-The server listens on this computer only. The only thing that leaves it is what you ask the coach:
-your question and the position it is about.
+The server listens on this computer only. Two things leave it: what you ask the coach (your question
+and the position it is about, sent to OpenAI), and your username when it looks for new games on
+chess.com.
 
 ## Development
 
@@ -57,7 +60,7 @@ npm run test:e2e    # plays in Chrome with a temporary data folder
 
 | Folder | What is in it |
 | --- | --- |
-| `server/` | Local server (Hono): database, ChatGPT sign-in and streaming |
+| `server/` | Local server (Hono): database, chess.com games, ChatGPT sign-in and streaming |
 | `src/chess/`, `src/engine/`, `src/review/`, `src/bot/` | Rules, Stockfish, analysis, the bot |
 | `src/data/` | Opening lessons, opening book, puzzles |
 | `src/play/`, `src/review/`, `src/practice/`, `src/games/`, `src/coach/`, `src/settings/` | Screens (React) |
@@ -72,6 +75,9 @@ npm run test:e2e    # plays in Chrome with a temporary data folder
   [chessops](https://github.com/niklasf/chessops), GPLv3
 - [Lichess](https://database.lichess.org) puzzles and
   [opening names](https://github.com/lichess-org/chess-openings), CC0
+- Games come from chess.com's
+  [public data service](https://www.chess.com/news/view/published-data-api). Tabiya is not affiliated
+  with chess.com.
 - Pieces: Classic by Colin M.L. Burnett and Merida by Armando Hernandez Marroquin, GPLv2+
 - The training ideas follow what popular teachers repeat: *checks, captures, attacks* before each
   move (Levy Rozman, *How to Win at Chess*) and the basic habits from chessbrah's *Building

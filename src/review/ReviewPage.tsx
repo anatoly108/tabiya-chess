@@ -10,6 +10,7 @@ import { CoachPanel } from '../coach/CoachPanel.tsx';
 import { contextKey, type CoachContext } from '../coach/facts.ts';
 import type { LinkedMove } from '../coach/links.ts';
 import { liveEngine } from '../engine/browser.ts';
+import { ChessCom } from '../games/ChessCom.tsx';
 import { ImportBox } from '../games/ImportBox.tsx';
 import { useBook } from '../play/SetupView.tsx';
 import { mayLeave } from '../play/controller.ts';
@@ -68,6 +69,7 @@ function ReviewStart() {
       <header className="page-head">
         <h1>Review a game</h1>
       </header>
+      <ChessCom />
       <ImportBox />
       {games.length > 0 && (
         <section>

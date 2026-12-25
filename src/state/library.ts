@@ -29,7 +29,8 @@ type LibraryStore = {
   failed: Record<string, string>;
   load: () => Promise<void>;
   add: (game: NewGame) => Promise<{ id: string; existed: boolean }>;
-  importText: (text: string) => Promise<ImportReport>;
+  /** With `newestFirst` the text is in order of play, and its last game is analysed first. */
+  importText: (text: string, newestFirst?: boolean) => Promise<ImportReport>;
   /** Analyses a game next, ahead of everything waiting. */
   analyseNow: (id: string) => void;
   setPaused: (paused: boolean) => void;
@@ -131,7 +132,7 @@ export const useLibrary = create<LibraryStore>((set, get) => {
       return result;
     },
 
-    async importText(text) {
+    async importText(text, newestFirst = false) {
       const { games, skipped } = importPgn(text);
       const report: ImportReport = { ids: [], added: 0, known: 0, skipped, problems: [] };
       if (!games.length) return report;
@@ -155,7 +156,7 @@ export const useLibrary = create<LibraryStore>((set, get) => {
       }
       await refresh();
       const fresh = report.ids.filter((id) => !get().games.find((g) => g.id === id)?.reviewed);
-      if (fresh.length) enqueue(fresh, fresh.length === 1);
+      if (fresh.length) enqueue(newestFirst ? fresh.reverse() : fresh, newestFirst || fresh.length === 1);
       return report;
     },
 

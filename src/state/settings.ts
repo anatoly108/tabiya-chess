@@ -27,6 +27,8 @@ export type Settings = {
   depth: Depth;
   /** The user's player names on chess.com and elsewhere. */
   names: string[];
+  /** Whose games to bring in, and when the newest one already here ended (in seconds). */
+  chessCom: { name: string; since: number } | null;
   setup: Setup;
 };
 
@@ -43,6 +45,7 @@ const DEFAULTS: Settings = {
   showMoves: true,
   depth: 'normal',
   names: [],
+  chessCom: null,
   setup: {
     color: 'white',
     openings: [],
@@ -66,6 +69,8 @@ type Store = Memory & {
   changeSetup: (patch: Partial<Setup>) => void;
   addName: (name: string) => void;
   removeName: (name: string) => void;
+  /** Every chess.com game of this player that ended by then is here. */
+  reached: (name: string, time: number) => void;
   /** `clean` is whether the line was played from memory without a slip, or null with help on. */
   recordOpening: (key: string, clean: boolean | null) => void;
   recordPattern: (theme: string, id: string, solved: boolean) => void;
@@ -151,6 +156,13 @@ export const useSettings = create<Store>((set, get) => {
 
     removeName: (name) =>
       make(({ settings }) => ({ settings: { ...settings, names: settings.names.filter((n) => n !== name) } })),
+
+    reached: (name, time) =>
+      make(({ settings }) =>
+        settings.chessCom?.name === name && settings.chessCom.since < time
+          ? { settings: { ...settings, chessCom: { name, since: time } } }
+          : {},
+      ),
 
     recordOpening: (key, clean) =>
       make(({ openings }) => {

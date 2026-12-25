@@ -5,6 +5,7 @@ import type {
   CoachRequest,
   CoachStatus,
   Color,
+  FinishedGame,
   GameSummary,
   Mistake,
   NewGame,
@@ -44,6 +45,9 @@ export const api = {
   setSide: (id: string, side: Color | null) => call('PUT', `/api/games/${id}/side`, { side }),
   saveReview: (id: string, update: ReviewUpdate) => call('PUT', `/api/games/${id}/review`, update),
   deleteGame: (id: string) => call('DELETE', `/api/games/${id}`),
+  chessComMonths: (name: string) => call<string[]>('GET', `/api/chesscom/${encodeURIComponent(name)}`),
+  chessComGames: (name: string, month: string) =>
+    call<FinishedGame[]>('GET', `/api/chesscom/${encodeURIComponent(name)}/${month}`),
   mistakes: () => call<Mistake[]>('GET', '/api/mistakes'),
   attempt: (id: string, solved: boolean) =>
     call<{ box: number; dueAt: number }>('POST', `/api/mistakes/${id}/attempt`, { solved }),

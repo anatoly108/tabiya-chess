@@ -8,6 +8,7 @@ import { ReviewPage } from './review/ReviewPage.tsx';
 import { GamesPage } from './games/GamesPage.tsx';
 import { useImportAnywhere } from './games/ImportBox.tsx';
 import { SettingsPage } from './settings/SettingsPage.tsx';
+import { newGames, useChessCom } from './state/chesscom.ts';
 import { useLibrary } from './state/library.ts';
 import { navigate, useRoute } from './state/router.ts';
 import { useSettings } from './state/settings.ts';
@@ -60,15 +61,26 @@ export function App() {
     };
   }, []);
 
-  // Another window may have imported games or changed settings in the meantime.
+  // Another window may have imported games or changed settings in the meantime, and the user may
+  // have played on chess.com.
   useEffect(() => {
     if (state !== 'ready') return;
+    const lookForGames = () => {
+      if (document.visibilityState === 'hidden') return;
+      useChessCom.getState().check().then((n) => n > 0 && toast(newGames(n)), () => undefined);
+    };
     const catchUp = () => {
       void useSettings.getState().load().catch(() => undefined);
       void useLibrary.getState().refresh().catch(() => undefined);
+      lookForGames();
     };
+    lookForGames();
     addEventListener('focus', catchUp);
-    return () => removeEventListener('focus', catchUp);
+    const timer = setInterval(lookForGames, 5 * 60_000);
+    return () => {
+      removeEventListener('focus', catchUp);
+      clearInterval(timer);
+    };
   }, [state]);
 
   if (state === 'loading') return <div className="boot" aria-busy="true" />;

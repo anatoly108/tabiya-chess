@@ -2,6 +2,7 @@ import { ExternalLink, Plus, X } from 'lucide-react';
 import { useState } from 'react';
 import { ConnectButton } from '../coach/CoachPanel.tsx';
 import { useCoach } from '../coach/store.ts';
+import { ChessCom } from '../games/ChessCom.tsx';
 import { useLibrary } from '../state/library.ts';
 import { useSettings, type Settings } from '../state/settings.ts';
 import { BOARDS, PIECE_SETS, PieceIcon } from '../ui/Board.tsx';
@@ -13,6 +14,10 @@ export function SettingsPage() {
     <div className="page narrow settings">
       <header className="page-head"><h1>Settings</h1></header>
       <CoachSettings />
+      <section>
+        <h2>chess.com</h2>
+        <ChessCom manage />
+      </section>
       <Names />
       <Look />
       <Analysis />
@@ -111,7 +116,7 @@ function Names() {
   return (
     <section>
       <h2>Your player names</h2>
-      <p className="hint">Tabiya looks for these in imported games to know which side was you.</p>
+      <p className="hint">Tabiya looks for these in pasted games to know which side was you.</p>
       <div className="names">
         {names.map((n) => (
           <span key={n}>{n}<button aria-label={`Remove ${n}`} onClick={() => removeName(n)}><X /></button></span>
@@ -127,7 +132,7 @@ function Names() {
             setName('');
           }}
         >
-          <input value={name} onChange={(e) => setName(e.target.value)} placeholder="Your chess.com name" aria-label="Add a player name" />
+          <input value={name} onChange={(e) => setName(e.target.value)} placeholder="Another name of yours" aria-label="Add a player name" />
           <button className="icon-button" aria-label="Add" disabled={!name.trim()}><Plus /></button>
         </form>
       </div>

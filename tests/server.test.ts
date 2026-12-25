@@ -403,3 +403,59 @@ describe('models and answers', () => {
     expect(events).toEqual([{ type: 'a', delta: 'é' }, { type: 'b' }]);
   });
 });
+
+describe('chess.com', () => {
+  const months = { archives: ['https://api.chess.com/pub/player/erik/games/2026/11', 'https://api.chess.com/pub/player/erik/games/2026/12'] };
+  const answer = (respond: () => Response) => {
+    const asked: string[] = [];
+    vi.stubGlobal('fetch', async (url: string) => {
+      asked.push(url);
+      return respond();
+    });
+    return asked;
+  };
+
+  it('lists the months of a player', async () => {
+    const asked = answer(() => Response.json(months));
+    expect(await json(call('GET', '/api/chesscom/Erik'))).toEqual(['2026/11', '2026/12']);
+    expect(asked).toEqual(['https://api.chess.com/pub/player/erik/games/archives']);
+  });
+
+  it('gives the games of a month in order, variants without a PGN', async () => {
+    const asked = answer(() =>
+      Response.json({
+        games: [
+          { end_time: 30, rules: 'chess', pgn: '1. e4 *', url: 'x' },
+          { end_time: 10, rules: 'chess960', pgn: '1. b3 *' },
+          { end_time: 20, rules: 'chess' },
+        ],
+      }),
+    );
+    expect(await json(call('GET', '/api/chesscom/erik/2026/12'))).toEqual([
+      { ended: 10, pgn: null },
+      { ended: 20, pgn: null },
+      { ended: 30, pgn: '1. e4 *' },
+    ]);
+    expect(asked).toEqual(['https://api.chess.com/pub/player/erik/games/2026/12']);
+  });
+
+  it('never leaves the games service, whatever the name', async () => {
+    const asked = answer(() => Response.json({ archives: [] }));
+    await call('GET', `/api/chesscom/${encodeURIComponent('../../x?y#z')}`);
+    expect(asked).toEqual(['https://api.chess.com/pub/player/..%2F..%2Fx%3Fy%23z/games/archives']);
+    expect((await call('GET', '/api/chesscom/erik/2026/latest')).status).toBe(400);
+    expect(asked).toHaveLength(1);
+  });
+
+  it('tells a wrong name from a chess.com that is away', async () => {
+    answer(() => Response.json({ code: 0 }, { status: 404 }));
+    const unknown = await call('GET', '/api/chesscom/nobody');
+    expect([unknown.status, await json(unknown)]).toEqual([404, { error: 'chess.com has no player called “nobody”.' }]);
+    answer(() => new Response('busy', { status: 429 }));
+    expect((await call('GET', '/api/chesscom/erik')).status).toBe(502);
+    answer(() => {
+      throw new TypeError('fetch failed');
+    });
+    expect(await json(call('GET', '/api/chesscom/erik'))).toMatchObject({ error: expect.stringContaining('could not be reached') });
+  });
+});

@@ -74,6 +74,9 @@ export type NewGame = Omit<GameSummary, 'id' | 'addedAt' | 'reviewed' | 'accurac
   identity: string;
 };
 
+/** A game from chess.com. `ended` is in seconds; there is no PGN for variants. */
+export type FinishedGame = { ended: number; pgn: string | null };
+
 export type ReviewUpdate = {
   review: unknown;
   accuracy: GameSummary['accuracy'];

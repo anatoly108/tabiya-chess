@@ -4,6 +4,7 @@ import type { GameSummary } from '../../shared/types.ts';
 import { useLibrary } from '../state/library.ts';
 import { Dialog, Link, Segmented, toast } from '../ui/bits.tsx';
 import { LABELS } from '../ui/labels.tsx';
+import { ChessCom } from './ChessCom.tsx';
 import { ImportBox } from './ImportBox.tsx';
 
 type Filter = 'all' | 'imported' | 'played';
@@ -38,6 +39,7 @@ export function GamesPage() {
         <h1>Games</h1>
         {games.length > 0 && <p>{games.length} {games.length === 1 ? 'game' : 'games'}, kept on this computer</p>}
       </header>
+      <ChessCom />
       <ImportBox compact={games.length > 0} />
       {games.length > 0 && (
         <div className="filters">

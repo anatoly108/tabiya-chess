@@ -7,6 +7,7 @@ import { ask } from './chatgpt/ask.ts';
 import { CALLBACK_PATH, beginSignIn, finishSignIn } from './chatgpt/auth.ts';
 import { asCoachError } from './chatgpt/errors.ts';
 import { activeModel, chooseModel, disconnect, models, status } from './chatgpt/session.ts';
+import { gamesOf, monthsOf } from './chesscom.ts';
 import type { Database } from './db.ts';
 
 const LOOPBACK = new Set(['127.0.0.1', 'localhost']);
@@ -24,6 +25,7 @@ const newGame = z.object({
   pgn: z.string().max(1_000_000),
   identity: z.string().min(1).max(20_000),
 });
+const playerName = z.string().min(1).max(100);
 const pair = z.object({ white: z.number(), black: z.number() });
 const reviewUpdate = z.object({
   review: z.unknown(),
@@ -99,6 +101,13 @@ export function createApi(db: Database, port: number) {
     return c.json({ ok: db.saveReview(c.req.param('id'), update) });
   });
   api.delete('/api/games/:id', (c) => c.json({ ok: db.deleteGame(c.req.param('id')) }));
+
+  // ---- chess.com ---------------------------------------------------------------------------
+  api.get('/api/chesscom/:name', async (c) => c.json(await monthsOf(playerName.parse(c.req.param('name')))));
+  api.get('/api/chesscom/:name/:year/:month', async (c) => {
+    const { name, year, month } = c.req.param();
+    return c.json(await gamesOf(playerName.parse(name), `${year}/${month}`));
+  });
 
   // ---- Practice ----------------------------------------------------------------------------
   api.get('/api/mistakes', (c) => c.json(db.listMistakes()));
