@@ -32,6 +32,8 @@ async function chessCom(page: Page) {
 
 test('studies someone from chess.com and plays as they do', async ({ page }) => {
   await chessCom(page);
+  // Somebody who has always played a move still tries something else now and then. Not in this test.
+  await page.addInitScript(() => (Math.random = () => 0.5));
   await page.goto('/');
   await page.getByRole('link', { name: 'Rematch someone from chess.com' }).click();
   const who = page.getByLabel('Player on chess.com');

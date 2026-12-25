@@ -1,9 +1,11 @@
-import { Dumbbell, Lightbulb, Minus, Repeat, TrendingDown, TrendingUp } from 'lucide-react';
+import { CirclePlay, Dumbbell, Lightbulb, Minus, Repeat, TrendingDown, TrendingUp } from 'lucide-react';
 import { useMemo, useRef, useState } from 'react';
 import type { Color } from '../../shared/types.ts';
 import { opposite } from '../chess/core.ts';
 import { LESSONS } from '../data/repertoire.ts';
+import { lengthOf } from '../data/videos.ts';
 import { ChessCom } from '../games/ChessCom.tsx';
+import { VideoLink } from '../learn/Videos.tsx';
 import { leaveGame } from '../play/controller.ts';
 import { bookKey, targetFor } from '../play/openings.ts';
 import { deal, useBook } from '../play/SetupView.tsx';
@@ -164,7 +166,7 @@ function Numbers({ report: { rating, accuracy, record, games } }: { report: Repo
 
 function Detail({ cause, report }: { cause: Cause; report: Report }) {
   const { id, slips, trend } = cause;
-  const { name, about, ask, train } = ADVICE[id];
+  const { name, about, ask, train, watch } = ADVICE[id];
   const mistakes = useLibrary((s) => s.mistakes);
   const longest = useSettings((s) => s.settings.mateLimit);
   const examples = useMemo(() => examplesOf(cause), [cause]);
@@ -188,6 +190,7 @@ function Detail({ cause, report }: { cause: Cause; report: Report }) {
         {fixes > 0 && <Link to={`/practice/${deckId({ way: 'fix', cause: id })}`} className={`button${answers ? '' : ' primary'}`}><Dumbbell aria-hidden /> Find the better move</Link>}
         {train.map(({ to, name: label }) => <Link key={to} to={to} className="button">{label}</Link>)}
       </div>
+      <p className="to-watch"><CirclePlay aria-hidden /><span>To watch: <VideoLink video={watch}>{watch.title}</VideoLink>, {watch.by}, {lengthOf(watch)}.</span></p>
     </div>
   );
 }

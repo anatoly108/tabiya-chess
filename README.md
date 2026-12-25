@@ -62,7 +62,8 @@ The app opens at <http://127.0.0.1:4640>. Another port: `PORT=5000 npm start`.
   positions from real games. Five endgames that beginners let slip (two rooks, the queen, one
   rook, king and pawn, holding the draw), dealt anew every time against a defender who makes no
   mistakes, with the method, hints and a *Show me*. And the positions from your own games that were
-  as good as won, to play out once more.
+  as good as won, to play out once more. Sixteen videos by good teachers, each with a place to practise
+  what it is about.
 - **Tournaments.** The games of the best players, from the world championship to what is being
   played right now, move by move with their clocks. Each game comes with its story: who slipped,
   how it was punished, and why somebody gave up. Then find those moves yourself, round by round, or

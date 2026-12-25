@@ -8,6 +8,8 @@ import { EndgamesPage, EndingPage, EndingTile } from './Endgames.tsx';
 import { ENDINGS } from './endgames.ts';
 import { MatePage, MateTile, MatesPage } from './Mates.tsx';
 import { FreshGames, TournamentPage, TournamentsPage, useWhatIsOn } from './Tournaments.tsx';
+import { VideoTile, VideosPage } from './Videos.tsx';
+import { VIDEOS } from '../data/videos.ts';
 
 export function LearnPage({ section, item }: { section: string | null; item: string | null }) {
   switch (section) {
@@ -19,6 +21,8 @@ export function LearnPage({ section, item }: { section: string | null; item: str
       return item ? <EndingPage key={item} id={item} /> : <EndgamesPage />;
     case 'tournaments':
       return item ? <TournamentPage key={item} id={item} /> : <TournamentsPage />;
+    case 'videos':
+      return <VideosPage />;
     default:
       return <Hub />;
   }
@@ -31,6 +35,7 @@ function Hub() {
   const fresh = classics?.filter(({ id }) => !lessons[`game:${id}`]) ?? [];
   const whatIsOn = useWhatIsOn();
   const newMates = MATES.filter(({ id }) => !lessons[`mate:${id}`]);
+  const newVideos = VIDEOS.filter(({ id }) => !lessons[`video:${id}`]);
   return (
     <div className="page wide">
       <header className="page-head">
@@ -51,6 +56,9 @@ function Hub() {
       </Part>
       <Part title="Tournaments" about={whatIsOn} to="/learn/tournaments" all="All tournaments">
         <FreshGames />
+      </Part>
+      <Part title="Worth watching" about="Videos by good teachers, and where to practise each of them." to="/learn/videos" all={`All ${VIDEOS.length}`}>
+        <div className="tiles videos first-row">{(newVideos.length ? newVideos : VIDEOS).slice(0, 4).map((video) => <VideoTile key={video.id} video={video} />)}</div>
       </Part>
     </div>
   );

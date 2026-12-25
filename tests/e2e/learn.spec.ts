@@ -182,3 +182,17 @@ test('takes back a slip in an endgame', async ({ page }) => {
   await expect(page.getByRole('heading', { name: 'Give checkmate with king and queen.' })).toBeVisible();
   await expect.poll(() => position(page, 'w')).toBe(fen);
 });
+
+test('opens a video on YouTube, and says where to practise it', async ({ page, context }) => {
+  await context.route('https://www.youtube.com/**', (route) => route.fulfill({ contentType: 'text/html', body: 'A video' }));
+  await page.goto('/learn');
+  await page.getByRole('link', { name: 'All 16' }).click();
+  await expect(page.getByRole('heading', { name: 'Worth watching' })).toBeVisible();
+  const tile = page.locator('.video', { hasText: 'Undefended Pieces' });
+  const [video] = await Promise.all([context.waitForEvent('page'), tile.getByRole('link', { name: /Undefended Pieces/ }).click()]);
+  expect(video.url()).toBe('https://www.youtube.com/watch?v=Ao9iOeK_jvU');
+  await video.close();
+  await expect(tile).toContainText('Opened today');
+  await tile.getByRole('link', { name: 'What can I take?' }).click();
+  await expect(page).toHaveURL(/\/practice\/see\/free$/);
+});

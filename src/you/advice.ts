@@ -1,4 +1,5 @@
 // What each kind of mistake is called, what to ask before a move to avoid it, and where to train it.
+import { videoById, type Video } from '../data/videos.ts';
 import type { HabitId } from '../rivals/study.ts';
 import type { CauseId } from './facts.ts';
 import type { Opening, Report, Stage } from './report.ts';
@@ -10,6 +11,8 @@ export type Advice = {
   /** What to ask before every move. */
   ask: string;
   train: { to: string; name: string }[];
+  /** A video that explains it. */
+  watch: Video;
 };
 
 export const ADVICE: Record<CauseId, Advice> = {
@@ -18,42 +21,49 @@ export const ADVICE: Record<CauseId, Advice> = {
     about: 'You moved, and they could simply take something.',
     ask: 'What did their last move attack? And who can take my piece where I want to put it?',
     train: [{ to: '/practice/see/safe', name: 'Is it safe there?' }, { to: '/practice/see/danger', name: 'What is in danger?' }],
+    watch: videoById('7vt5Lt5VUH4'),
   },
   trick: {
     name: 'Walking into a trick',
     about: 'You moved, and they had a fork, a pin or a few forcing moves that win something.',
     ask: 'If it were their move now, what would they play?',
     train: [{ to: '/practice/fork', name: 'Fork' }, { to: '/practice/pin', name: 'Pin' }],
+    watch: videoById('MbMslp2WcI0'),
   },
   mated: {
     name: 'Walking into checkmate',
     about: 'You moved, and they could force checkmate.',
     ask: 'Which checks do they have, and where can my king go?',
     train: [{ to: '/practice/backRankMate', name: 'Back rank' }, { to: '/learn/mates', name: 'Checkmates to know by sight' }],
+    watch: videoById('cY9zitJFglc'),
   },
   free: {
     name: 'Free pieces not taken',
     about: 'They left something to be taken, and you played another move.',
     ask: 'Which of their pieces has no protection?',
     train: [{ to: '/practice/see/free', name: 'What can I take?' }, { to: '/practice/hangingPiece', name: 'Free pieces' }],
+    watch: videoById('Ao9iOeK_jvU'),
   },
   chance: {
     name: 'Tricks you did not see',
     about: 'You had a fork, a pin or a few forcing moves that win something, and played another move.',
     ask: 'Checks first, then captures, then attacks: does one of them win something?',
     train: [{ to: '/practice/fork', name: 'Fork' }, { to: '/practice/discoveredAttack', name: 'Discovered attack' }],
+    watch: videoById('W1gWHIpQNVU'),
   },
   mate: {
     name: 'Missed checkmates',
     about: 'You could force checkmate, and played another move.',
     ask: 'Is there a check that leaves their king nowhere to go?',
     train: [{ to: '/practice/see/checks', name: 'Every check' }, { to: '/practice/mateIn1', name: 'Checkmate in 1' }],
+    watch: videoById('iBZLU1FXhcI'),
   },
   other: {
     name: 'Quieter mistakes',
     about: 'Nothing big was lost at once: a pawn, a piece on a poor square, a king left in the middle. But the position got worse.',
     ask: 'Which of my pieces does the least, and where would it do more?',
     train: [{ to: '/learn/games', name: 'Famous games, move by move' }],
+    watch: videoById('aavP_NnrXS8'),
   },
 };
 

@@ -2,6 +2,8 @@ import { useState } from 'react';
 import type { DoneExercise, Mistake } from '../../shared/types.ts';
 import { Conversation, Paragraphs } from '../coach/CoachPanel.tsx';
 import type { Topic } from '../coach/store.ts';
+import { VIDEOS, urlOf } from '../data/videos.ts';
+import { VideoLink } from '../learn/Videos.tsx';
 import { useLibrary } from '../state/library.ts';
 import { useSettings } from '../state/settings.ts';
 import { Link } from '../ui/bits.tsx';
@@ -71,6 +73,8 @@ function PlanAnswer({ text, report }: { text: string; report: Report }) {
           readPointers(paragraph).map((part, i) => {
             if (typeof part === 'string') return part;
             if (OPEN.has(part.to)) return <Link key={i} to={part.to}>{part.text}</Link>;
+            const video = VIDEOS.find((one) => urlOf(one) === part.to);
+            if (video) return <VideoLink key={i} video={video}>{part.text}</VideoLink>;
             const moment = momentAt(part.to, report);
             return moment ? <Link key={i} to={moment.path} onPointing={(on) => setPointed(on ? moment.slip : null)}>{part.text}</Link> : part.text;
           })

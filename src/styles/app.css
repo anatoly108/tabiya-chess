@@ -556,6 +556,19 @@ input[type='range']::-moz-range-thumb { width: 0.9rem; height: 0.9rem; border-ra
 .tile strong { font-stretch: 106%; }
 .tile small:last-child, .tile .tile-about { color: var(--ink); min-height: 2.2rem; }
 .tile small b { color: var(--wood); font-size: 1rem; }
+.videos { grid-template-columns: repeat(auto-fill, minmax(17rem, 1fr)); }
+.video { grid-template-rows: auto 1fr auto; gap: 0.6rem; padding: 1rem 1.1rem; line-height: 1.4; }
+.video > a { display: flex; gap: 0.7rem; text-decoration: none; }
+.video > a span { display: grid; gap: 0.15rem; align-content: start; }
+.video > a small { min-height: 0; color: var(--muted); }
+.video > a svg { width: 1.6rem; height: 1.6rem; stroke-width: 1.6; color: var(--wood); }
+.video > a:hover strong { text-decoration: underline; text-underline-offset: 0.2em; }
+.video footer { display: flex; flex-wrap: wrap; gap: 0.35rem 1rem; }
+.video footer a { display: inline-flex; align-items: center; gap: 0.3rem; font-size: 0.875rem; font-weight: 560; }
+.video footer svg { width: 0.95rem; height: 0.95rem; }
+.video footer .tile-done { flex-basis: 100%; }
+.to-watch { display: flex; gap: 0.5rem; color: var(--muted); font-size: 0.875rem; }
+.to-watch svg { color: var(--wood); }
 /* Two texts in one place: the longer one keeps the room for both. */
 .either { display: grid; }
 .either > * { grid-area: 1 / 1; color: var(--ink); }

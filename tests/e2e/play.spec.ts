@@ -305,7 +305,7 @@ test.describe('on a phone', () => {
     // The answer to a button shows up between the board and the buttons.
     await page.getByRole('button', { name: 'Look', exact: true }).click();
     const top = async (selector: string) => (await page.locator(selector).boundingBox())!.y;
-    await expect.poll(async () => (await top('.tools')) - (await top('.look'))).toBeGreaterThan(60);
+    await expect.poll(async () => (await top('.tools')) - (await top('.card.look'))).toBeGreaterThan(60);
 
     await page.getByRole('tab', { name: 'Original' }).click();
     const from = await squareAt(page, 'g1');

@@ -2,6 +2,7 @@
 import type { Color } from '../../shared/types.ts';
 import { fenAfter, sanLine, sanOf } from '../chess/core.ts';
 import { describe, describeAnswer } from '../chess/tactics.ts';
+import { VIDEOS, lengthOf, urlOf } from '../data/videos.ts';
 import { PATTERNS } from '../practice/patterns.ts';
 import { DRILLS } from '../practice/vision.ts';
 import { ADVICE, HABIT_NAMES, times } from './advice.ts';
@@ -18,7 +19,7 @@ How to work:
 How to answer:
 - Start with the answer itself, in one plain sentence.
 - A plan says three things: one question to ask before every move of a real game; which exercises to do and how much, 10 to 20 minutes a day in all; and which number on this page shows that it works.
-- Point at things instead of only naming them. The facts list exercises and moments from the student's games, each with its address. Write them as links: [Is it safe there?](/practice/see/safe) or [move 14 on 22 December](game:1a2b3c4d-27). The app opens the exercise, and shows the moment on a small board under your answer. Link every exercise you recommend, and two or three moments that show what you mean. Copy the addresses exactly and use no others.
+- Point at things instead of only naming them. The facts list exercises, videos and moments from the student's games, each with its address. Write them as links: [Is it safe there?](/practice/see/safe) or [move 14 on 22 December](game:1a2b3c4d-27). The app opens the exercise or the video, and shows the moment on a small board under your answer. Link every exercise you recommend, and two or three moments that show what you mean. One video at the most, and only where it helps: doing teaches more than watching. Copy the addresses exactly and use no others.
 - When you mention a move from a moment, write it in standard notation and say in words what it does.
 - Short paragraphs, or list items that start with "- ". Under 170 words unless the student asks for more.
 - Everyday words. If you need a chess term (fork, pin), explain it in a few words the first time.
@@ -113,6 +114,9 @@ export function notesOn(report: Report, own: readonly Exercise[], practised: str
     '',
     'Exercises in the app, with their addresses:',
     ...exercises.map(({ to, name: title, about }) => `${to} "${title}": ${about}`),
+    '',
+    'Videos on YouTube, with their addresses:',
+    ...VIDEOS.map((video) => `${urlOf(video)} "${video.title}" by ${video.by}, ${lengthOf(video)}: ${video.about}`),
     '',
     'Moments from the student’s games, with their addresses:',
     ...[...moments].map(([address, slip]) => `${address} ${momentText(slip)}`),
