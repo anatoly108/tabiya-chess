@@ -9,8 +9,8 @@ import { makeSquare, makeUci, parseSquare } from 'chessops/util';
 import { fenOf, legalMove, legalMoves, opposite, positionFromFen, turnOf, type Color } from '../chess/core.ts';
 import { fenAt, lastMoveAt, type GameLine } from '../chess/game.ts';
 import { mateMoves, moveFacts, passMove } from '../chess/tactics.ts';
-import { MATED, VALUE, afterChecks, bestTake, exchange, priceOf, settled, takesOn, tradeOn, worthOf } from '../chess/trades.ts';
-import { all, cheapest, fightFor, heldBack, looking, piece, start, trap, withTrade } from '../look/pictures.ts';
+import { MATED, VALUE, afterChecks, bestTake, exchange, priceOf, settled, takesOn, tradeOn, wonBy, worthOf } from '../chess/trades.ts';
+import { all, cheapest, fightFor, heldBack, looking, outcome, piece, start, throughTrade, trap, whyNot, withTrade } from '../look/pictures.ts';
 import { times } from '../words.ts';
 import type { Said } from '../ui/MoveName.tsx';
 
@@ -109,20 +109,24 @@ export function attacked(fen: string, color: Color): string[] {
 export function reason(fen: string, name: string, user: Color): Said {
   const pos = positionFromFen(fen);
   const square = parseSquare(name)!;
-  return withTrade(why(pos, square, user), pos, square, user);
+  return withTrade(why(pos, square, user), pos, square);
 }
 
 /** Why a piece looks free, and what comes of taking it. */
 export function takeOrLeave({ fen, side, square: name, free, line }: { fen: string; side: Color } & Bait): Said[] {
   const pos = positionFromFen(fen);
   const square = parseSquare(name)!;
-  const looks = why(pos, square, side);
-  if (!free) return [looks, trap(pos, square, side)!.said];
-  const by: Said = takesOn(pos, square).length > 1 ? [' Take it with ', { fen, uci: line[0]!, kind: 'best' }, '.'] : [];
-  return [[...looks, ...by, ' ', { text: 'Play it', fen, line, kind: 'best', answers: 'threat', counts: side }]];
+  if (!free) return [why(pos, square, side), trap(pos, square, side)!.said];
+  const ways = takesOn(pos, square).map((take) => outcome(pos, take)).sort((a, b) => VALUE[a.facts.piece] - VALUE[b.facts.piece]);
+  const best = ways.find(({ facts }) => facts.uci === line[0])!;
+  // The cheapest piece is the one to think of first, so there has to be a word about it when it is not the right one.
+  const worse = ways[0]!.comes < best.comes ? [' ', ...start(whyNot(pos, ways[0]!, side).said)] : [];
+  const by: Said = ways.length > 1 ? [' Take it with ', { fen, uci: line[0]!, kind: 'best' }, '.', ...worse] : [];
+  return [[...why(pos, square, side, best.take.move.from), ...by, ' ', { text: 'Play it', fen, line, kind: 'best', answers: 'threat' }]];
 }
 
-function why(pos: Position, square: Square, user: Color): Said {
+/** `from` is the piece that takes, when it is not the cheapest one. */
+function why(pos: Position, square: Square, user: Color, from?: Square): Said {
   const { color, role } = pos.board.get(square)!;
   const enemy = opposite(color);
   const [owner, taker] = color === user ? ['your', 'the'] : ['the', 'your'];
@@ -135,7 +139,8 @@ function why(pos: Position, square: Square, user: Color): Said {
       ...all(lookers.map((from) => piece(pos, from, taker))), lookers.length > 1 ? ' look at ' : ' looks at ', it, ', but cannot take it',
       held.length === lookers.length ? `: ${held.length > 1 ? 'they are' : 'it is'} pinned to the king.` : '.',
     ]);
-  const by = piece(pos, cheapest(pos, attackers), taker);
+  const first = from ?? cheapest(pos, attackers);
+  const by = piece(pos, first, taker);
   const pinned = held.find((from) => pos.board.getColor(from) === color);
   const but: Said = pinned === undefined ? [] : [' ', ...heldBack(pos, pinned, square, owner)];
   if (!gain) {
@@ -144,7 +149,7 @@ function why(pos: Position, square: Square, user: Color): Said {
   }
   if (kingOnly) return ['Only ', piece(pos, pos.board.kingOf(color)!, owner), ' protects ', it, ', and a king may not step into check. ', ...start([by, ' can take it.'])];
   if (!guards.length) return [...(pinned === undefined ? ['Nothing protects ', it, ', and '] : [...start([it]), ' is not protected, and ']), by, ' can take it.', ...but];
-  if (VALUE[pos.board.getRole(cheapest(pos, attackers))!] < VALUE[role]) return start([it, ' is protected, but ', by, ' is worth less.']);
+  if (VALUE[pos.board.getRole(first)!] < VALUE[role]) return start([it, ' is protected, but ', by, ' is worth less.']);
   if (sides.against > sides.for) return [...start([it]), ` is attacked ${times(sides.against)} and protected only ${times(sides.for)}. `, ...start([by, ' starts the trade.']), ...but];
   return start([it, ' is protected by ', piece(pos, cheapest(pos, guards), owner), ', which would be lost when it takes back. ', ...start([by, ' starts the trade.'])]);
 }
@@ -178,6 +183,8 @@ type Found<T> = {
   round: Round;
   /** The user got this wrong in the game. */
   missed?: boolean;
+  /** No engine has looked at the position yet, so it comes after the others. */
+  doubt?: boolean;
   /** A closer look, for the ones that are about to be dealt: is there a clean answer? */
   sure?: () => boolean;
 };
@@ -195,10 +202,10 @@ function dealFrom<T>(sources: readonly Source[], random: Random, wanted: readonl
     const found = read(spot);
     return found ? [{ ...found, spot }] : [];
   });
-  const known = new Map<Found<T>, boolean>();
+  const answers = new Map<Found<T>, boolean>();
   const sure = (item: Found<T>) => {
-    if (!known.has(item)) known.set(item, item.sure?.() ?? true);
-    return known.get(item)!;
+    if (!answers.has(item)) answers.set(item, item.sure?.() ?? true);
+    return answers.get(item)!;
   };
   const fill = (items: typeof all, most: number, fits: (like: T, wish: T) => boolean) => {
     let left = most;
@@ -212,7 +219,9 @@ function dealFrom<T>(sources: readonly Source[], random: Random, wanted: readonl
       left--;
     }
   };
-  fill(all.filter((f) => f.missed), MISSED, (like, wish) => like === wish);
+  const known = all.filter(({ doubt }) => !doubt);
+  fill(known.filter(({ missed }) => missed), MISSED, (like, wish) => like === wish);
+  fill(known, wanted.length, (like, wish) => like === wish);
   fill(all, wanted.length, (like, wish) => like === wish);
   // Too few games to choose from: whatever there is will do.
   fill(all, wanted.length, () => true);
@@ -302,11 +311,15 @@ export function baitIn(fen: string, best?: string): (Bait & { sure: () => boolea
   const prize = looksFree.find((square) => (best ? best.slice(2, 4) === makeSquare(square) : comesOut(pos, square) >= Math.max(most, wins(square))));
   if (prize === undefined) return null;
   const first = best ? (legalMove(pos, best) as NormalMove) : takesOn(pos, prize).reduce((a, b) => (afterChecks(pos, b) > afterChecks(pos, a) ? b : a)).move;
-  return { square: makeSquare(prize), free: true, line: tradeOn(pos, prize, first).map(makeUci), sure: () => true };
+  const line = throughTrade(pos, [first]);
+  // The engine may take it for another reason than what is won there.
+  return wonBy(pos, tradeOn(pos, prize, first).map(makeUci)) > 0 && wonBy(pos, line) > 0 ? { square: makeSquare(prize), free: true, line, sure: () => true } : null;
 }
 
 /** So far behind that it makes no difference what else is lost. */
 const HOPELESS = -5;
+/** Less than this was lost with a move, in pawns, so it was no trap whatever the count says. */
+const FELL_FOR_IT = 1.5;
 
 function baitRound(spot: Spot): Found<boolean> | null {
   const at = place(spot);
@@ -315,7 +328,9 @@ function baitRound(spot: Spot): Found<boolean> | null {
   if (!found || (!found.free && known && known.lead < HOPELESS)) return null;
   const { sure, ...bait } = found;
   const took = played(spot)?.slice(2, 4) === bait.square;
-  return { like: bait.free, round: { ...at, kind: 'bait', ...bait }, missed: took !== bait.free, sure };
+  const after = spot.source.known?.[spot.ply + 1];
+  if (took && !bait.free && known && after && known.lead - after.lead < FELL_FOR_IT) return null;
+  return { like: bait.free, round: { ...at, kind: 'bait', ...bait }, missed: took !== bait.free, doubt: bait.free && !known, sure };
 }
 
 function judgeRound(spot: Spot, random: Random, safe: boolean): Found<boolean> | null {

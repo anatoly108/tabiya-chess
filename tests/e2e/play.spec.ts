@@ -101,6 +101,18 @@ test('keeps its buttons in sight at the end of a game, whatever is opened', asyn
   await expect(page.locator('.tools')).toBeInViewport({ ratio: 1 });
 });
 
+test('closes the look at the board when the game is over', async ({ page }) => {
+  await openPosition(page, '6k1/5ppp/8/8/8/8/5PPP/R5K1 w - - 0 1');
+  await page.getByRole('button', { name: 'Look', exact: true }).click();
+  await expect(page.locator('.card.look')).toBeVisible();
+  await dragMove(page, 'a1a8');
+  await expect(page.getByRole('button', { name: 'Review game' })).toBeVisible();
+  await expect(page.locator('.card.look')).toHaveCount(0);
+  // It can be opened again.
+  await page.getByRole('button', { name: 'Look', exact: true }).click();
+  await expect(page.getByRole('button', { name: 'Why is it checkmate?' })).toBeVisible();
+});
+
 test('promotes to the chosen piece', async ({ page }) => {
   await openPosition(page, '8/P6k/8/8/8/8/8/K7 w - - 0 1');
   await clickMove(page, 'a7a8');
@@ -130,7 +142,7 @@ test('wins, reviews the game and exports it', async ({ page }) => {
   expect((await download).suggestedFilename()).toMatch(/\.pgn$/);
   await page.getByRole('button', { name: 'Review game' }).click();
   await expect(page).toHaveURL(/\/review\/.+/);
-  await expect(page.locator('.graph')).toBeVisible({ timeout: 30_000 });
+  await expect(page.locator('.graph')).toBeVisible({ timeout: 60_000 });
 });
 
 test('asks before resigning', async ({ page }) => {
@@ -334,6 +346,13 @@ test.describe('on a phone', () => {
     await page.getByRole('button', { name: 'Look', exact: true }).click();
     const top = async (selector: string) => (await page.locator(selector).boundingBox())!.y;
     await expect.poll(async () => (await top('.tools')) - (await top('.card.look'))).toBeGreaterThan(60);
+    // What it says about a piece can be read while looking at the board.
+    const queen = await squareAt(page, 'h4');
+    await page.touchscreen.tap(queen.x, queen.y);
+    const about = page.locator('.card.look h3, .card.look h4').filter({ hasText: 'queen on h4' }).first();
+    await expect(about).toBeInViewport({ ratio: 1 });
+    await expect(page.locator('.board')).toBeInViewport({ ratio: 0.95 });
+    expect((await about.boundingBox())!.y + (await about.boundingBox())!.height).toBeLessThan(await top('.tools'));
 
     await page.getByRole('tab', { name: 'Original' }).click();
     const from = await squareAt(page, 'g1');

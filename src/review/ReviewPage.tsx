@@ -1,5 +1,5 @@
 import {
-  ArrowLeft, ArrowLeftRight, ArrowRight, Check, Copy, Download, MessageCircleQuestion, Swords, Target, X,
+  ArrowLeft, ArrowLeftRight, ArrowRight, Check, Copy, Download, LayoutGrid, MessageCircleQuestion, Swords, Target, X,
 } from 'lucide-react';
 import { Fragment, useEffect, useMemo, useState } from 'react';
 import type { Color, Mistake, StoredGame } from '../../shared/types.ts';
@@ -23,8 +23,8 @@ import { useExercise } from '../practice/useExercise.ts';
 import { PlayOn } from '../rivals/PlayOn.tsx';
 import { opponentsIn } from '../rivals/met.ts';
 import { api } from '../state/api.ts';
-import { useLibrary } from '../state/library.ts';
-import { navigate, useRoute } from '../state/router.ts';
+import { useGames, useLibrary } from '../state/library.ts';
+import { navigate, useReturn, useRoute } from '../state/router.ts';
 import { useSettings } from '../state/settings.ts';
 import { Board, type Badge, type Shape } from '../ui/Board.tsx';
 import { Link, Segmented, copyText, dayOf, dayWithin, pgnFileName, saveFile, toast, useKeys } from '../ui/bits.tsx';
@@ -73,11 +73,11 @@ export function ReviewPage({ id }: { id: string | null }) {
       </div>
     );
   if (!game) return <div className="page" aria-busy="true" />;
-  return line ? <ReviewBoard game={game} line={line} /> : null;
+  return line ? <ReviewBoard key={game.id} game={game} line={line} /> : null;
 }
 
 function ReviewStart() {
-  const { games, loaded } = useLibrary();
+  const { games, loaded } = useGames();
   return (
     <div className="page narrow">
       <header className="page-head">
@@ -108,23 +108,33 @@ function ReviewStart() {
 
 type Tab = 'moments' | 'moves' | 'choices' | 'look' | 'ask';
 
+/** What of a review is in its address: how many moves have been made, and whether the pictures at the end are open. */
+const placeIn = (search: URLSearchParams) => ({ ply: Number(search.get('ply')) || 0, end: search.has('pictures') });
+const addressOf = (id: string, ply: number, end: boolean) => {
+  const search = [...(ply ? [`ply=${ply}`] : []), ...(end ? ['pictures'] : [])].join('&');
+  return `/review/${id}${search && `?${search}`}`;
+};
+
 function ReviewBoard({ game, line }: { game: StoredGame; line: GameLine }) {
   const review = game.review as Review | null;
   const side = useLibrary((s) => s.games.find((g) => g.id === game.id)?.side) ?? game.side;
   const { search } = useRoute();
+  const address = placeIn(search);
   const book = useBook();
-  const walk = useWalk(line, Number(search.get('ply')) || 0);
+  const walk = useWalk(line, address.ply);
   const { ply, variation, shown: shownLine, onMain } = walk;
-  // A reload, or the way back here, finds the same move on the board.
+  const [trying, setTrying] = useState<number | null>(null);
+  /** The moments are all there once more as pictures. */
+  const [closing, setClosing] = useState(address.end);
+  /** The exercise was opened from one of those pictures, and leads back to them. */
+  const [pictured, setPictured] = useState(false);
+  // A reload, or the way back here, finds the same thing again.
   const place = variation ? Math.min(ply, variation.base) : ply;
   useEffect(() => {
-    if (place === (Number(search.get('ply')) || 0)) return;
-    const timer = setTimeout(() => navigate(`/review/${game.id}${place ? `?ply=${place}` : ''}`, { replace: true }), 250);
+    if (place === address.ply && closing === address.end) return;
+    const timer = setTimeout(() => navigate(addressOf(game.id, place, closing), { replace: true }), 250);
     return () => clearTimeout(timer);
-  }, [place, search, game.id]);
-  const [trying, setTrying] = useState<number | null>(null);
-  /** The last moment has been gone through. */
-  const [closing, setClosing] = useState(false);
+  }, [place, closing, address.ply, address.end, game.id]);
   const [tab, setTab] = useState<Tab>('moments');
   const [autoAsk, setAutoAsk] = useState(false);
   const [flipped, setFlipped] = useState(false);
@@ -190,6 +200,7 @@ function ReviewBoard({ game, line }: { game: StoredGame; line: GameLine }) {
   const settle = () => {
     setTrying(null);
     setClosing(false);
+    setPictured(false);
     setShowBest(false);
     setAutoAsk(false);
   };
@@ -225,14 +236,36 @@ function ReviewBoard({ game, line }: { game: StoredGame; line: GameLine }) {
     setTrying(at);
     document.querySelector('.board')?.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
   };
+  /** The end of the review, where every moment is a picture. */
+  const showPictures = (at: number) => {
+    goMain(at);
+    setClosing(true);
+    navigate(addressOf(game.id, at, true), { replace: true });
+  };
+  /** One of them, to try it again. The way back leads to the pictures. */
+  const openPicture = (at: number) => {
+    navigate(addressOf(game.id, at + 1, false));
+    tryAt(at);
+    setPictured(true);
+  };
+  useReturn((there) => {
+    goMain(placeIn(there).ply);
+    setClosing(placeIn(there).end);
+  });
   const over = attempt?.status === 'solved' || attempt?.status === 'revealed';
   const ended = closing && !attempt && !variation;
   const nextError = trying === null ? undefined : errors.find((p) => p > trying);
   const next = () => {
+    if (pictured) return history.back();
     setTab('moments');
     if (nextError !== undefined) return tryAt(nextError);
-    goMain(trying! + 1);
-    setClosing(true);
+    showPictures(trying! + 1);
+  };
+  /** One step back: from a picture to all of them, from an exercise or a side step to the game. */
+  const back = () => {
+    if (pictured) return history.back();
+    if (closing && variation) return walk.goMain(variation.base);
+    goMain(trying ?? variation?.base ?? ply);
   };
   useKeys((event) => {
     const keys: Record<string, () => void> = {
@@ -243,7 +276,7 @@ function ReviewBoard({ game, line }: { game: StoredGame; line: GameLine }) {
       Home: () => goMain(0),
       End: () => goMain(last),
       f: () => setFlipped(!flipped),
-      Escape: () => (variation || trying !== null) && goMain(trying ?? variation!.base),
+      Escape: () => (variation || trying !== null || closing) && back(),
       Enter: () => over && next(),
     };
     const action = keys[event.key];
@@ -386,12 +419,12 @@ function ReviewBoard({ game, line }: { game: StoredGame; line: GameLine }) {
             onAsk={why}
             after={
               <button className="button primary" onClick={next}>
-                {nextError === undefined ? <><Check aria-hidden /> That was the last one</> : <>Next moment <ArrowRight aria-hidden /></>}
+                {pictured ? <><LayoutGrid aria-hidden /> Back to the pictures</> : nextError === undefined ? <><Check aria-hidden /> That was the last one</> : <>Next moment <ArrowRight aria-hidden /></>}
               </button>
             }
           />
         ) : ended ? null : variation ? (
-          <VariationCard walk={walk} live={live} onBack={() => goMain(variation.base)} onPlayOn={() => setPlayingOn(true)} />
+          <VariationCard walk={walk} live={live} onBack={back} onPlayOn={() => setPlayingOn(true)} />
         ) : move && lastPly ? (
           <div className={`card verdict-card${isError(move.label) ? ' error' : ''}`} style={{ '--tone': LABELS[move.label].tone } as React.CSSProperties}>
             <h3><Glyph label={move.label} /> <MoveName move={{ fen: fenAt(line, ply - 1), uci: lastPly.uci, kind: isError(move.label) ? 'played' : 'best' }}>{moveLabel(line, ply - 1)}{lastPly.san}</MoveName> <span><Term id={`label-${move.label}`}>{LABELS[move.label].name}</Term></span></h3>
@@ -423,7 +456,7 @@ function ReviewBoard({ game, line }: { game: StoredGame; line: GameLine }) {
         />}
         {ended ? (
           <div className="panel-scroll">
-            <Closing line={line} review={review!} side={side} moments={errors} rival={rival} onOpen={tryAt} />
+            <Closing line={line} review={review!} side={side} moments={errors} rival={rival} onOpen={openPicture} onClose={back} />
           </div>
         ) : tab === 'moves' ? (
           <MoveList line={line} labels={review?.moves.map((m) => m.label)} current={trying !== null ? trying + 1 : onMain ? ply : -1} onSelect={goMain} pointable />
@@ -464,6 +497,7 @@ function ReviewBoard({ game, line }: { game: StoredGame; line: GameLine }) {
                 current={trying ?? ply - 1}
                 onOpen={(p, mine) => (mine ? tryAt(p) : goMain(p + 1))}
                 onHabit={(p) => goMain(p + 1)}
+                onPictures={errors.length ? () => showPictures(ply) : undefined}
               />
             )}
             {rival && (
@@ -522,7 +556,7 @@ const isName = (name: string) => !/^(white|black|you|\?|unknown)$/i.test(name);
 
 /** The way out when the app, or the user, picked the wrong player: first for this game only. */
 function SideNote({ game, side }: { game: StoredGame; side: Color }) {
-  const { setSide, claim } = useLibrary();
+  const { setSide, claim } = useGames();
   const { addName, removeName, settings } = useSettings();
   const other = opposite(side);
   const known = (name: string) => settings.names.find((own) => own.toLowerCase() === name.toLowerCase());
@@ -543,7 +577,7 @@ function SideNote({ game, side }: { game: StoredGame; side: Color }) {
 }
 
 function WhoAreYou({ game }: { game: StoredGame }) {
-  const { setSide, claim } = useLibrary();
+  const { setSide, claim } = useGames();
   const addName = useSettings((s) => s.addName);
   const choose = async (color: Color) => {
     await setSide(game.id, color);
@@ -610,6 +644,7 @@ function Moments({
   current,
   onOpen,
   onHabit,
+  onPictures,
 }: {
   line: GameLine;
   review: Review;
@@ -618,6 +653,7 @@ function Moments({
   current: number;
   onOpen: (ply: number, tryIt: boolean) => void;
   onHabit: (ply: number) => void;
+  onPictures: (() => void) | undefined;
 }) {
   const counts = useMemo(() => labelCounts(line, review), [line, review]);
   const habits = useMemo(() => (side ? habitsFor(line, review, side) : []), [line, review, side]);
@@ -651,6 +687,7 @@ function Moments({
       ) : (
         <p className="hint">No serious mistakes{side ? ' on your side' : ''}. Well played.</p>
       )}
+      {onPictures && <button className="button" onClick={onPictures}><LayoutGrid aria-hidden /> See them as pictures</button>}
 
       {habits.length > 0 && (
         <section className="habits">

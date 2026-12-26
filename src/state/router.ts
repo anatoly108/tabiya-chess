@@ -1,4 +1,4 @@
-import { useSyncExternalStore } from 'react';
+import { useEffect, useRef, useSyncExternalStore } from 'react';
 
 const listeners = new Set<() => void>();
 const notify = () => listeners.forEach((listener) => listener());
@@ -58,6 +58,19 @@ export function useChoice<T extends string>(name: string): [T | null, (value: T)
       navigate(`${location.pathname}?${next}`, { replace: true });
     },
   ];
+}
+
+/** Called when Back or Forward leads to another place on the same page, with what the address says then. */
+export function useReturn(handler: (search: URLSearchParams) => void) {
+  const latest = useRef(handler);
+  useEffect(() => {
+    latest.current = handler;
+  });
+  useEffect(() => {
+    const listen = () => latest.current(new URLSearchParams(location.search));
+    addEventListener('popstate', listen);
+    return () => removeEventListener('popstate', listen);
+  }, []);
 }
 
 /** The parts of the address: /page/id/item. */

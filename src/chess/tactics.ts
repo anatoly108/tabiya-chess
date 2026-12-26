@@ -133,15 +133,18 @@ export type Answer = NamedMove & {
   crowns: string | null;
 };
 
-/** The answer that makes a move worth less than it looks: a checkmate, something taken elsewhere, or a new queen. */
-export function answerTo(pos: Position, facts: MoveFacts): Answer | null {
+/**
+ * The answer that makes a move worth less than it looks: a checkmate, something taken elsewhere, or a new queen.
+ * `net` is what the move comes to. When it is nothing, only the very best answer shows that.
+ */
+export function answerTo(pos: Position, facts: MoveFacts, net = facts.net): Answer | null {
   if (facts.mate || facts.stalemate) return null;
   const next = pos.clone();
   next.play(legalMove(pos, facts.uci)!);
   const mate = mateMoves(next)[0];
   if (mate) return { ...mate, mate: true, takes: null, crowns: null };
-  if (facts.net >= facts.gain) return null;
-  const take = clearestTake(next);
+  if (net >= facts.gain) return null;
+  const take = clearestTake(next, net ? 1 : 0);
   if (!take || makeSquare(take.move.to) === facts.to) return null;
   const [from, to] = [makeSquare(take.move.from), makeSquare(take.move.to)];
   const named = legalMoves(next).find((m) => m.uci.startsWith(from + to))!;

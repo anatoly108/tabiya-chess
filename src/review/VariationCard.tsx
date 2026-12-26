@@ -30,7 +30,7 @@ export function VariationCard({ walk, live, onBack, onPlayOn }: { walk: Walk; li
         <p className="hint">
           {live.line.length ? (
             <>
-              Stockfish would go on with <Say said={[...movesOf(fen, live.line, 3, 'idea'), '.', ...playIt(fen, live.line.slice(0, 5), 'idea')]} />
+              Stockfish would go on with <Say said={[...movesOf(fen, live.line, 3, 'idea'), '.', ...playIt(fen, live.line, 'idea', 5)]} />
             </>
           ) : (
             `${describeScore(live.score)}. The game would end here.`

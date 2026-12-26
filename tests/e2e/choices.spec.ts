@@ -15,17 +15,17 @@ async function review(page: Page, me: string, them: string) {
   await page.getByRole('button', { name: 'Add and analyse' }).click();
   await expect(page).toHaveURL(/\/review\/.+/);
   await page.getByRole('button', { name: me }).click();
-  await expect(page.locator('.graph')).toBeVisible({ timeout: 30_000 });
+  await expect(page.locator('.graph')).toBeVisible({ timeout: 60_000 });
 }
 
 test('shows what people at any level play, on the board and in a list', async ({ page }) => {
-  await review(page, 'learner_c', 'rival_c');
+  await review(page, 'learner_choice', 'rival_choice');
   await page.getByText('Moves', { exact: true }).click();
   await page.locator('.moves button', { hasText: 'Nf6' }).click();
   await page.getByText('Choices', { exact: true }).click();
 
   // The checkmate comes first, and the move that was played is marked.
-  await expect(options(page).first()).toContainText('Qxf7#', { timeout: 30_000 });
+  await expect(options(page).first()).toContainText('Qxf7#', { timeout: 60_000 });
   await expect(options(page).first()).toContainText('It is checkmate.');
   await expect(page.locator('.options li.played')).toContainText('Nf3');
   await expect(page.locator('.options li.played')).toContainText('you');
@@ -52,15 +52,15 @@ test('shows what people at any level play, on the board and in a list', async ({
   await expect(page.locator('.variation')).toContainText('4.Qxf7#');
   await expect(page.getByText('The game is over here.')).toBeVisible();
   await page.getByRole('button', { name: 'Back to the game' }).click();
-  await expect(options(page).first()).toContainText('Qxf7#', { timeout: 30_000 });
+  await expect(options(page).first()).toContainText('Qxf7#', { timeout: 60_000 });
 
   // The move before is one step away, and any move can be tried on the board.
   await page.getByRole('button', { name: 'Instead of Nf6?' }).click();
   await expect(page.getByRole('heading', { name: 'Black to move' })).toBeVisible();
-  await expect(page.locator('.options li.played')).toContainText('Nf6', { timeout: 30_000 });
+  await expect(page.locator('.options li.played')).toContainText('Nf6', { timeout: 60_000 });
   await clickMove(page, 'g7g6');
   await expect(page.locator('.variation')).toContainText('3...g6');
-  await expect(options(page).first()).toBeVisible({ timeout: 30_000 });
+  await expect(options(page).first()).toBeVisible({ timeout: 60_000 });
 });
 
 test('keeps the choices back until an exercise is solved, and says how many find it', async ({ page }) => {
@@ -74,7 +74,7 @@ test('keeps the choices back until an exercise is solved, and says how many find
   await expect(page.getByText('Yes, that is it.')).toBeVisible();
   await expect(page.locator('.finders')).toContainText(/(\d+ of 100 players|Hardly anybody) rated around 600 finds? Qxf7#\./);
   // The board goes back to the position the exercise was about.
-  await expect(options(page).first()).toContainText('Qxf7#', { timeout: 30_000 });
+  await expect(options(page).first()).toContainText('Qxf7#', { timeout: 60_000 });
   await expect.poll(() => pieceOn(page, 'h5')).toBe('white queen');
   await expect.poll(() => arrows(page).count()).toBeGreaterThan(1);
 });

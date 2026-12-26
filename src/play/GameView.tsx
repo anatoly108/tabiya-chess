@@ -17,7 +17,8 @@ import { playedOut, quietly, sentences, tells, trouble } from '../review/explain
 import { leadOf, toWhite } from '../review/score.ts';
 import { navigate } from '../state/router.ts';
 import { Board, type Shape } from '../ui/Board.tsx';
-import { Switch, ask, copyText, letGo, pgnFileName, saveFile, toast, useKeys } from '../ui/bits.tsx';
+import { Switch, ask, copyText, pgnFileName, saveFile, toast, useKeys } from '../ui/bits.tsx';
+import { letGo } from '../ui/letGo.ts';
 import { MoveName, Say, Term, stopPointing, usePointed } from '../ui/MoveName.tsx';
 import { MoveList, PlayerStrip, StepButtons } from '../ui/table.tsx';
 import { useClocks } from './clock.ts';
@@ -69,10 +70,14 @@ export function GameView({ session }: { session: Session }) {
     cards.current?.scrollTo(0, 0);
   }, [fen, game.id, pause, game.end]);
   useEffect(() => {
-    if (tool !== 'look') return;
-    cards.current?.querySelector('.look')?.scrollIntoView({ block: 'nearest' });
-    document.querySelector('.board')?.scrollIntoView({ block: 'nearest' });
+    if (tool === 'look') cards.current?.querySelector('.look')?.scrollIntoView({ block: 'nearest' });
   }, [tool]);
+  // The end of a game has the board for itself.
+  const playing = useRef<string | null>(null);
+  useEffect(() => {
+    if (game.end && playing.current === game.id) setTool((now) => (now === 'look' ? 'none' : now));
+    playing.current = game.end ? null : game.id;
+  }, [game.id, game.end]);
 
   const opening = useMemo(() => book?.nameOf(epds(line).slice(0, ply + 1)) ?? null, [book, line, ply]);
   const next = game.lesson === 'on' && live && !pause ? nextInLine(line, session.target) : null;

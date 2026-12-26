@@ -135,6 +135,24 @@ describe('dealing the rounds', () => {
     expect(baitIn(INITIAL_FEN)).toBeNull();
   });
 
+  it('takes with the right piece, and has a word about the one that comes to mind first', () => {
+    // The pawn could take the knight too, but it protects the queen on f6 from the one on f4.
+    const fen = '2k3r1/ppp4p/1b3q2/5p2/N2P1QN1/8/PPP2PPP/4R1K1 b - - 0 23';
+    const { sure: _, ...bait } = baitIn(fen, 'g8g4')!;
+    expect(bait).toEqual({ square: 'g4', free: true, line: ['g8g4'] });
+    const [said] = takeOrLeave({ kind: 'bait', fen, side: 'black', ...bait } as Parameters<typeof takeOrLeave>[0]);
+    expect(words(said!)).toContain('Take it with Rxg4. After fxg4, they answer Qxf6 and take your queen on f6.');
+  });
+
+  it('counts to the end, over the whole board', () => {
+    // Taking the pawn on d5 allows a fork on c2, and the rook falls.
+    const fork = baitIn('r2k1r2/pp4pp/2p2n2/2bp2Bb/2BnPP2/2NP4/PPP3PP/R3QRK1 w - - 2 14')!;
+    expect(fork).toMatchObject({ square: 'd5', free: false });
+    expect(sanLine('r2k1r2/pp4pp/2p2n2/2bp2Bb/2BnPP2/2NP4/PPP3PP/R3QRK1 w - - 2 14', fork.line)).toEqual(['exd5', 'Nxc2+', 'Kh1', 'Nxe1', 'Raxe1']);
+    // The rook does not take the bishop on h6: that would allow a checkmate on f8.
+    expect(baitIn('2Q5/3rk3/3p3p/R2P4/4P1b1/1nP2p2/1P3K2/2B1R3 w - - 0 35')).toMatchObject({ square: 'h6', free: true, line: ['c1h6'] });
+  });
+
   it('finds every check, and only checks', () => {
     const rounds = of(deal('checks', sources, seeded(5)), 'moves');
     expect(rounds).toHaveLength(ROUNDS);

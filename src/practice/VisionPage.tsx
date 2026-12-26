@@ -401,7 +401,7 @@ function BaitRound({ round, frame }: RoundProps<'bait'>) {
   useEffect(() => {
     if (!over || matchMedia('(prefers-reduced-motion: reduce)').matches) return;
     let end: (() => void) | undefined;
-    const timer = setTimeout(() => (end = playOnce({ text: '', fen, line, kind: free ? 'best' : 'played', answers: 'threat', counts: side })), 700);
+    const timer = setTimeout(() => (end = playOnce({ text: '', fen, line, kind: free ? 'best' : 'played', answers: 'threat' })), 700);
     return () => {
       clearTimeout(timer);
       end?.();

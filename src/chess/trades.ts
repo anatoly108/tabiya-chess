@@ -4,7 +4,8 @@ import { attacks } from 'chessops/attacks';
 import type { Position } from 'chessops/chess';
 import { SquareSet } from 'chessops/squareSet';
 import type { Color, NormalMove, Role, Square } from 'chessops/types';
-import { opposite } from './core.ts';
+import { parseUci } from 'chessops/util';
+import { legalMove, legalMoves, opposite } from './core.ts';
 
 export const VALUE: Record<Role, number> = { pawn: 1, knight: 3, bishop: 3, rook: 5, queen: 9, king: 100 };
 
@@ -187,36 +188,81 @@ function settle(pos: Position, alpha: number, beta: number, depth: number, left:
   return best;
 }
 
+/** A move that is checkmate at once, if there is one. */
+function mating(pos: Position): NormalMove | undefined {
+  const found = legalMoves(pos).find(({ san }) => san.endsWith('#'));
+  return found && (parseUci(found.uci) as NormalMove);
+}
+
 /**
  * The best thing to take for the side to move, and what it comes to when both sides go on taking.
  * Null when nothing is worth taking. In check it is the best way out, which may well cost something.
+ * Of several that come to the same, one on the square `first` goes ahead, with the cheapest piece.
  */
-export function bestTake(pos: Position): (Take & { gain: number }) | null {
+export function bestTake(pos: Position, first?: Square): (Take & { gain: number }) | null {
   const { checked, takes } = forcing(pos);
+  if (first !== undefined) {
+    const rank = ({ move }: Take) => (move.to === first ? VALUE[pos.board.getRole(move.from)!] : MATED);
+    takes.sort((a, b) => rank(a) - rank(b));
+  }
   let best: (Take & { gain: number }) | null = null;
   for (const take of takes) {
-    const gain = afterTake(pos, take);
-    if (gain > (best?.gain ?? (checked ? -MATED - 1 : 0))) best = { ...take, gain };
+    const least: number = best?.gain ?? (checked ? -Infinity : 0);
+    const next = pos.clone();
+    next.play(take.move);
+    // Nobody has to take back, so it comes to no more than what it takes, unless there is a check to answer.
+    if (take.worth <= least && !next.isCheck()) continue;
+    let gain: number = take.worth - settle(next, -MATED - 1, Math.min(MATED + 1, take.worth - least), FAR, { nodes: ENOUGH });
+    if (gain > least && mating(next)) gain = -MATED;
+    if (gain > least) best = { ...take, gain };
   }
   return best;
 }
 
 /**
- * The capture that shows best what is wrong: it wins something on its own square, the more the
- * better, and comes to about as much as the best one. Null when it takes a longer trade to win anything.
+ * How both sides go on taking for as long as it pays, anywhere on the board, beginning on the square
+ * `first` if that is as good as anything. A check is answered on the way.
  */
-export function clearestTake(pos: Position): Take | null {
+export function takingOn(pos: Position, first?: Square): NormalMove[] {
+  const at = pos.clone();
+  const out: NormalMove[] = [];
+  let end = 0;
+  let square = first;
+  while (out.length < FAR) {
+    const take = bestTake(at, square);
+    if (!take) break;
+    out.push(take.move);
+    if (take.worth) end = out.length;
+    at.play(take.move);
+    square = take.move.to;
+  }
+  return out.slice(0, end);
+}
+
+/**
+ * The capture that shows best what is wrong: it wins something on its own square, the more the
+ * better, and comes to as much as the best one, or to `slack` less. Null when it takes a longer trade to win anything.
+ */
+export function clearestTake(pos: Position, slack = 1): Take | null {
   const best = bestTake(pos);
   if (!best) return null;
   let found: { take: Take; own: number } | null = null;
   for (const take of forcing(pos).takes) {
-    if (!take.worth || afterTake(pos, take) < best.gain - 1) continue;
+    if (!take.worth) continue;
     const next = pos.clone();
     next.play(take.move);
     const own = take.worth - exchange(next, take.move.to, next.turn);
-    if (own > (found?.own ?? 0)) found = { take, own };
+    if (own > (found?.own ?? 0) && afterTake(pos, take) >= best.gain - slack && !mating(next)) found = { take, own };
   }
   return found?.take ?? null;
+}
+
+/** What the side to move has won at the end of a line, in points. Checkmate is worth more than everything. */
+export function wonBy(pos: Position, line: readonly string[]): number {
+  const at = pos.clone();
+  for (const uci of line) at.play(legalMove(at, uci)!);
+  if (at.isCheckmate()) return at.turn === pos.turn ? -MATED : MATED;
+  return (balance(at) - balance(pos)) * (pos.turn === 'white' ? 1 : -1);
 }
 
 /** What a move comes to in material when both sides go on taking after it, anywhere on the board. */
@@ -226,16 +272,23 @@ export function afterTake(pos: Position, { move, worth }: Take): number {
   return worth - settle(next, -MATED - 1, MATED + 1, FAR, { nodes: ENOUGH });
 }
 
+/** The same when the other side answers as well as it can, but with nothing that lets it be checkmated at once. */
+export function answered(pos: Position, { move, worth }: Take): number {
+  const next = pos.clone();
+  next.play(move);
+  const answer = bestTake(next);
+  return worth - (answer ? answer.gain : next.isCheck() ? -MATED : 0);
+}
+
 /**
  * The check that spoils a capture the most, and what the capture comes to after it. That is how a
  * piece that looks free most often bites back: the king has to move, and something else falls.
- * `line` is the check, the best way out, and what is taken then. Null when no check does more harm
- * than going on taking does.
+ * `line` is the check, the best way out, and what is taken then, or the checkmate. Null when no check
+ * does more harm than going on taking does, which comes to `least`.
  */
-export function checkAfter(pos: Position, take: Take): { comes: number; line: NormalMove[] } | null {
+export function checkAfter(pos: Position, take: Take, least = answered(pos, take)): { comes: number; line: NormalMove[]; mates: boolean } | null {
   const next = pos.clone();
   next.play(take.move);
-  let least = afterTake(pos, take);
   let found: { check: NormalMove; after: Position } | null = null;
   const ctx = next.ctx();
   for (const from of next.board[next.turn])
@@ -250,14 +303,19 @@ export function checkAfter(pos: Position, take: Take): { comes: number; line: No
   if (!found) return null;
   const { check, after } = found;
   const out = bestTake(after)?.move;
-  if (!out) return { comes: least, line: [check] };
+  if (!out) return { comes: least, line: [check], mates: false };
   after.play(out);
-  const last = (clearestTake(after) ?? bestTake(after))?.move;
-  return { comes: least, line: [check, out, ...(last ? [last] : [])] };
+  const mate = mating(after);
+  // Something that is no gain should not look like one in the end.
+  const last = mate ?? (clearestTake(after, least ? 1 : 0) ?? bestTake(after))?.move;
+  return { comes: mate ? -MATED : least, line: [check, out, ...(last ? [last] : [])], mates: mate !== undefined };
 }
 
 /** What a capture comes to when the other side may go on taking or give a check first. */
-export const afterChecks = (pos: Position, take: Take): number => checkAfter(pos, take)?.comes ?? afterTake(pos, take);
+export function afterChecks(pos: Position, take: Take): number {
+  const comes = answered(pos, take);
+  return checkAfter(pos, take, comes)?.comes ?? comes;
+}
 
 /** What the side to move gets by going on taking, or 0 when it is best to leave things as they are. */
 export const settled = (pos: Position): number => settle(pos, -MATED - 1, MATED + 1, FAR, { nodes: ENOUGH });

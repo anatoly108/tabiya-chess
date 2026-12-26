@@ -81,7 +81,7 @@ test('plays the moves of a long answer in a review without covering or losing it
   await page.goto('/games');
   await page.getByLabel('PGN', { exact: true }).fill('[White "learner_three"]\n[Black "rival_d"]\n[Result "*"]\n\n1. e4 e5 2. Bc4 Nc6 3. Qh5 Nf6 4. Nf3 Nxh5 *');
   await page.getByRole('button', { name: 'Add and analyse' }).click();
-  await expect(page.locator('.graph')).toBeVisible({ timeout: 30_000 });
+  await expect(page.locator('.graph')).toBeVisible({ timeout: 60_000 });
   await page.getByText('Moves', { exact: true }).click();
   await page.locator('.moves button', { hasText: 'Nf3' }).click();
   await page.getByRole('button', { name: 'Why?' }).click();

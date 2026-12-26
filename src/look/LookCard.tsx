@@ -9,7 +9,7 @@ import { playedOut, pointing } from '../review/explain.ts';
 import { leadOf, mateFor, toWhite } from '../review/score.ts';
 import { useSettings } from '../state/settings.ts';
 import type { Shape } from '../ui/Board.tsx';
-import { letGo } from '../ui/bits.tsx';
+import { letGo } from '../ui/letGo.ts';
 import { MoveName, Say, usePointed, type Said } from '../ui/MoveName.tsx';
 import { changePicture, comesTo, controlPicture, kingPicture, loosePicture, pointAt, type Eyes, type Picture, type Row } from './pictures.ts';
 import { useLook } from './store.ts';
@@ -88,6 +88,10 @@ export function LookCard({ fen, user, last, quiet = false }: { fen: string; user
     [piece, whole, arrows, shown, fen, lens, user],
   );
   usePicture(shown, drawn);
+  // On a phone the page may be scrolled down to the button that opened it.
+  useEffect(() => {
+    document.querySelector('.board')?.scrollIntoView({ block: 'nearest' });
+  }, []);
 
   return (
     <div className="card look">

@@ -64,6 +64,33 @@ export function labelCounts(line: GameLine, review: Review): Record<Color, Parti
   return out;
 }
 
+/** What a mistake weighs among those of one game. A missed checkmate costs nothing where everything wins, and is worth keeping all the same. */
+const weigh = (cost: number) => Math.max(10, cost);
+/** Two moments this many half moves apart were the same chance, if the same move was better both times. */
+const SAME = 4;
+
+/** The moments to keep as pictures: the most expensive ones, in the order they were played. */
+export function picturesOf({ moves, positions }: Review, moments: readonly number[], most: number): number[] {
+  const better = (ply: number) => positions[ply]!.line[0];
+  const cost = (ply: number) => weigh(moves[ply]!.before - moves[ply]!.after);
+  const dearer = (a: number, b: number) => cost(b) - cost(a) || (moves[a]!.missedMate ?? 99) - (moves[b]!.missedMate ?? 99);
+  const chances: number[][] = [];
+  for (const ply of moments) {
+    if (!better(ply)) continue;
+    const same = chances.find((chance) => better(chance[0]!) === better(ply) && ply - chance.at(-1)! <= SAME);
+    if (same) same.push(ply);
+    else chances.push([ply]);
+  }
+  return chances.map((chance) => chance.sort(dearer)[0]!).sort(dearer).slice(0, most).sort((a, b) => a - b);
+}
+
+/** The kind of mistake that cost the most in one game. */
+export function costliest(line: GameLine, review: Review, moments: readonly number[]): CauseId | null {
+  const costs = new Map<CauseId, number>();
+  for (const slip of moments.flatMap((ply) => slipAt(line, review, ply) ?? [])) costs.set(slip.cause, (costs.get(slip.cause) ?? 0) + weigh(slip.cost));
+  return [...costs].sort((a, b) => b[1] - a[1])[0]?.[0] ?? null;
+}
+
 /** `moves` are where it went wrong: what to show when pointed at, and where in the game to go. */
 export type Habit = { id: string; good: boolean; text: string; moves: { ply: number; name: string; move: MoveRef }[] };
 

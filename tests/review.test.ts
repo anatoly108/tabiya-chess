@@ -1,6 +1,6 @@
 import { afterAll, describe, expect, it } from 'vitest';
 import { analyseGame, type Review } from '../src/review/analyse.ts';
-import { habitsFor, mistakesFor, countsFor } from '../src/review/summary.ts';
+import { costliest, countsFor, habitsFor, mistakesFor, picturesOf } from '../src/review/summary.ts';
 import { EnginePool } from '../src/engine/pool.ts';
 import { nodeEngine } from '../src/engine/node.ts';
 import type { UciEngine } from '../src/engine/uci.ts';
@@ -27,6 +27,37 @@ describe('habits', () => {
     // Both ways of taking back win the same.
     const back = 'e4 e5 Nf3 d6 d4 Bg4 dxe5 Bxf3 gxf3 dxe5 Qxd8+ Kxd8';
     expect(said(back, { 8: { cp: 250, line: 'Qxf3 dxe5' }, 9: { cp: 80, line: 'dxe5 Qxd8+' } })).toEqual(['Left no pieces hanging', 'Took every free piece']);
+  });
+});
+
+describe('the end of a review', () => {
+  it('keeps one picture for every chance, and the most expensive ones first', () => {
+    // By the half move: what was better, what the move cost, and the checkmate that was missed.
+    const moments: Record<number, [better: string, cost: number, mate?: number]> = {
+      6: ['e1g1', 12], 8: ['e1g1', 20], 20: ['e1g1', 30], 25: ['d2d4', 15], 30: ['h5f7', 0, 3], 32: ['h5f7', 0, 1],
+    };
+    const half = Array.from({ length: 40 }, (_, ply) => moments[ply]);
+    const review = {
+      positions: half.map((moment) => ({ line: moment ? [moment[0]] : [] })),
+      moves: half.map((moment) => ({ before: 50, after: 50 - (moment?.[1] ?? 0), missedMate: moment?.[2] ?? null })),
+    } as unknown as Review;
+    const kept = (most: number) => picturesOf(review, Object.keys(moments).map(Number), most);
+    // Castling was better twice in a row, and once more much later. Of the two checkmates the shorter one is left.
+    expect(kept(6)).toEqual([8, 20, 25, 32]);
+    expect(kept(2)).toEqual([8, 20]);
+    expect(picturesOf(review, [], 6)).toEqual([]);
+  });
+
+  it('asks about what cost the most, and a missed checkmate always costs something', () => {
+    // White is winning all the time, so a checkmate in one that is missed three times costs next to nothing.
+    const moves = 'e4 e5 Qh5 Nc6 Bc4 Nf6 a3 a6 b3 b6 c3 Nxh5';
+    const winning = Object.fromEntries([6, 8, 10].map((ply) => [ply, { mate: 1, line: 'Qxf7#' }]));
+    const game = (after: Thought) => {
+      const { line, review } = { line: lineFromSan(moves), review: reviewedGame(moves, 'white', { ...winning, 7: { cp: 900 }, 9: { cp: 900 }, 11: after }).review as Review };
+      return costliest(line, review, [6, 8, 10]);
+    };
+    expect(game({ cp: 900, line: 'Nxh5' })).toBe('mate');
+    expect(costliest(lineFromSan(moves), reviewedGame(moves, 'white').review as Review, [])).toBeNull();
   });
 });
 

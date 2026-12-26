@@ -12,8 +12,11 @@ import { useSettings } from '../state/settings.ts';
 import { usePointed } from './MoveName.tsx';
 
 export type ArrowKind = 'best' | 'played' | 'slip' | 'hint' | 'threat' | 'idea' | 'quiet';
-/** `width` is in 64ths of a square, and `label` a word or number at the tip, or in the corner of a square alone. */
-export type Shape = { from: string; to?: string; kind: ArrowKind; width?: number; label?: string };
+/**
+ * `width` is in 64ths of a square, and `label` a word or number at the tip, or in the corner of a square alone.
+ * `won` is what White has won so far, in points. The board says it for whoever sits at the bottom.
+ */
+export type Shape = { from: string; to?: string; kind: ArrowKind; width?: number; label?: string; won?: number };
 export type Badge = { square: string; glyph: string; tone: string };
 
 export const COLORS: Record<ArrowKind, string> = {
@@ -44,6 +47,16 @@ const tag = (text: string, tone: string) => {
   const width = 16 + 13 * text.length;
   return `<g transform="translate(${104 - width} -4)"><rect width="${width}" height="32" rx="16" fill="${tone}" stroke="#fff" stroke-width="2.500"/><text x="${width / 2}" y="16.500" text-anchor="middle" dominant-baseline="central" font-family="Archivo Variable, sans-serif" font-weight="800" font-size="21" fill="#fff">${text}</text></g>`;
 };
+
+/** Such as "+3" and "−2". */
+const signed = (points: number) => (points > 0 ? `+${points}` : points < 0 ? `−${-points}` : '0');
+
+/** A count, as good or bad news for the side at the bottom. */
+function counted({ won, ...shape }: Shape, orientation: Color): Shape {
+  if (won === undefined) return shape;
+  const own = orientation === 'white' ? won : -won;
+  return { ...shape, kind: own > 0 ? 'best' : own < 0 ? 'threat' : 'quiet', label: signed(own) };
+}
 
 export type BoardProps = {
   fen: string;
@@ -188,7 +201,7 @@ export function Board({
   const looks = spot ? (spot.shapes ?? []) : (seen ?? picture?.shapes ?? []);
   const shapesKey = JSON.stringify([shapes, badge, looks]);
   useEffect(() => {
-    const drawn: DrawShape[] = [...looks, ...shapes].map(({ from, to, kind, width, label }) => label && !to ? { orig: from as Key, customSvg: { html: tag(label, COLORS[kind]) } } : ({
+    const drawn: DrawShape[] = [...looks, ...shapes].map((shape) => counted(shape, orientation)).map(({ from, to, kind, width, label }) => label && !to ? { orig: from as Key, customSvg: { html: tag(label, COLORS[kind]) } } : ({
       orig: from as Key,
       ...(to ? { dest: to as Key } : {}),
       ...(width ? { modifiers: { lineWidth: width } } : {}),

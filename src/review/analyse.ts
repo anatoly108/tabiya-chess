@@ -51,7 +51,7 @@ export type Review = {
 };
 
 /** To be raised whenever moves are judged differently, so that stored games get their verdicts again. */
-export const RULES = 2;
+export const RULES = 3;
 
 export const MATE_HORIZON = 5;
 const QUICK_MATE = 3;

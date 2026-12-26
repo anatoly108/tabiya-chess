@@ -66,9 +66,11 @@ test('holds a square that was clicked, and plays the trade on it', async ({ page
   // On the way to the words the pointer leaves the board, and the card stays.
   const trade = look.locator('.play-link');
   await trade.hover();
-  await expect.poll(() => pieceOn(page, 'd5'), { timeout: 3000 }).toBe('white knight');
-  await expect.poll(() => pieceOn(page, 'd5'), { timeout: 3000 }).toBe('black pawn');
-  await expect.poll(() => pieceOn(page, 'd5'), { timeout: 3000 }).toBe('white rook');
+  // Each of them stands there for less than a second.
+  const soon = { timeout: 3000, intervals: [50] };
+  await expect.poll(() => pieceOn(page, 'd5'), soon).toBe('white knight');
+  await expect.poll(() => pieceOn(page, 'd5'), soon).toBe('black pawn');
+  await expect.poll(() => pieceOn(page, 'd5'), soon).toBe('white rook');
   await expect(page.locator('.board .cg-custom-svgs')).toContainText('+1');
   await expect(look).toContainText('knight on d5');
   // Whoever points elsewhere has the position back.

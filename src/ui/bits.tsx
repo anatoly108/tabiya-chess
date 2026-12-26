@@ -1,7 +1,8 @@
 import { Check, X } from 'lucide-react';
-import { useEffect, useId, useRef, type MouseEvent, type ReactNode } from 'react';
+import { useEffect, useId, useRef, type ReactNode } from 'react';
 import { create } from 'zustand';
 import { navigate } from '../state/router.ts';
+import { letGo } from './letGo.ts';
 
 export function Link({
   to,
@@ -42,11 +43,6 @@ export function Link({
   );
 }
 
-/** After a click the keyboard goes back to the board, instead of staying with the thing clicked. */
-export const letGo = (event: MouseEvent<HTMLElement>) => {
-  if (event.detail) event.currentTarget.blur();
-};
-
 export function Segmented<T extends string>({
   label,
   options,
@@ -59,15 +55,23 @@ export function Segmented<T extends string>({
   onChange: (value: T) => void;
 }) {
   const name = useId();
+  const bar = useRef<HTMLDivElement>(null);
+  /** What is above may be longer for another choice. The bar stays where it was tapped, and does not run away downwards. */
+  const choose = (next: T) => {
+    const top = () => bar.current?.getBoundingClientRect().top ?? 0;
+    const before = top();
+    onChange(next);
+    requestAnimationFrame(() => top() > before && scrollBy(0, top() - before));
+  };
   return (
-    <div className="segmented" role="radiogroup" aria-label={label}>
+    <div className="segmented" role="radiogroup" aria-label={label} ref={bar}>
       {options.map((option) => (
         <label key={option.value} className={option.value === value ? 'on' : ''}>
           <input
             type="radio"
             name={name}
             checked={option.value === value}
-            onChange={() => onChange(option.value)}
+            onChange={() => choose(option.value)}
             onClick={letGo}
           />
           {option.label}

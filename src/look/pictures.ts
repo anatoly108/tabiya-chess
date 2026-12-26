@@ -3,10 +3,10 @@ import { attacks, between } from 'chessops/attacks';
 import { castlingSide, type Position } from 'chessops/chess';
 import { SquareSet } from 'chessops/squareSet';
 import { isNormal, type Color, type NormalMove, type Square } from 'chessops/types';
-import { makeSquare, makeUci, parseSquare } from 'chessops/util';
+import { makeSquare, makeUci, parseSquare, parseUci } from 'chessops/util';
 import { COLOR_NAME, fenAfter, fenOf, legalMove, legalMoves, opposite, positionFromFen, turnOf } from '../chess/core.ts';
-import { answerTo, mateMoves, moveFacts, passMove, type Option } from '../chess/tactics.ts';
-import { MATED, VALUE, afterTake, checkAfter, exchange, exchangeLater, pinOn, settled, takers, takesOn, tradeOn, worthOf, type Pin } from '../chess/trades.ts';
+import { PIECE, answerTo, mateMoves, moveFacts, passMove, type Option } from '../chess/tactics.ts';
+import { MATED, VALUE, afterTake, answered, checkAfter, exchange, exchangeLater, pinOn, settled, takers, takesOn, takingOn, tradeOn, wonBy, worthOf, type Pin, type Take } from '../chess/trades.ts';
 import type { Shape } from '../ui/Board.tsx';
 import type { LineRef, Said, SpotRef } from '../ui/MoveName.tsx';
 import { times } from '../words.ts';
@@ -98,16 +98,16 @@ export function fightFor(pos: Position, square: Square): Fight {
 const worth = (pos: Position, square: Square) => VALUE[pos.board.getRole(square)!];
 export const cheapest = (pos: Position, squares: Square[]) => squares.reduce((a, b) => (worth(pos, b) < worth(pos, a) ? b : a));
 
-/** The captures on a square, to be played one after the other. They count for the user, or else for whoever begins. */
-function tradeLine(pos: Position, square: Square, user: Eyes): LineRef | null {
+/** The captures on a square, to be played one after the other. */
+function tradeLine(pos: Position, square: Square): LineRef | null {
   const taker = opposite(pos.board.getColor(square)!);
   const view = pos.turn === taker ? pos : passMove(pos);
   const trade = view ? tradeOn(view, square) : [];
-  return view && trade.length ? { text: 'Play it', fen: fenOf(view), line: trade.map(makeUci), kind: 'threat', answers: 'best', counts: user ?? taker } : null;
+  return view && trade.length ? { text: 'Play it', fen: fenOf(view), line: trade.map(makeUci), kind: 'threat', answers: 'best' } : null;
 }
 /** The same at the end of what is said about the square. */
-export const withTrade = (said: Said, pos: Position, square: Square, user: Eyes): Said => {
-  const trade = tradeLine(pos, square, user);
+export const withTrade = (said: Said, pos: Position, square: Square): Said => {
+  const trade = tradeLine(pos, square);
   return trade ? [...said, ' ', trade] : said;
 };
 
@@ -206,7 +206,7 @@ export function pointAt(fen: string, name: string, user: Eyes, quiet = false): P
   for (const from of held) rows.push({ tone: 'line', said: heldBack(pos, from, square) });
   const taker = pos.turn === color ? passMove(pos) : pos;
   const snag = fight.gain && !quiet && taker ? trap(taker, square, user) : null;
-  if (fight.gain && !quiet) rows.push({ tone: 'danger', said: snag ? whyLost(pos, square, fight, true) : withTrade(whyLost(pos, square, fight, false), pos, square, user) });
+  if (fight.gain && !quiet) rows.push({ tone: 'danger', said: snag ? whyLost(pos, square, fight, true) : withTrade(whyLost(pos, square, fight, false), pos, square) });
   if (snag) rows.push({ tone: 'risk', said: snag.said });
   if (pin) rows.push(pinRow(pos, pin));
 
@@ -270,39 +270,61 @@ function withinReach(pos: Position, color: Color): SquareSet {
   return reach;
 }
 
+/** What one way of taking something comes to in the end, and the answer that spoils it, if there is one. */
+export function outcome(pos: Position, take: Take) {
+  const facts = moveFacts(pos, makeUci(take.move))!;
+  const comes = answered(pos, take);
+  const but = answerTo(pos, facts, comes);
+  // A check is the longer story, so it is told only when nothing simpler spoils the capture.
+  const check = but && (but.mate || comes <= 0) ? null : checkAfter(pos, take, comes);
+  return { take, facts, but, check, comes: but?.mate ? -MATED : (check?.comes ?? comes) };
+}
+type Outcome = ReturnType<typeof outcome>;
+
+/** A line that begins with a capture, and everything both sides take after the end of it. */
+export function throughTrade(pos: Position, line: readonly NormalMove[]): string[] {
+  const after = pos.clone();
+  for (const move of line) after.play(move);
+  return [...line, ...takingOn(after, line.at(-1)!.to)].map(makeUci);
+}
+
+/** Why a capture is no gain: "after Bxd5, they answer Qxd5 and take your bishop on d5". `line` shows it, and begins with the capture. */
+export function whyNot(pos: Position, { take, facts, but, check, comes }: Outcome, user: Eyes): { said: Said; line: string[] } {
+  const fen = fenOf(pos);
+  const taking = { fen, uci: facts.uci, kind: 'played' as const };
+  const line = throughTrade(pos, [take.move, ...(check ? check.line : but ? [parseUci(but.uci) as NormalMove] : [])]);
+  const after = fenAfter(fen, [facts.uci]);
+  const verb = user === null ? 's' : '';
+  const reply = (uci: string): Said => ['after ', taking, `, ${who(opposite(pos.turn), user)} answer${verb} `, { fen: after, uci, kind: 'threat' }];
+  const lost = (role: string, on: string) => spot(`${whose(pos.turn, user)} ${role} on ${on}`, [parseSquare(on)!]);
+  if (check) {
+    const [answer, , last] = check.line.map(makeUci);
+    const at = last?.slice(2, 4);
+    const then = fenAfter(fen, line.slice(0, 3));
+    if (check.mates) return { line, said: [...reply(answer!), ', and then ', { fen: then, uci: last!, kind: 'threat' }, ' is checkmate.'] };
+    const victim = at && positionFromFen(then).board.getRole(parseSquare(at)!);
+    return { line, said: [...reply(answer!), ...(victim ? [`, a check, and then take${verb} `, lost(victim, at)] : [', and the check costs more than it wins']), '.'] };
+  }
+  if (!but) return { line, said: ['after ', taking, `, what is taken next costs ${comes < 0 ? 'more than' : 'as much as'} it wins.`] };
+  if (but.mate) return { line, said: [taking, ' allows ', { fen: after, uci: but.uci, kind: 'threat' }, ', checkmate.'] };
+  // Such as a pawn that is taken with a fork.
+  const more = but.takes && take.worth - wonBy(pos, line) >= VALUE[but.takes.role] + PIECE ? ', and more falls after that.' : '.';
+  return { line, said: [...reply(but.uci), ...(but.takes ? [` and take${verb} `, lost(but.takes.role, but.takes.square)] : [` and make${verb} a queen`]), more] };
+}
+
 /** Why taking something is no gain, what it comes to, and the moves that show it. The first of them is the capture. */
 export type Trap = { comes: number; said: Said; line: string[] };
 
 /** Why taking a piece that looks free is no gain for the side to move. Null when it is a gain. */
 export function trap(pos: Position, square: Square, user: Eyes): Trap | null {
-  const takes = takesOn(pos, square).map((take) => {
-    const facts = moveFacts(pos, makeUci(take.move))!;
-    const but = answerTo(pos, facts);
-    // A check is the longer story, so it is told only when nothing simpler spoils the capture.
-    const check = but && (but.mate || facts.net <= 0) ? null : checkAfter(pos, take);
-    return { facts, but, check, comes: but?.mate ? -MATED : (check?.comes ?? facts.net) };
-  });
   // Of two that come to the same, the cheaper piece is the one to think of first.
-  const best = takes.sort((a, b) => b.comes - a.comes || VALUE[a.facts.piece] - VALUE[b.facts.piece])[0];
+  const best = takesOn(pos, square).map((take) => outcome(pos, take)).sort((a, b) => b.comes - a.comes || VALUE[a.facts.piece] - VALUE[b.facts.piece])[0];
   if (!best || best.comes > 0) return null;
-  const { facts, but, check, comes } = best;
-  const fen = fenOf(pos);
-  const taking = { fen, uci: facts.uci, kind: 'played' as const };
-  const line = [facts.uci, ...(check ? check.line.map(makeUci) : but ? [but.uci] : [])];
-  const end: Said = line.length > 1 ? [' ', { text: 'Play it', fen, line, kind: 'played', answers: 'threat', counts: user ?? pos.turn }] : [];
-  const after = fenAfter(fen, [facts.uci]);
-  const verb = user === null ? 's' : '';
-  const reply = (uci: string): Said => ['But after ', taking, `, ${who(opposite(pos.turn), user)} answer${verb} `, { fen: after, uci, kind: 'threat' }];
-  const lost = (role: string, on: string) => spot(`${whose(pos.turn, user)} ${role} on ${on}`, [parseSquare(on)!]);
-  if (check) {
-    const [answer, , last] = line.slice(1);
-    const at = last?.slice(2, 4);
-    const victim = at && positionFromFen(fenAfter(fen, line.slice(0, 3))).board.getRole(parseSquare(at)!);
-    return { comes, line, said: [...reply(answer!), ...(victim ? [`, a check, and then take${verb} `, lost(victim, at)] : [', and the check costs more than it wins']), '.', ...end] };
-  }
-  if (!but) return { comes, line, said: ['But after ', taking, ', what is taken next costs as much as it wins.'] };
-  if (but.mate) return { comes, line, said: ['But ', taking, ' allows ', { fen: after, uci: but.uci, kind: 'threat' }, ', checkmate.', ...end] };
-  return { comes, line, said: [...reply(but.uci), ...(but.takes ? [` and take${verb} `, lost(but.takes.role, but.takes.square)] : [` and make${verb} a queen`]), '.', ...end] };
+  const { said, line } = whyNot(pos, best, user);
+  // The moves have the last word: a trade can be too long to be counted beforehand.
+  const comes = wonBy(pos, line);
+  if (comes > 0) return null;
+  return { comes, line, said: ['But ', ...said, ...(line.length > 1 ? [' ', { text: 'Play it', fen: fenOf(pos), line, kind: 'played' as const, answers: 'threat' as const }] : [])] };
 }
 
 /** Pieces that can be won, and pieces nothing protects: most tactics start with one of those. */

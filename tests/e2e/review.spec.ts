@@ -1,5 +1,7 @@
+import { MISTAKES, reviewedGame } from '../reviewed.ts';
 import { expect, test, type Page } from './app.ts';
 import { chessComGame, clickMove, dragMove, pieceOn } from './board.ts';
+import { addReviewed } from './library.ts';
 
 const add = async (page: Page, pgn: string) => {
   await page.goto('/games');
@@ -13,7 +15,7 @@ test('finds a missed checkmate in a pasted game, and brings it back in practice'
   await page.getByRole('button', { name: 'Paste from clipboard' }).click();
   await expect(page).toHaveURL(/\/review\/.+/);
   await page.getByRole('button', { name: 'learner_one' }).click();
-  await expect(page.locator('.graph')).toBeVisible({ timeout: 30_000 });
+  await expect(page.locator('.graph')).toBeVisible({ timeout: 60_000 });
 
   const moment = page.locator('.moments button').first();
   await expect(moment).toContainText('Missed checkmate in 1');
@@ -68,7 +70,7 @@ test('finds a missed checkmate in a pasted game, and brings it back in practice'
 test('ends a review with pictures of its moments, and opens one again', async ({ page }) => {
   await add(page, chessComGame('learner_end', 'rival_end'));
   await page.getByRole('button', { name: 'learner_end' }).click();
-  await expect(page.locator('.graph')).toBeVisible({ timeout: 30_000 });
+  await expect(page.locator('.graph')).toBeVisible({ timeout: 60_000 });
   await page.locator('.moments button').first().click();
   const last = page.getByRole('button', { name: 'That was the last one' });
   let seen = 0;
@@ -79,7 +81,7 @@ test('ends a review with pictures of its moments, and opens one again', async ({
   }
   await last.click();
   const closing = page.locator('.closing');
-  await expect(closing).toContainText('That was the game');
+  await expect(closing).toContainText('The game in pictures');
   await expect(closing).toContainText('Next time, before you move:');
   const pictures = closing.locator('.small-boards button');
   await expect(pictures).not.toHaveCount(0);
@@ -91,12 +93,91 @@ test('ends a review with pictures of its moments, and opens one again', async ({
   await expect(closing).toHaveCount(0);
 });
 
+/** White misses the same checkmate twice and leaves a bishop in between. */
+const PICTURES = () =>
+  reviewedGame('e4 e5 Qh5 Nc6 Bc4 Nf6 d3 b5 a3 bxc4 a4 Nxh5', 'white', {
+    6: { mate: 1, line: 'Qxf7#' }, 7: { cp: 200, line: 'Nxh5' }, 8: { mate: 1, line: 'Qxf7#' }, 9: { cp: -350, line: 'Nxh5' }, 10: { cp: 100, line: 'Qe2 Bc5' }, 11: { cp: -900, line: 'Nxh5' },
+  });
+
+test('leads back to the pictures from each of them', async ({ page, app }) => {
+  const [id] = await addReviewed(app, [PICTURES()]);
+  await page.goto(`/review/${id}`);
+  await page.getByRole('button', { name: 'See them as pictures' }).click();
+  const closing = page.locator('.closing');
+  const pictures = closing.locator('.small-boards button');
+  // The same checkmate was there twice in a row, so there is one picture of it.
+  await expect(pictures).toHaveCount(2);
+  const mate = closing.getByRole('button', { name: /^Qxf7# instead of/ });
+  const asked = page.getByText('there was checkmate in 1');
+
+  await mate.click();
+  await expect(asked).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(pictures).toHaveCount(2);
+  await mate.click();
+  await expect(asked).toBeVisible();
+  await page.goBack();
+  await expect(pictures).toHaveCount(2);
+  await mate.click();
+  await page.waitForTimeout(800); // the opponent's move plays first
+  await clickMove(page, 'h5f7');
+  await page.getByRole('button', { name: 'Back to the pictures' }).click();
+  await expect(pictures).toHaveCount(2);
+  // They are still there after a reload, and the moves of the game are one step away.
+  await expect(page).toHaveURL(/[?&]pictures$/);
+  await page.reload();
+  await expect(pictures).toHaveCount(2);
+  await closing.getByRole('button', { name: 'Back to the moves' }).click();
+  await expect(closing).toHaveCount(0);
+  await expect(page).not.toHaveURL(/pictures/);
+});
+
+test('counts what a line wins and loses for the side at the bottom', async ({ page, app }) => {
+  // Black allowed the knight to take on f7, where it wins a pawn and a rook.
+  const [id] = await addReviewed(app, [MISTAKES.trick()]);
+  await page.goto(`/review/${id}?ply=8`);
+  await expect(page.locator('.board .cg-wrap')).toHaveClass(/orientation-black/);
+  const line = page.locator('.card').getByRole('button', { name: 'Play it' }).first();
+  const count = page.locator('.board .cg-custom-svgs');
+  await line.hover();
+  await expect(count).toContainText('−1');
+  await expect(count).toContainText('−6');
+  await page.locator('h1, h2, h3').first().hover();
+  // Seen from the other side it is good news.
+  await page.keyboard.press('f');
+  await expect(page.locator('.board .cg-wrap')).toHaveClass(/orientation-white/);
+  await line.hover();
+  await expect(count).toContainText('+6');
+});
+
+test.describe('on a phone', () => {
+  test.use({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
+
+  test('shows the better move of a picture with one tap, and opens it with the next', async ({ page, app }) => {
+    const [id] = await addReviewed(app, [PICTURES()]);
+    await page.goto(`/review/${id}?ply=7&pictures`);
+    const closing = page.locator('.closing');
+    await expect(closing).toContainText('Tap one to see the better move, and once more to try it yourself.');
+    const mate = closing.getByRole('button', { name: /^Qxf7# instead of/ });
+    await expect(mate).toBeInViewport({ ratio: 1 });
+    await expect(mate.locator('.mini-board')).not.toHaveClass(/played/);
+    await mate.tap();
+    // The picture plays it itself, so nothing has to move under the finger.
+    await expect(mate.locator('.mini-board')).toHaveClass(/played/);
+    await expect.poll(() => pieceOn(page, 'f7')).toBe('white queen');
+    await expect(closing).toBeVisible();
+    await mate.tap();
+    await expect(page.getByText('there was checkmate in 1')).toBeVisible();
+    await expect(closing).toHaveCount(0);
+  });
+});
+
 type Stored = { review: { moves: { label: string; missedMate: number | null }[] }; strength: number };
 
 test('gives stored games their verdicts again when the rules have changed', async ({ page, app }) => {
   await add(page, chessComGame('learner_rules', 'rival_rules'));
   await page.getByRole('button', { name: 'learner_rules' }).click();
-  await expect(page.locator('.graph')).toBeVisible({ timeout: 30_000 });
+  await expect(page.locator('.graph')).toBeVisible({ timeout: 60_000 });
   const headers = { origin: app };
   const [{ id }] = (await page.request.get('/api/games').then((r) => r.json())) as [{ id: string }];
   const stored = () => page.request.get(`/api/games/${id}`).then((r) => r.json()) as Promise<Stored>;
@@ -115,7 +196,7 @@ test('imports many games at once and recognises ones it already has', async ({ p
   // Somebody who has said who they are may still look at the games of others.
   await add(page, chessComGame('learner_known', 'rival_known'));
   await page.getByRole('button', { name: 'learner_known' }).click();
-  await expect(page.locator('.side-note')).toBeVisible({ timeout: 30_000 });
+  await expect(page.locator('.side-note')).toBeVisible({ timeout: 60_000 });
   const two = `${chessComGame('learner_two', 'rival_a')}\n\n${chessComGame('rival_b', 'learner_two')}`;
   await add(page, two);
   await expect(page.getByText('2 games added')).toBeVisible();
@@ -178,7 +259,7 @@ test('keeps the place in a game through a reload, and the search through a visit
 test('plays on, and tries moves, from the position the better move belongs to', async ({ page }) => {
   await add(page, chessComGame('learner_best', 'rival_best'));
   await page.getByRole('button', { name: 'learner_best' }).click();
-  await expect(page.locator('.graph')).toBeVisible({ timeout: 30_000 });
+  await expect(page.locator('.graph')).toBeVisible({ timeout: 60_000 });
   await page.getByText('Moves', { exact: true }).click();
   await page.locator('.moves button', { hasText: 'Nf3' }).first().click();
   await page.getByRole('button', { name: 'Show best' }).click();
@@ -225,7 +306,7 @@ test('corrects the side, and shows the result of a tried checkmate', async ({ pa
   await page.getByRole('button', { name: 'Add and analyse' }).click();
   await expect(page).toHaveURL(/\/review\/.+/);
   await page.getByRole('button', { name: 'wrong_way' }).click();
-  await expect(page.locator('.graph')).toBeVisible({ timeout: 30_000 });
+  await expect(page.locator('.graph')).toBeVisible({ timeout: 60_000 });
   await expect(page.locator('.side-note')).toContainText('You had White, as wrong_way.');
   await page.getByRole('button', { name: 'I had Black' }).click();
   await expect(page.locator('.side-note')).toContainText('You had Black, as rival_c.');

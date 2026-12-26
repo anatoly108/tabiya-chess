@@ -3,16 +3,17 @@
 import { Play } from 'lucide-react';
 import { useCallback, useEffect, useRef, type ComponentProps, type FocusEvent, type KeyboardEvent, type MouseEvent, type PointerEvent, type ReactNode } from 'react';
 import { create } from 'zustand';
-import { fenAfter, positionFromFen, sanOf, type Color } from '../chess/core.ts';
+import { fenAfter, positionFromFen, sanOf } from '../chess/core.ts';
 import { balance } from '../chess/trades.ts';
 import { withTerms, type TermRef } from '../data/terms.ts';
 import type { ArrowKind, Shape } from './Board.tsx';
+import { letGo } from './letGo.ts';
 
 /** A move and the position it is played in. `shapes` are more lines to draw once it has been played. */
 export type MoveRef = { fen: string; uci: string; kind?: ArrowKind | undefined; shapes?: Shape[] };
 /** Squares, or the pieces on them, and arrows that belong to them. */
 export type SpotRef = { text: string; squares: string[]; shapes?: Shape[] };
-/** A few moves in a row, which play themselves one after the other. */
+/** A few moves in a row, which play themselves one after the other, with a count of what has been won and lost so far. */
 export type LineRef = {
   text: string;
   fen: string;
@@ -20,8 +21,6 @@ export type LineRef = {
   /** The arrows of the side that begins, and those of the other one. */
   kind?: ArrowKind;
   answers?: ArrowKind;
-  /** Whenever something is taken, what this side has won or lost so far is written on the board. */
-  counts?: Color | undefined;
 };
 /** Text with moves, squares and pieces in it. */
 export type Said = (string | MoveRef | SpotRef | LineRef)[];
@@ -65,27 +64,23 @@ function present(frames: Partial<Pointed>[], rest?: number) {
   };
 }
 
-/** Such as "+3" and "−2". */
-const signed = (points: number) => (points > 0 ? `+${points}` : points < 0 ? `−${-points}` : '0');
-
 /** Every move of a line, as something to show. */
-function framesOf({ fen, line, kind = 'idea', answers = 'quiet', counts }: LineRef): Partial<Pointed>[] {
-  const lead = (at: string) => balance(positionFromFen(at)) * (counts === 'black' ? -1 : 1);
-  const start = lead(fen);
+function framesOf({ fen, line, kind = 'idea', answers = 'quiet' }: LineRef): Partial<Pointed>[] {
+  const start = balance(positionFromFen(fen));
   let after = fen;
+  let won = 0;
   return line.map((uci, i) => {
-    const before = after;
+    const [before, had] = [after, won];
     after = fenAfter(before, [uci]);
-    const so = lead(after);
-    const count: Shape = { from: uci.slice(2, 4), kind: so > start ? 'best' : so < start ? 'threat' : 'quiet', label: signed(so - start) };
-    return { move: { uci, before, after, kind: i % 2 ? answers : kind, shapes: counts && so !== lead(before) ? [count] : [] } };
+    won = balance(positionFromFen(after)) - start;
+    return { move: { uci, before, after, kind: i % 2 ? answers : kind, shapes: won === had ? [] : [{ from: uci.slice(2, 4), kind: 'quiet', won }] } };
   });
 }
 
-/** Plays a line without anybody pointing at it, and then puts the pieces back. Gives back what ends it. */
+/** Plays a line by itself, unless the user is already looking at something, and then puts the pieces back. Gives back what ends it. */
 export function playOnce(line: LineRef): () => void {
-  const { end } = present(framesOf(line), 2400);
-  return end;
+  const { move, spot, term } = usePointed.getState();
+  return present(move ?? spot ?? term ? [] : framesOf(line), 2400).end;
 }
 
 /** Long enough that a pointer on its way to something else does not stir the board. */
@@ -147,19 +142,29 @@ function useShowing(what: () => Partial<Pointed>[], key: string, pause = PAUSE) 
 
 type Showing = ReturnType<typeof useShowing>;
 
-/** A click or a tap shows it, and with a finger the next tap ends that. */
-function toggle({ show, hide, shown }: Showing, event: MouseEvent<HTMLElement>) {
-  if ((event.nativeEvent as globalThis.PointerEvent).pointerType !== 'touch') return show();
-  if (shown()) return hide();
+const byFinger = (event: MouseEvent) => (event.nativeEvent as globalThis.PointerEvent).pointerType === 'touch';
+
+/** A finger cannot rest on something: what it tapped stays shown until it taps something else. */
+function pin({ show, hide }: Showing, name: HTMLElement) {
   show();
-  const name = event.currentTarget;
-  if (!usePointed.getState().term) document.querySelector('.board')?.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
   const away = ({ target }: Event) => {
     if (!name.contains(target as Node) && !(target as Element).closest('.board, button, a, [role=button]')) return;
     document.removeEventListener('pointerdown', away, true);
     if (!name.contains(target as Node)) hide();
   };
   document.addEventListener('pointerdown', away, true);
+}
+
+/** A click or a tap shows it, and with a finger the next tap ends that. */
+function toggle(showing: Showing, event: MouseEvent<HTMLElement>) {
+  if (!byFinger(event)) {
+    // Enter goes on with what the page is about, instead of showing this once more.
+    letGo(event);
+    return showing.show();
+  }
+  if (showing.shown()) return showing.hide();
+  pin(showing, event.currentTarget);
+  if (!usePointed.getState().term) document.querySelector('.board')?.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
 }
 
 const usePointing = ({ fen, uci, kind = 'idea', shapes = [] }: MoveRef) =>
@@ -235,10 +240,16 @@ export function withSpots(text: string): (string | SpotRef)[] {
   return out;
 }
 
-/** A button about a move, such as a row in a list. */
-export function MoveButton({ move, still = false, ...button }: { move: MoveRef; still?: boolean } & ComponentProps<'button'>) {
-  const { handlers } = usePointing(move);
-  return <button {...(still ? {} : handlers)} {...button} />;
+/** A button about a move, such as a row in a list. With `twice` a finger sees the move first, and its next tap does what the button is for. */
+export function MoveButton({ move, still = false, twice = false, onClick, ...button }: { move: MoveRef; still?: boolean; twice?: boolean } & ComponentProps<'button'>) {
+  const showing = usePointing(move);
+  return (
+    <button
+      {...(still ? {} : showing.handlers)}
+      onClick={(event) => (twice && byFinger(event) && !showing.shown() ? pin(showing, event.currentTarget) : onClick?.(event))}
+      {...button}
+    />
+  );
 }
 
 /**

@@ -255,7 +255,7 @@ function LastMove({ board: { line, ply }, live, onAsk, looking }: { board: FreeB
       {live && (
         <p className="hint">
           {describeScore(live.score)}.{' '}
-          {live.line.length > 0 && <>Stockfish would go on with <Say said={[...movesOf(after, live.line, 3, 'best'), '.', ...playIt(after, live.line.slice(0, 5), 'best')]} /></>}
+          {live.line.length > 0 && <>Stockfish would go on with <Say said={[...movesOf(after, live.line, 3, 'best'), '.', ...playIt(after, live.line, 'best', 5)]} /></>}
         </p>
       )}
       <div className="row">

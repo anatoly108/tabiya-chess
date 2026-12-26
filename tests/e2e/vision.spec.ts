@@ -105,8 +105,11 @@ test('is it safe there, and what is in danger', async ({ page }) => {
 
   await page.goto('/practice/see/danger');
   const pos = positionFromFen(await asked(page));
-  for (const square of winnable(pos, pos.turn)!) await clickSquare(page, square);
-  await page.keyboard.press('Enter');
+  const lost = winnable(pos, pos.turn)!;
+  for (const square of lost) await clickSquare(page, square);
+  // Enter is only for a round in which something has been marked.
+  if (lost.length) await page.keyboard.press('Enter');
+  else await done(page).click();
   await expect(heading(page)).toHaveText(/^Right, (that is|nothing is in danger)/);
 });
 
@@ -130,7 +133,10 @@ test('take it or leave it: the answer plays itself, and the pieces go back', asy
     expect(await pieceOn(page, square)).not.toBeNull();
     await expect(page.locator('.look-rows li').first()).toContainText(' ');
     if (!free) await expect(page.locator('.look-rows li').nth(1)).toContainText(/^But (after )?\S+/);
-    await next(page).click();
+    // Enter goes on, also after a click on something that is only there to be shown.
+    await page.getByRole('button', { name: 'Play it' }).last().click();
+    await page.keyboard.press('Enter');
+    await expect(heading(page)).toHaveCount(0);
   }
   await expect(page.locator('.session-dots i.right, .session-dots i.wrong')).toHaveCount(4);
 });
