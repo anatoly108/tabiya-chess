@@ -1,7 +1,7 @@
 // Openings by heart: a line is shown with its reasons, asked from memory, and comes back later.
 import { reviewedGame } from '../reviewed.ts';
 import { expect, test, type Page } from './app.ts';
-import { clickMove, moves, pieceOn } from './board.ts';
+import { chessComGame, clickMove, moves, pieceOn } from './board.ts';
 
 /** The user's moves in the Slav, as Black. */
 const SLAV = ['d7d5', 'c7c6', 'g8f6', 'd5c4', 'c8f5', 'e7e6'];
@@ -75,6 +75,26 @@ test('learns a line, slips once, and has it by heart in the end', async ({ page,
   await expect(page.locator('.line-tile', { hasText: 'Slav Defense' }).first()).toContainText('Comes back tomorrow');
 });
 
+test('answers just as fast while games are being analysed', async ({ page, app }) => {
+  await known(app, {});
+  await page.goto('/games');
+  await page.getByLabel('PGN', { exact: true }).fill(Array.from({ length: 12 }, (_, i) => chessComGame(`learner_${i}`, `rival_${i}`)).join('\n\n'));
+  await page.getByRole('button', { name: 'Add and analyse' }).click();
+  await expect(page.locator('.game-row')).toHaveCount(12);
+  await page.goto('/practice/openings/play-slav');
+  for (const uci of SLAV) {
+    // The other side takes about half a second for a move.
+    await expect(card(page).locator('.your-move')).toBeVisible({ timeout: 3_000 });
+    await clickMove(page, uci);
+    await expect.poll(() => pieceOn(page, uci.slice(2, 4))).toMatch(/^black/);
+    await expect(card(page).locator('.your-move')).toBeHidden();
+  }
+  await expect(page.getByRole('heading', { name: 'That is the whole line.' })).toBeVisible();
+  // Otherwise it would prove nothing.
+  const games = (await page.request.get('/api/games').then((r) => r.json())) as { reviewed: boolean }[];
+  expect(games.some(({ reviewed }) => !reviewed)).toBe(true);
+});
+
 test('shows the moves of a plan, and plays the mistake that it warns of', async ({ page, app }) => {
   await known(app, {});
   await page.goto('/practice/openings/play-petrov');
@@ -82,8 +102,12 @@ test('shows the moves of a plan, and plays the mistake that it warns of', async 
   await card(page).locator('.lesson-about').getByRole('button', { name: 'd5', exact: true }).hover();
   await expect.poll(() => pieceOn(page, 'd5')).toBe('black pawn');
   await expect.poll(() => pieceOn(page, 'e4')).toBe('black knight');
+  // The first move of the line waits until the user looks at the board again.
+  await page.waitForTimeout(1000);
+  await expect(card(page).locator('.your-move')).toBeHidden();
   await page.mouse.move(5, 5);
-  await expect.poll(() => pieceOn(page, 'e2')).toBe('white pawn');
+  await expect.poll(() => pieceOn(page, 'd5')).toBeNull();
+  await expect.poll(() => pieceOn(page, 'e4')).toBe('white pawn');
   await answer(page, ['e7e5', 'g8f6', 'd7d6', 'f6e4', 'd6d5', 'b8c6']);
   await expect(card(page)).toContainText('Never take on e4 at once.');
   await card(page).getByRole('button', { name: 'Play it' }).hover();

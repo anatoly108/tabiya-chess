@@ -257,11 +257,14 @@ function LineRun({
     setTried(null);
     setHelp(taught ? 2 : 0);
   };
+  /** The answer waits while something else is on the board, or nobody would see it. */
+  const away = pointed !== null;
   useEffect(() => {
-    if (over || mine) return;
+    if (over || mine || away) return;
     const timer = setTimeout(go, REPLY);
     return () => clearTimeout(timer);
-  });
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- only a new position starts the clock, not every new drawing
+  }, [step, over, mine, away]);
   useEffect(() => {
     if (!over) return;
     play('right');

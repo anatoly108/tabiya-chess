@@ -100,9 +100,24 @@ describe('what to learn', () => {
     expect(wordsOf(watchOut!)).toMatch(/^Never take on e4 at once\. After Nxe4, Qe2 attacks your knight/);
     expect(shown(watchOut!)).toEqual(['3...Nxe4 slip', '4.Qe2 threat', '5.Nc6+ threat']);
     expect(linesOf(watchOut!)).toEqual(['Nxe4 Qe2 Nf6 Nc6+ Be7 Nxd8 Kxd8']);
-    expect(watchOut!.at(-1)).toMatchObject({ kind: 'slip', answers: 'threat', counts: 'black' });
+    expect(watchOut!.at(-1)).toMatchObject({ kind: 'slip', answers: 'threat' });
     // The same one from the other side is a chance.
     expect(shown(plansOf(lesson('petrov')).watchOut!)).toEqual(['3...Nxe4 threat', '4.Qe2 best', '5.Nc6+ best']);
+  });
+
+  it('makes the moves that come before the one it names', () => {
+    const board = (said: Said, san: string) => said.flatMap((part) => (typeof part === 'object' && 'uci' in part && sanOf(part.fen, part.uci) === san ? [part.fen.split(' ')[0]!] : []))[0];
+    // The queen has taken on c4 before the pawn attacks her there.
+    const catalan = plansOf(lesson('catalan')).next;
+    expect(wordsOf(catalan)).toContain('Then b5 attacks the queen');
+    expect(board(catalan, 'b5')).toMatch(/^[^/]+\/[^/]+\/[^/]+\/[^/]+\/2QP4\//);
+    // The bishop stands on g5 when h6 asks it to leave.
+    const knights = plansOf(lesson('four-knights')).next;
+    expect(wordsOf(knights)).toContain('After that h6 asks the bishop to leave.');
+    expect(board(knights, 'h6')).toMatch(/^[^/]+\/[^/]+\/[^/]+\/[^/]*B1\//);
+    // Moves of the other side in between say whose they are.
+    const dragon = plansOf(lesson('sicilian-dragon')).next;
+    expect(shown(dragon).map((move) => move.replace(/^\d+/, ''))).toEqual(['.O-O-O best', '.Bb3 best', '.h4 best', '.Bh6 best']);
   });
 
   it('can show every move that a plan or a warning names', () => {

@@ -6,7 +6,7 @@ import { extend, fenAt, lastFen, newLine, sideAt, type GameLine } from '../chess
 import { passMove } from '../chess/tactics.ts';
 import { LESSONS, lessonById, type Lesson } from '../data/repertoire.ts';
 import { comesBack, type OpeningProgress } from '../state/recall.ts';
-import type { Said } from '../ui/MoveName.tsx';
+import type { MoveRef, Said } from '../ui/MoveName.tsx';
 import type { GameFacts } from '../you/facts.ts';
 
 export type Known = Record<string, OpeningProgress>;
@@ -30,8 +30,8 @@ export function trapOf(lesson: Lesson): GameLine | null {
 }
 
 /**
- * A text about a line, with its moves to be seen on the board. They are looked for in `made`, and
- * otherwise come after the end of the line, one after the other.
+ * A text about a line, with its moves to be seen on the board. A single one is looked for in `made`.
+ * All others come after the end of the line, one after the other, and after those in brackets.
  */
 function told(lesson: Lesson, text: string, side: Color, made: readonly GameLine[]): Said {
   const end = lastFen(lineOf(lesson));
@@ -43,21 +43,27 @@ function told(lesson: Lesson, text: string, side: Color, made: readonly GameLine
     if (i % 2 === 0) return part ? [part] : [];
     if (part === '▸') {
       const line = trap!.plies.map(({ uci }) => uci);
-      return [{ text: 'Play it', fen: trap!.startFen, line, kind: wrong === user ? 'slip' : 'quiet', answers: wrong === user ? 'threat' : 'best', counts: user }];
+      return [{ text: 'Play it', fen: trap!.startFen, line, kind: wrong === user ? 'slip' : 'quiet', answers: wrong === user ? 'threat' : 'best' }];
     }
-    const who = part.startsWith('…') ? opposite(side) : side;
-    const sans = part.replace('…', '').split(' ');
-    for (const line of made) {
-      const at = sans.length > 1 ? -1 : line.plies.findIndex(({ san }, n) => san === sans[0] && sideAt(line, n) === who);
-      if (at >= 0) return [{ fen: fenAt(line, at), uci: line.plies[at]!.uci, kind: who !== user ? 'threat' : trap?.startFen === line.startFen && wrong === user ? 'slip' : 'best' }];
-    }
-    // The moves are plans, so either side may be the one to make them.
-    let fen = turnOf(end) === who ? end : fenOf(passMove(positionFromFen(end))!);
-    return parseSanLine(fen, sans)!.flatMap(({ uci }, at): Said => {
-      const move = { fen, uci, kind: who === user ? ('best' as const) : ('threat' as const) };
-      fen = fenAfter(fen, [uci]);
-      return at ? [' ', move] : [move];
-    });
+    const [, before, names] = /^(?:\((.+)\) )?(.+)$/.exec(part)!;
+    const whose = (name: string) => (name.startsWith('…') ? opposite(side) : side);
+    if (!before && !names!.includes(' '))
+      for (const line of made) {
+        const who = whose(names!);
+        const at = line.plies.findIndex(({ san }, n) => san === names!.replace('…', '') && sideAt(line, n) === who);
+        if (at >= 0) return [{ fen: fenAt(line, at), uci: line.plies[at]!.uci, kind: who !== user ? 'threat' : trap?.startFen === line.startFen && wrong === user ? 'slip' : 'best' }];
+      }
+    let fen = end;
+    const make = (name: string): MoveRef => {
+      const who = whose(name);
+      // The moves are plans, so either side may be the one to make them.
+      if (turnOf(fen) !== who) fen = fenOf(passMove(positionFromFen(fen))!);
+      const move: MoveRef = { fen, uci: parseSanLine(fen, [name.replace('…', '')])![0]!.uci, kind: who === user ? 'best' : 'threat' };
+      fen = fenAfter(fen, [move.uci]);
+      return move;
+    };
+    before?.split(' ').forEach(make);
+    return names!.split(' ').flatMap((name, at): Said => (at ? [' ', make(name)] : [make(name)]));
   });
 }
 
