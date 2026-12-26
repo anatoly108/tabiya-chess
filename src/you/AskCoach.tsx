@@ -1,15 +1,17 @@
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import type { DoneExercise, Mistake } from '../../shared/types.ts';
 import { Conversation, Paragraphs } from '../coach/CoachPanel.tsx';
 import type { Topic } from '../coach/store.ts';
+import { termsIn } from '../data/terms.ts';
 import { VIDEOS, urlOf } from '../data/videos.ts';
 import { VideoLink } from '../learn/Videos.tsx';
 import { CAUSES } from '../review/slips.ts';
 import { useLibrary } from '../state/library.ts';
 import { useSettings } from '../state/settings.ts';
 import { Link } from '../ui/bits.tsx';
+import { MoveName, Say, usePointed } from '../ui/MoveName.tsx';
 import { ADVICE } from './advice.ts';
-import { EXERCISES, INSTRUCTIONS, momentAt, notesOn, questionsOn, readPointers, type Exercise } from './coach.ts';
+import { EXERCISES, INSTRUCTIONS, momentAt, momentsIn, notesOn, questionsOn, readAnswer, type Exercise } from './coach.ts';
 import { deckId, toAnswer, toFix } from './decks.ts';
 import { Example } from './Example.tsx';
 import type { Report, Seen } from './report.ts';
@@ -61,17 +63,19 @@ export function AskCoach({ report }: { report: Report }) {
 /** Addresses an answer may link to. */
 const OPEN = new Set([...EXERCISES.map(({ to }) => to), ...CAUSES.flatMap((cause) => [`/practice/fix-${cause}`, `/practice/answer-${cause}`])]);
 
-/** An answer with links to exercises, and with the moments it speaks of on small boards. */
+/** An answer with links to exercises, and with the moments it speaks of on small boards, which play the moves it names. */
 function PlanAnswer({ text, report }: { text: string; report: Report }) {
   /** The moment whose link is being pointed at. */
   const [pointed, setPointed] = useState<Seen | null>(null);
-  const moments = new Set(readPointers(text).flatMap((part) => (typeof part === 'string' ? [] : (momentAt(part.to, report)?.slip ?? []))));
+  const move = usePointed((s) => s.move);
+  const moments = useMemo(() => momentsIn(text, report), [text, report]);
   return (
     <div className="plan">
       <Paragraphs text={text}>
         {(paragraph) =>
-          readPointers(paragraph).map((part, i) => {
-            if (typeof part === 'string') return part;
+          readAnswer(paragraph, report).map((part, i, all) => {
+            if (typeof part === 'string') return <Say key={i} said={part} seen={all.slice(0, i).flatMap((earlier) => (typeof earlier === 'string' ? termsIn(earlier) : []))} board={false} />;
+            if ('uci' in part) return <MoveName key={i} move={{ fen: part.before, uci: part.uci }}>{part.text}</MoveName>;
             if (OPEN.has(part.to)) return <Link key={i} to={part.to}>{part.text}</Link>;
             const video = VIDEOS.find((one) => urlOf(one) === part.to);
             if (video) return <VideoLink key={i} video={video}>{part.text}</VideoLink>;
@@ -80,7 +84,11 @@ function PlanAnswer({ text, report }: { text: string; report: Report }) {
           })
         }
       </Paragraphs>
-      {moments.size > 0 && <div className="tiles">{[...moments].map((slip) => <Example key={`${slip.game.id} ${slip.ply}`} slip={slip} on={slip === pointed} />)}</div>}
+      {moments.size > 0 && (
+        <div className="tiles">
+          {[...moments].map(([slip, positions]) => <Example key={`${slip.game.id} ${slip.ply}`} slip={slip} on={slip === pointed} named={move && positions.has(move.before) ? move : null} />)}
+        </div>
+      )}
     </div>
   );
 }

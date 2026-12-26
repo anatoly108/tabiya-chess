@@ -139,7 +139,7 @@ test('the coach makes a plan with exercises to open and moments to look at', asy
   const asked: CoachRequest[] = [];
   await connect(
     page,
-    `Look at what they can take before you move.\n- Do [Is it safe there?](/practice/see/safe) every day.\n- Look at [move 3 on 5 December](${moment}) again, and not at [this](https://example.com) or [that](game:00000000-9).\nRemember: what can they take?`,
+    `Look at what they can take before you move.\n- Do [Is it safe there?](/practice/see/safe) every day.\n- Look at [move 3 on 5 December](${moment}) again: your Nxe5 loses the knight to dxe5. Do not look at [this](https://example.com) or [that](game:00000000-9).\nRemember: what can they take?`,
     asked,
   );
   await page.goto('/you');
@@ -162,6 +162,17 @@ test('the coach makes a plan with exercises to open and moments to look at', asy
   await expect(tile).toContainText('fifth, move 3');
   await expect(tile.locator('.played')).toHaveCount(0);
   await page.getByRole('link', { name: 'move 3 on 5 December' }).hover();
+  await expect(tile.locator('.played')).toHaveCount(1);
+  // So do the moves in the text, each from the position it was played in.
+  const standing = () => tile.locator('.mini-board i').count();
+  await page.mouse.move(0, 0);
+  await expect(tile.locator('.played')).toHaveCount(0);
+  const answered = await standing();
+  await page.locator('.plan').getByRole('button', { name: 'Nxe5' }).hover();
+  await expect(tile.locator('.played')).toHaveCount(1);
+  expect(await standing()).toBe(answered + 1);
+  await page.locator('.plan').getByRole('button', { name: 'dxe5' }).hover();
+  await expect.poll(standing).toBe(answered);
   await expect(tile.locator('.played')).toHaveCount(1);
 
   await page.getByRole('link', { name: 'Is it safe there?' }).last().click();

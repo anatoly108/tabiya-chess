@@ -1,6 +1,7 @@
 // What the coach is told about the user's games, and how its answers point back at them.
 import { COLOR_NAME, fenAfter, sanLine, sanOf } from '../chess/core.ts';
 import { describe, describeAnswer } from '../chess/describe.ts';
+import { moveReader, type LinkedMove } from '../coach/links.ts';
 import { VIDEOS, lengthOf, urlOf } from '../data/videos.ts';
 import { PATTERNS } from '../practice/patterns.ts';
 import { DRILLS } from '../practice/vision.ts';
@@ -20,7 +21,7 @@ How to answer:
 - Start with the answer itself, in one plain sentence.
 - A plan says three things: one question to ask before every move of a real game; which exercises to do and how much, 10 to 20 minutes a day in all; and which number on this page shows that it works.
 - Point at things instead of only naming them. The facts list exercises, videos and moments from the student's games, each with its address. Write them as links: [Is it safe there?](/practice/see/safe) or [move 14 on 22 December](game:1a2b3c4d-27). The app opens the exercise or the video, and shows the moment on a small board under your answer. Link every exercise you recommend, and two or three moments that show what you mean. One video at the most, and only where it helps: doing teaches more than watching. Copy the addresses exactly and use no others.
-- When you mention a move from a moment, write it in standard notation and say in words what it does.
+- When you mention a move from a moment, write it in standard notation, in the same sentence or list item as the link to that moment, and say in words what it does. The student points at it, and the small board plays it.
 - Short paragraphs, or list items that start with "- ". Under 170 words unless the student asks for more.
 - Everyday words. If you need a chess term (fork, pin), explain it in a few words the first time.
 - When there is one sentence worth having in mind during a game, finish with a line that starts with "Remember:".
@@ -152,6 +153,33 @@ export function readPointers(text: string): (string | Pointer)[] {
   const rest = text.slice(done).replace(/\[([^\]\n]*)(?:\](?:\([^)\n]*)?)?$/, '$1');
   if (rest) out.push(rest);
   return out;
+}
+
+/** A paragraph of an answer, with its links and with the moves of the moment it speaks of: the one linked last, or the first one before any was. */
+export function readAnswer(paragraph: string, report: Pick<Report, 'causes' | 'games'>): (string | Pointer | (LinkedMove & { slip: Seen }))[] {
+  const parts = readPointers(paragraph);
+  const linked = parts.map((part) => (typeof part === 'string' ? null : (momentAt(part.to, report)?.slip ?? null)));
+  const readers = new Map<Seen, ReturnType<typeof moveReader>>();
+  let about = linked.find((slip) => slip !== null) ?? null;
+  return parts.flatMap((part, i): ReturnType<typeof readAnswer> => {
+    const slip = (about = linked[i] ?? about);
+    if (typeof part !== 'string' || !slip) return [part];
+    if (!readers.has(slip)) readers.set(slip, moveReader([slip.fen, fenAfter(slip.fen, [slip.uci])]));
+    return readers.get(slip)!(part).map((piece) => (typeof piece === 'string' ? piece : { ...piece, slip }));
+  });
+}
+
+/** The moments an answer speaks of, each with the positions its moves are played in. */
+export function momentsIn(answer: string, report: Pick<Report, 'causes' | 'games'>): Map<Seen, Set<string>> {
+  const moments = new Map<Seen, Set<string>>();
+  for (const part of answer.split('\n').flatMap((paragraph) => readAnswer(paragraph, report))) {
+    if (typeof part === 'string') continue;
+    const slip = 'uci' in part ? part.slip : momentAt(part.to, report)?.slip;
+    if (!slip) continue;
+    if (!moments.has(slip)) moments.set(slip, new Set());
+    if ('uci' in part) moments.get(slip)!.add(part.before);
+  }
+  return moments;
 }
 
 /** The game and the move an address stands for, if it is one of these games. */

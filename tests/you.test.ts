@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { StoredGame } from '../shared/types.ts';
 import { sanLine, sanOf } from '../src/chess/core.ts';
 import { ADVICE, HABIT_NAMES, clockAdvice, lessonOf, openingAdvice, stageAdvice } from '../src/you/advice.ts';
-import { addressOf, momentAt, notesOn, questionsOn, readPointers } from '../src/you/coach.ts';
+import { addressOf, momentAt, momentsIn, notesOn, questionsOn, readAnswer, readPointers } from '../src/you/coach.ts';
 import { CAUSES, type CauseId } from '../src/review/slips.ts';
 import { readGame } from '../src/you/facts.ts';
 import { examplesOf, familyOf, reportOf } from '../src/you/report.ts';
@@ -243,5 +243,20 @@ describe('what the coach is told', () => {
     expect(readPointers('Do [Fork](/practice/fork) and [this](game:abc-3).')).toEqual(['Do ', { text: 'Fork', to: '/practice/fork' }, ' and ', { text: 'this', to: 'game:abc-3' }, '.']);
     for (const cut of ['Do [Fork', 'Do [Fork]', 'Do [Fork](', 'Do [Fork](/prac']) expect(readPointers(cut)).toEqual(['Do Fork']);
     expect(readPointers('No links, but a list [1, 2] of them.')).toEqual(['No links, but a list [1, 2] of them.']);
+  });
+
+  it('finds the moves of a moment in the words around its link, and no others', () => {
+    const [hang, mated] = (['hang', 'mated'] as const).map((id) => report.causes.find((cause) => cause.id === id)!.slips[0]!);
+    /** Every move with the one that led to it, if it was the user's. */
+    const moves = (text: string) =>
+      readAnswer(text, report).flatMap((part) => (typeof part === 'string' || !('uci' in part) ? [] : [`${part.before === hang!.fen || part.before === mated!.fen ? '' : '… '}${part.text}`]));
+    expect(moves(`[Here](${addressOf(hang!)}) you played Nxe5, but dxe5 takes the knight. d4 was better, and so was Nc3.`)).toEqual(['Nxe5', '… dxe5', 'Nc3']);
+    // The moment may come after its moves, and there may be two of them.
+    expect(moves(`You played Nxe5 in [this one](${addressOf(hang!)}), and in [that one](${addressOf(mated!)}) g4, and Qh4# was there, but not Nxe5.`)).toEqual(['Nxe5', '… Qh4#']);
+    expect(moves('Nf3 and Nc3 are good moves in any opening.')).toEqual([]);
+    expect(moves('Look at [Fork](/practice/fork): Nxe5.')).toEqual([]);
+    // Every move of a line is found on the small board of its moment, however far it goes.
+    const answer = `[Here](${addressOf(hang!)}): Nxe5 dxe5 Qh5 loses a knight.\n[There](${addressOf(mated!)}) it was checkmate.\nRemember: Nxe5.`;
+    expect([...momentsIn(answer, report)].map(([slip, positions]) => [slip, positions.size])).toEqual([[hang, 3], [mated, 0]]);
   });
 });

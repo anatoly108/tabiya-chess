@@ -27,7 +27,7 @@ export type LineRef = {
 export type Said = (string | MoveRef | SpotRef | LineRef)[];
 
 type Pointed = {
-  move: { uci: string; after: string; kind: ArrowKind; shapes: Shape[] } | null;
+  move: { uci: string; before: string; after: string; kind: ArrowKind; shapes: Shape[] } | null;
   spot: SpotRef | null;
   /** A chess word, and where it is written. */
   term: { id: string; word: HTMLElement } | null;
@@ -74,11 +74,11 @@ function framesOf({ fen, line, kind = 'idea', answers = 'quiet', counts }: LineR
   const start = lead(fen);
   let after = fen;
   return line.map((uci, i) => {
-    const before = lead(after);
-    after = fenAfter(after, [uci]);
+    const before = after;
+    after = fenAfter(before, [uci]);
     const so = lead(after);
     const count: Shape = { from: uci.slice(2, 4), kind: so > start ? 'best' : so < start ? 'threat' : 'quiet', label: signed(so - start) };
-    return { move: { uci, after, kind: i % 2 ? answers : kind, shapes: counts && so !== before ? [count] : [] } };
+    return { move: { uci, before, after, kind: i % 2 ? answers : kind, shapes: counts && so !== lead(before) ? [count] : [] } };
   });
 }
 
@@ -163,7 +163,7 @@ function toggle({ show, hide, shown }: Showing, event: MouseEvent<HTMLElement>) 
 }
 
 const usePointing = ({ fen, uci, kind = 'idea', shapes = [] }: MoveRef) =>
-  useShowing(() => [{ move: { uci, after: fenAfter(fen, [uci]), kind, shapes } }], `${fen} ${uci}`);
+  useShowing(() => [{ move: { uci, before: fen, after: fenAfter(fen, [uci]), kind, shapes } }], `${fen} ${uci}`);
 
 /** A button that is part of the text. After a real one, the line could break before a comma or a full stop. */
 const Word = (props: ComponentProps<'span'>) => (
@@ -241,12 +241,15 @@ export function MoveButton({ move, still = false, ...button }: { move: MoveRef; 
   return <button {...(still ? {} : handlers)} {...button} />;
 }
 
-/** A sentence in which every move, piece and square can be pointed at, and the words of chess. `seen` are the ones explained before. */
-export function Say({ said, seen }: { said: Said | string; seen?: readonly string[] | undefined }) {
+/**
+ * A sentence in which every move, piece and square can be pointed at, and the words of chess. `seen` are the ones explained
+ * before. Without a board on the page there are no squares to show.
+ */
+export function Say({ said, seen, board = true }: { said: Said | string; seen?: readonly string[] | undefined; board?: boolean }) {
   const marked = new Set(seen);
   return (typeof said === 'string' ? [said] : said)
     .flatMap<Said[number] | TermRef>((part) => (typeof part === 'string' ? withTerms(part, marked) : part))
-    .flatMap<Said[number] | TermRef>((part) => (typeof part === 'string' ? withSpots(part) : part))
+    .flatMap<Said[number] | TermRef>((part) => (typeof part === 'string' && board ? withSpots(part) : part))
     .map((part, i) =>
       typeof part === 'string' ? part
       : 'uci' in part ? <MoveName key={i} move={part} />
