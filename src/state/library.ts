@@ -2,12 +2,12 @@
 import { create } from 'zustand';
 import { useShallow } from 'zustand/react/shallow';
 import type { Color, DoneExercise, GameSummary, Mistake, NewGame, Outcome } from '../../shared/types.ts';
-import { epds } from '../chess/game.ts';
+import { epds, type GameLine } from '../chess/game.ts';
 import { detectSide, importPgn, toNewGame } from '../chess/pgn.ts';
 import { reviewEngines } from '../engine/browser.ts';
 import { loadBook } from '../play/openings.ts';
 import { keyOf, type Card } from '../practice/cards.ts';
-import { RULES, analyseGame, judgeGame, strengthOf, type Review } from '../review/analyse.ts';
+import { RULES, analyseGame, judgeGame, strengthOf, type Kept, type Review } from '../review/analyse.ts';
 import { reviewUpdate } from '../review/summary.ts';
 import { ApiError, api } from './api.ts';
 import { useSettings } from './settings.ts';
@@ -56,6 +56,28 @@ let running: { id: string; again: boolean; abort: AbortController } | null = nul
 
 const wanted = () => strengthOf(useSettings.getState().settings.depth);
 
+/**
+ * A second look can take ten minutes. What it has found so far is kept in the browser, so that
+ * after a reload it goes on where it was.
+ */
+const HALFWAY = 'tabiya-halfway';
+const movesOf = ({ plies }: GameLine) => plies.map(({ uci }) => uci).join(' ');
+function halfway(line: GameLine): Kept {
+  try {
+    const { moves, kept } = JSON.parse(localStorage.getItem(HALFWAY) ?? '{}') as { moves?: string; kept?: Kept };
+    return (moves === movesOf(line) && kept) || {};
+  } catch {
+    return {};
+  }
+}
+function keepHalfway(line: GameLine, kept: Kept) {
+  try {
+    localStorage.setItem(HALFWAY, JSON.stringify({ moves: movesOf(line), kept }));
+  } catch {
+    // Without room to store it, the game is looked at from the start next time.
+  }
+}
+
 export const useLibrary = create<LibraryStore>((set, get) => {
   /** Nobody sees the games before they are judged by the rules of today: pages keep what they work out from the verdicts. */
   let judged: Promise<void> = Promise.resolve();
@@ -95,6 +117,31 @@ export const useLibrary = create<LibraryStore>((set, get) => {
     return [...queue.filter((id) => !reviewed.includes(id)), ...reviewed.filter((id) => queue.includes(id))];
   };
 
+  /** Analyses a game and stores its review. A new game gets a quick look first, so that nobody waits for the thorough one. */
+  const look = async (id: string, signal: AbortSignal) => {
+    const game = await api.game(id);
+    if (game.strength >= wanted()) return;
+    const line = importPgn(game.pgn).games[0]?.line;
+    if (!line) throw new Error('This game has no moves to analyse.');
+    const kept = game.reviewed ? halfway(line) : {};
+    let stored = Date.now();
+    const review = await analyseGame(line, reviewEngines, {
+      book: await loadBook(),
+      depth: game.reviewed ? useSettings.getState().settings.depth : 'quick',
+      signal,
+      kept,
+      onProgress: (share) => {
+        set({ current: { id, share } });
+        if (!game.reviewed || Date.now() - stored < 2000) return;
+        stored = Date.now();
+        keepHalfway(line, kept);
+      },
+    });
+    // While the engine was busy the side may have been chosen, or another tab may have finished.
+    const now = await api.game(id);
+    if (now.strength < review.strength! || !now.reviewed) await api.saveReview(id, reviewUpdate(line, review, now.side));
+  };
+
   async function work() {
     if (running || get().paused) return;
     const id = get().queue[0];
@@ -104,21 +151,8 @@ export const useLibrary = create<LibraryStore>((set, get) => {
     running = { id, again, abort };
     set({ current: { id, share: 0 } });
     try {
-      const game = await api.game(id);
-      if (game.strength < wanted()) {
-        const line = importPgn(game.pgn).games[0]?.line;
-        if (!line) throw new Error('This game has no moves to analyse.');
-        // A new game gets a quick look first, so that nobody waits for the thorough one.
-        const review = await analyseGame(line, reviewEngines, {
-          book: await loadBook(),
-          depth: game.reviewed ? useSettings.getState().settings.depth : 'quick',
-          signal: abort.signal,
-          onProgress: (share) => set({ current: { id, share } }),
-        });
-        // While the engine was busy the side may have been chosen, or another tab may have finished.
-        const now = await api.game(id);
-        if (now.strength < review.strength! || !now.reviewed) await api.saveReview(id, reviewUpdate(line, review, now.side));
-      }
+      // With the app open in two tabs, only one at a time takes a longer look: the other would do the same work again.
+      await (again ? navigator.locks.request('second look', { signal: abort.signal }, () => look(id, abort.signal)) : look(id, abort.signal));
       await refresh();
       const more = (get().games.find((g) => g.id === id)?.strength ?? Infinity) < wanted();
       set((s) => ({ queue: arrange(more ? s.queue : s.queue.filter((q) => q !== id)) }));
@@ -131,6 +165,7 @@ export const useLibrary = create<LibraryStore>((set, get) => {
         }));
       }
     } finally {
+      if (again && !abort.signal.aborted) localStorage.removeItem(HALFWAY);
       running = null;
       set({ current: null });
       void work();
@@ -144,7 +179,7 @@ export const useLibrary = create<LibraryStore>((set, get) => {
       for (const id of ids) delete failed[id];
       return { queue: arrange(front ? [...ids, ...rest] : [...rest, ...ids]), failed };
     });
-    // A second look can wait: it starts over once the new games are through.
+    // A second look can wait: it goes on once the new games are through.
     if (running?.again && get().queue[0] !== running.id) running.abort.abort();
     void work();
   };

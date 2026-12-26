@@ -197,6 +197,9 @@ export function judgeGame(line: GameLine, positions: PositionEval[], book: Book 
   };
 }
 
+/** What the engine said about positions of a game, by the half move and by how far it looked. */
+export type Kept = Record<string, PositionEval>;
+
 /** Evaluates every position, then looks harder at the moments that decide the verdicts. */
 export async function analyseGame(
   line: GameLine,
@@ -207,9 +210,11 @@ export async function analyseGame(
     signal?: AbortSignal;
     /** Told how much of it is done, from 0 to 1. */
     onProgress?: (share: number) => void;
+    /** What is known already from an analysis that was cut short. What this one finds out is added to it. */
+    kept?: Kept;
   },
 ): Promise<Review> {
-  const { signal, onProgress } = options;
+  const { signal, onProgress, kept = {} } = options;
   const depth = options.depth ?? 'normal';
   const nodes = NODES[depth];
   const count = line.plies.length + 1;
@@ -240,7 +245,7 @@ export async function analyseGame(
     let done = 0;
     return Promise.all(
       plies.map(async (ply) => {
-        const result = await evaluate(ply, limit);
+        const result = (kept[`${ply}/${limit}`] ??= await evaluate(ply, limit));
         onProgress?.(from + ((to - from) * ++done) / plies.length);
         return result;
       }),

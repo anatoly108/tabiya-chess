@@ -1,3 +1,4 @@
+import type { Review } from '../../src/review/analyse.ts';
 import { MISTAKES, reviewedGame } from '../reviewed.ts';
 import { expect, test, type Page } from './app.ts';
 import { chessComGame, clickMove, dragMove, pieceOn } from './board.ts';
@@ -190,6 +191,35 @@ test('gives stored games their verdicts again when the rules have changed', asyn
   await page.goto('/games');
   await expect(page.locator('.game-row').first()).toContainText('#1');
   expect((await stored()).review.moves[6]!.label).toBe('missed-mate');
+});
+
+test('goes on with a longer look at a game after a reload, in one tab at a time', async ({ page, app, context }) => {
+  const settings = (depth: string) => fetch(`${app}/api/memory/settings`, { method: 'PUT', headers: { origin: app }, body: JSON.stringify({ depth }) });
+  const game = reviewedGame('e4 e5 Nf3 Nc6 Bc4 Bc5 c3 Nf6 d3 d6 O-O O-O Re1 a6 Bb3 Ba7 h3 h6 Nbd2 Re8 Nf1 Be6 Bc2 d5', 'white');
+  await addReviewed(app, [{ ...game, review: { ...(game.review as Review), strength: 150 } }]);
+  /** How far the ring at the bottom left has come. */
+  const share = async (tab: Page) => parseFloat((await tab.locator('.analysis-chip circle').last().getAttribute('stroke-dasharray')) ?? '0');
+  await settings('normal');
+  try {
+    await page.goto('/games');
+    await expect.poll(() => share(page), { timeout: 60_000 }).toBeGreaterThan(0.12);
+    // Kept every two seconds.
+    await page.waitForTimeout(2500);
+    await page.reload();
+    let first = 0;
+    await expect.poll(async () => (first = await share(page)), { intervals: [30] }).toBeGreaterThan(0);
+    expect(first).toBeGreaterThan(0.1);
+    // A second tab leaves the work to the first, and takes it over when that one is closed.
+    const second = await context.newPage();
+    await second.goto('/games');
+    await expect(second.locator('.analysis-chip')).toContainText('Second look, 1 left');
+    await second.waitForTimeout(3000);
+    expect(await share(second)).toBe(0);
+    await page.close();
+    await expect.poll(() => share(second)).toBeGreaterThan(0.1);
+  } finally {
+    await settings('quick');
+  }
 });
 
 test('imports many games at once and recognises ones it already has', async ({ page }) => {

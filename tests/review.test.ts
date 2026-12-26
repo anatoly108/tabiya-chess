@@ -1,5 +1,5 @@
 import { afterAll, describe, expect, it } from 'vitest';
-import { analyseGame, type Review } from '../src/review/analyse.ts';
+import { analyseGame, type Kept, type Review } from '../src/review/analyse.ts';
 import { costliest, countsFor, habitsFor, mistakesFor, picturesOf } from '../src/review/summary.ts';
 import { EnginePool } from '../src/engine/pool.ts';
 import { nodeEngine } from '../src/engine/node.ts';
@@ -58,6 +58,33 @@ describe('the end of a review', () => {
     };
     expect(game({ cp: 900, line: 'Nxh5' })).toBe('mate');
     expect(costliest(lineFromSan(moves), reviewedGame(moves, 'white').review as Review, [])).toBeNull();
+  });
+});
+
+describe('an analysis that is cut short', () => {
+  it('goes on where it was', async () => {
+    const line = lineFromSan('e4 e5 Nf3 Nc6 Bc4 Nf6');
+    const asked: string[] = [];
+    /** An engine that is stopped after some positions. Everything is level, except that one move was a mistake. */
+    const engine = (most: number): Pick<EnginePool, 'search'> => ({
+      search: async ({ moves, limit }) => {
+        if (asked.length === most) throw new DOMException('Stopped', 'AbortError');
+        asked.push(`${moves!.length}/${limit.nodes}`);
+        const cp = moves!.length === 4 ? 400 : 20;
+        return { best: 'a2a3', lines: [{ rank: 1, depth: 10, score: { cp: moves!.length % 2 ? -cp : cp }, pv: ['a2a3'] }] };
+      },
+    });
+    const kept: Kept = {};
+    await expect(analyseGame(line, engine(5), { book: null, depth: 'quick', kept })).rejects.toThrow('Stopped');
+    expect(Object.keys(kept)).toHaveLength(5);
+    // As it comes back from where it was stored.
+    const back = JSON.parse(JSON.stringify(kept)) as Kept;
+    const review = await analyseGame(line, engine(99), { book: null, depth: 'quick', kept: back });
+    // Every position once, and those around the mistake once more with more time.
+    expect(asked.slice(0, 7).sort()).toEqual([0, 1, 2, 3, 4, 5, 6].map((ply) => `${ply}/150000`));
+    expect(asked.slice(7).sort()).toEqual([3, 4, 5].map((ply) => `${ply}/500000`));
+    asked.length = 0;
+    expect(await analyseGame(line, engine(99), { book: null, depth: 'quick' })).toEqual(review);
   });
 });
 
