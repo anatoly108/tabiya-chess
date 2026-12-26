@@ -1,9 +1,9 @@
 import { describe, expect, it } from 'vitest';
-import { INITIAL_FEN, fenAfter, sanOf } from '../src/chess/core.ts';
+import { INITIAL_FEN, fenAfter } from '../src/chess/core.ts';
 import { changePicture, controlPicture, kingPicture, loosePicture, pointAt, type Picture } from '../src/look/pictures.ts';
-import { withSpots, type Said } from '../src/ui/MoveName.tsx';
+import { withSpots } from '../src/ui/MoveName.tsx';
+import { wordsOf as words } from './helpers.ts';
 
-const words = (said: Said) => said.map((part) => (typeof part === 'string' ? part : 'uci' in part ? sanOf(part.fen, part.uci) : part.text)).join('');
 const lines = ({ rows }: Picture) => rows.map(({ said }) => words(said));
 const marked = ({ squares }: Picture, mark: string) => Object.keys(squares).filter((s) => squares[s] === mark).sort();
 const arrows = ({ shapes }: Picture, kind: string) => shapes.filter((s) => s.kind === kind).map((s) => `${s.from}${s.to}`).sort();
@@ -131,7 +131,7 @@ describe('overviews', () => {
     expect(lines(changePicture('4k2r/8/8/8/8/8/8/4K3 b k - 0 1', 'e8g8', 'black'))[0]).toContain('The king goes into hiding');
     expect(lines(changePicture('4k3/8/8/3p4/4P3/8/8/4K3 w - - 0 1', 'e4d5', 'white'))).toEqual(['Takes the pawn.', 'Gets the pawn on d5 out of danger.']);
     // The bishop on c4 is in as much danger after the check as before it.
-    expect(lines(changePicture('4k3/8/8/1p6/2B5/8/8/R3K3 w - - 0 1', 'a1a8', 'white'))).toEqual(['Now attacks the king on e8.']);
+    expect(lines(changePicture('4k3/8/8/1p6/2B5/8/8/R3K3 w - - 0 1', 'a1a8', 'white'))).toEqual(['Now attacks the king on e8.', 'The bishop on c4 could be taken before, and still can, after the check.']);
     // The queen looked at f7 from h5 already.
     expect(lines(changePicture(fenAfter(INITIAL_FEN, ['e2e4', 'e7e5', 'd1h5', 'b8c6']), 'h5f3', 'white')).join(' ')).not.toContain('Now attacks');
     // A knight that stops protecting its bishop leaves it to be taken.

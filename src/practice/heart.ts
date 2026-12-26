@@ -1,10 +1,12 @@
 // Openings by heart: which lines are due, which ones are worth learning next, and where the
 // user's own games left them.
 import type { Color, GameSummary } from '../../shared/types.ts';
-import { INITIAL_FEN, opposite, parseSanLine } from '../chess/core.ts';
-import { extend, newLine, type GameLine } from '../chess/game.ts';
+import { INITIAL_FEN, fenAfter, fenOf, opposite, parseSanLine, positionFromFen, turnOf } from '../chess/core.ts';
+import { extend, lastFen, newLine, type GameLine } from '../chess/game.ts';
+import { passMove } from '../chess/tactics.ts';
 import { LESSONS, lessonById, type Lesson } from '../data/repertoire.ts';
 import { comesBack, type OpeningProgress } from '../state/recall.ts';
+import type { Said } from '../ui/MoveName.tsx';
 import type { GameFacts } from '../you/facts.ts';
 
 export type Known = Record<string, OpeningProgress>;
@@ -19,6 +21,23 @@ export function lineOf({ id, moves }: Lesson): GameLine {
   return line;
 }
 
+/** What to do once the line is over, with its moves to be seen on the board. */
+export function goingOn(lesson: Lesson): Said {
+  const end = lastFen(lineOf(lesson));
+  /** The moves are plans, so either side may be the one to make them. */
+  const turnTo = (side: Color) => (turnOf(end) === side ? end : fenOf(passMove(positionFromFen(end))!));
+  return lesson.next.split(/[{}]/).flatMap((part, i): Said => {
+    if (i % 2 === 0) return [part];
+    const theirs = part.startsWith('…');
+    let fen = turnTo(theirs ? lesson.bot : sideOf(lesson));
+    return parseSanLine(fen, part.replace('…', '').split(' '))!.flatMap(({ uci }, at): Said => {
+      const move = { fen, uci, kind: theirs ? ('threat' as const) : ('best' as const) };
+      fen = fenAfter(fen, [uci]);
+      return at ? [' ', move] : [move];
+    });
+  });
+}
+
 /** The lines the user has begun to learn, the ones that have waited longest first. */
 export const learning = (known: Known): { lesson: Lesson; progress: OpeningProgress; back: number }[] =>
   Object.entries(known)
@@ -28,10 +47,10 @@ export const learning = (known: Known): { lesson: Lesson; progress: OpeningProgr
     })
     .sort((a, b) => a.back - b.back || a.progress.last - b.progress.last);
 
-/** As many lines as fit into a few minutes. */
-const SITTING = 6;
 export const dueNow = (known: Known, now: number): Lesson[] =>
-  learning(known).filter(({ back }) => back <= now).slice(0, SITTING).map(({ lesson }) => lesson);
+  learning(known).filter(({ back }) => back <= now).map(({ lesson }) => lesson);
+/** As many lines as fit into a few minutes. */
+export const SITTING = 6;
 
 /** The lesson about an opening, for the side the user had. The closest name wins. */
 export function lessonFor(opening: string, side: Color): Lesson | null {

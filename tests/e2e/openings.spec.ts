@@ -1,7 +1,7 @@
 // Openings by heart: a line is shown with its reasons, asked from memory, and comes back later.
 import { reviewedGame } from '../reviewed.ts';
 import { expect, test, type Page } from './app.ts';
-import { clickMove, pieceOn } from './board.ts';
+import { clickMove, moves, pieceOn } from './board.ts';
 
 /** The user's moves in the Slav, as Black. */
 const SLAV = ['d7d5', 'c7c6', 'g8f6', 'd5c4', 'c8f5', 'e7e6'];
@@ -16,8 +16,8 @@ async function takenBack(page: Page, square: string) {
 }
 
 /** Each move as soon as it is asked for. The other side answers by itself. */
-async function answer(page: Page, moves: string[]) {
-  for (const uci of moves) {
+async function answer(page: Page, line: string[]) {
+  for (const uci of line) {
     await expect(card(page).locator('.your-move')).toBeVisible();
     await clickMove(page, uci);
     await expect.poll(() => pieceOn(page, uci.slice(2, 4))).toMatch(/^black/);
@@ -100,7 +100,27 @@ test('brings a line back when it is due, and shows where it was left in a game',
 
   const left = page.getByRole('button', { name: '3...e6 instead of Nf6' });
   await expect(left).toContainText('Against fourth');
+  await expect(left).toContainText('It was no mistake.');
   await left.click();
   await expect(page).toHaveURL(new RegExp(`/review/${id}`));
   await expect(page.locator('.review-head, .panel')).toContainText(['fourth']);
+});
+
+test('a line that was skipped is still due, and one at its end can be played on', async ({ page, app }) => {
+  const yesterday = Date.now() - 1.5 * DAY;
+  await known(app, { 'play-slav': { runs: 2, clean: 1, last: yesterday } });
+  await page.goto('/practice/openings/now');
+  await answer(page, SLAV.slice(0, 1));
+  await page.getByRole('button', { name: 'Skip' }).click();
+  await expect(page.getByRole('heading', { name: 'Slav Defense', exact: true })).toBeVisible();
+  await expect(page.locator('.learned')).toContainText('Skipped');
+  await page.getByRole('link', { name: 'All lines' }).click();
+  await page.getByRole('link', { name: 'Go through it' }).click();
+  await answer(page, SLAV);
+  await expect(card(page)).toContainText('How to go on');
+  await page.getByRole('button', { name: 'Play on from here' }).click();
+  await expect(page.getByRole('dialog')).toContainText('You have Black.');
+  await page.getByRole('dialog').getByRole('button', { name: /^Stockfish/ }).click();
+  await expect(page.locator('.tools')).toBeVisible();
+  await expect.poll(async () => (await moves(page)).slice(0, 12)).toEqual(['d4', 'd5', 'c4', 'c6', 'Nf3', 'Nf6', 'Nc3', 'dxc4', 'a4', 'Bf5', 'e3', 'e6']);
 });

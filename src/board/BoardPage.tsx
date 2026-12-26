@@ -7,6 +7,7 @@ import { finished } from '../review/analyse.ts';
 import { PlayOn } from '../rivals/PlayOn.tsx';
 import { navigate, useRoute } from '../state/router.ts';
 import { copyText } from '../ui/bits.tsx';
+import { Term } from '../ui/MoveName.tsx';
 import { FreeStage } from './FreeStage.tsx';
 import { freeBoard, fromLink, restored } from './lines.ts';
 import { SetUp } from './SetUp.tsx';
@@ -27,6 +28,7 @@ export function BoardPage() {
     if (next) {
       open(next);
       setFlipped(turnOf(fenAt(next.line, 0)) === 'black');
+      setSetting(null);
     } else setSetting(wanted.fen);
     navigate('/board', { replace: true });
   }, [address]);
@@ -35,11 +37,15 @@ export function BoardPage() {
   if (setting !== null)
     return (
       <SetUp
+        key={setting}
         fen={setting}
         orientation={orientation}
         onCancel={() => setSetting(null)}
         onDone={(fen) => {
-          if (fen !== useFree.getState().board.line.startFen) open(freeBoard(fen));
+          const { board } = useFree.getState();
+          // The same position again keeps what was tried from it.
+          if (fen === board.line.startFen) put({ ...board, ply: 0 });
+          else open(freeBoard(fen));
           setSetting(null);
         }}
       />
@@ -71,7 +77,7 @@ function Free({ orientation, onTurn, onSetUp }: { orientation: Color; onTurn: ()
               {last ? 'This is where it starts. Play something else from here, and the line you have is kept.'
                 : 'Try any idea here. Go back and play something else, and every line you tried is kept.'}
             </p>
-            {!last && <p className="hint">You can also paste a position (FEN) or a few moves, such as 1. e4 e5 2. Nf3, with Cmd+V.</p>}
+            {!last && <p className="hint">You can also paste a position (<Term id="fen">FEN</Term>) or a few moves, such as 1. e4 e5 2. Nf3, with Cmd+V.</p>}
             <div className="row">
               <button className="button" onClick={() => onSetUp(line.startFen)}><SquarePen aria-hidden /> Set up a position</button>
               {before && <button className="button" onClick={bringBack}><RotateCcw aria-hidden /> What was here before</button>}

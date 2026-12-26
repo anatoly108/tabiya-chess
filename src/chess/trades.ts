@@ -28,12 +28,14 @@ export const balance = (pos: Position) => material(pos, 'white') - material(pos,
  * Whether the piece on `from` could go to `square` without giving up its king. `occupied` says which
  * pieces are still there, and `harmless` which ones do not count as a danger to the king.
  */
-export function mayGo(pos: Position, from: Square, square: Square, occupied: SquareSet = pos.board.occupied, harmless = SquareSet.empty()): boolean {
+function mayGo(pos: Position, from: Square, square: Square, occupied: SquareSet = pos.board.occupied, harmless = SquareSet.empty()): boolean {
   const { color, role } = pos.board.get(from)!;
   const king = role === 'king' ? square : pos.board.kingOf(color);
   if (king === undefined) return true;
   const rest = occupied.without(from).with(square);
-  return pos.kingAttackers(king, opposite(color), rest).intersect(rest).without(square).diff(harmless).isEmpty();
+  const danger = pos.kingAttackers(king, opposite(color), rest).intersect(rest).without(square);
+  // The king itself cannot go where it is attacked, whatever becomes of the check it is in now.
+  return (role === 'king' ? danger : danger.diff(harmless)).isEmpty();
 }
 
 /** The pieces of `by` that can take on a square, or take back there. */
@@ -53,19 +55,25 @@ function swap(pos: Position, square: Square, by: Color, value: number, occupied:
   return Math.max(0, value + (crowned ? CROWN : 0) - swap(pos, square, opposite(by), crowned ? VALUE.queen : least.worth, occupied.without(least.from).with(square), harmless));
 }
 
+/** What gives check to a king. */
+function checkersOf(pos: Position, color: Color): SquareSet {
+  const king = pos.board.kingOf(color);
+  return king === undefined ? SquareSet.empty() : pos.kingAttackers(king, opposite(color), pos.board.occupied);
+}
+
 /** The best material result `side` can force by capturing on a square, or 0 for not capturing. */
 export function exchange(pos: Position, square: Square, side: Color, occupied: SquareSet = pos.board.occupied): number {
   const target = pos.board.get(square);
-  return !target || target.color === side ? 0 : swap(pos, square, side, VALUE[target.role], occupied);
+  if (!target || target.color === side) return 0;
+  // Whoever is in check moves first, so by the time something is taken there is no check to keep them from taking back.
+  return swap(pos, square, side, VALUE[target.role], occupied, checkersOf(pos, target.color));
 }
 
 /** The same once `side` has dealt with a check it is in now. */
 export function exchangeLater(pos: Position, square: Square, side: Color): number {
   const target = pos.board.get(square);
   if (!target || target.color === side) return 0;
-  const king = pos.board.kingOf(side);
-  const checkers = king === undefined ? SquareSet.empty() : pos.kingAttackers(king, opposite(side), pos.board.occupied);
-  return swap(pos, square, side, VALUE[target.role], pos.board.occupied, checkers);
+  return swap(pos, square, side, VALUE[target.role], pos.board.occupied, checkersOf(pos, 'white').union(checkersOf(pos, 'black')));
 }
 
 /**

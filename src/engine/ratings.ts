@@ -17,12 +17,9 @@ const PAIRS: [chessCom: number, lichess: number][] = [
   [3000, 2800],
 ];
 
-function convert(value: number, from: 0 | 1, to: 0 | 1): number {
-  const i = Math.max(1, PAIRS.findIndex((pair) => value <= pair[from]));
-  const [low, high] = value > PAIRS.at(-1)![from] ? [PAIRS.at(-1)!, PAIRS.at(-1)!] : [PAIRS[i - 1]!, PAIRS[i]!];
-  if (low === high || value <= low[from]) return low[to];
-  return Math.round(low[to] + ((value - low[from]) / (high[from] - low[from])) * (high[to] - low[to]));
+export function toLichess(chessCom: number): number {
+  const value = Math.max(PAIRS[0]![0], Math.min(PAIRS.at(-1)![0], chessCom));
+  const i = Math.max(1, PAIRS.findIndex(([there]) => value <= there));
+  const [[from, low], [to, high]] = [PAIRS[i - 1]!, PAIRS[i]!];
+  return Math.round(low + ((value - from) / (to - from)) * (high - low));
 }
-
-export const toLichess = (chessCom: number) => convert(chessCom, 0, 1);
-export const toChessCom = (lichess: number) => convert(lichess, 1, 0);

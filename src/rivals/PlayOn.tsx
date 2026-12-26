@@ -1,7 +1,7 @@
 import { ArrowRight } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { FULL_STRENGTH, levelFor } from '../bot/bot.ts';
-import type { Color } from '../chess/core.ts';
+import { COLOR_NAME, type Color } from '../chess/core.ts';
 import type { GameLine } from '../chess/game.ts';
 import { prepareMaia } from '../engine/people.ts';
 import { leaveGame } from '../play/controller.ts';
@@ -52,7 +52,7 @@ export function PlayOn({ from, color, opponent, onClose }: { from: GameLine; col
   const waiting: MaiaState = { ready: false, error: null, retry: () => undefined };
   return (
     <Dialog title="Play on from here" onClose={onClose}>
-      <p>You have {color === 'white' ? 'White' : 'Black'}. Who takes the other side?</p>
+      <p>You have {COLOR_NAME[color]}. Who takes the other side?</p>
       <div className="play-on">
         {opponent &&
           option('rival', opponent, 'With their habits, at their level', async () => {

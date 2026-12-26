@@ -1,7 +1,7 @@
 import { ArrowRight, Check, Dumbbell, Lightbulb, Play, Sparkles } from 'lucide-react';
 import { useMemo, useState } from 'react';
 import type { Classic } from '../data/classics.ts';
-import { fenAfter, sanOf } from '../chess/core.ts';
+import { COLOR_NAME, fenAfter, sanOf } from '../chess/core.ts';
 import { Answer } from '../coach/CoachPanel.tsx';
 import type { Exercise } from '../practice/exercise.ts';
 import { ExerciseStage } from '../practice/ExerciseStage.tsx';
@@ -11,8 +11,9 @@ import { navigate } from '../state/router.ts';
 import { useSettings, type LessonResult } from '../state/settings.ts';
 import { Link } from '../ui/bits.tsx';
 import { MiniBoard } from '../ui/MiniBoard.tsx';
+import { Say } from '../ui/MoveName.tsx';
 import { talkAbout } from '../ui/useWalk.ts';
-import { clueOf, momentOf, nextToFind } from './classics.ts';
+import { clueOf, momentOf, nextToFind, plyOf } from './classics.ts';
 import { showClassic } from './show.ts';
 import { useClassics } from './useClassics.ts';
 
@@ -42,9 +43,8 @@ export function BeautifulPage() {
   const lessons = useSettings((s) => s.lessons);
   if (!classics) return <div className="page" aria-busy="true" />;
   const found = foundIn(lessons, classics);
-  const seen = ({ id }: Classic) => !!lessons[keyOf(id)];
-  const next = nextToFind(classics, seen);
-  const tried = classics.some(seen);
+  const next = nextToFind(classics, ({ id }) => lessons[keyOf(id)]);
+  const tried = classics.some(({ id }) => lessons[keyOf(id)]);
   return (
     <div className="page wide">
       <header className="page-head">
@@ -73,7 +73,7 @@ function MoveTile({ classic }: { classic: Classic }) {
       <MiniBoard fen={fen} orientation={classic.hero} move={result ? uci : undefined} played={played} />
       <span>
         <strong>{classic.title}</strong>
-        <small>{classic.hero === 'white' ? 'White' : 'Black'} to move</small>
+        <small>{COLOR_NAME[classic.hero]} to move</small>
         <small>
           {played ? <b>{classic.key}{sanOf(fen, uci)}</b>
             : result ? <span className="tile-done">{result.right ? <><Check aria-hidden /> Found</> : 'Seen'}</span>
@@ -100,14 +100,15 @@ export function BeautifulMove({ id }: { id: string }) {
 }
 
 function Find({ classics, classic }: { classics: Classic[]; classic: Classic }) {
-  const { id, name, hero, notes, key: label } = classic;
+  const { id, name, hero, notes, key: label, from, mate = null } = classic;
   const lessons = useSettings((s) => s.lessons);
   const record = useSettings((s) => s.recordLesson);
+  const longest = useSettings((s) => s.settings.mateLimit);
   const { line, key, fen, lead, rest } = useMemo(() => momentOf(classic), [classic]);
-  const exercise = useMemo((): Exercise => ({ id: keyOf(id), fen, lead, solution: rest, rule: 'best', mateIn: null }), [id, fen, lead, rest]);
+  const exercise = useMemo((): Exercise => ({ id: keyOf(id), fen, lead, solution: rest, rule: mate && mate <= longest ? 'mate' : 'best', mateIn: mate }), [id, fen, lead, rest, mate, longest]);
   const state = useExercise(exercise, (outcome) => record(keyOf(id), outcome === 'shown' ? 0 : 1, 1));
   const context = useMemo(() => talkAbout(line, key + 1, { note: showClassic(classic).note, question: `Why did ${name} play ${line.plies[key]!.san}?` }), [line, key, classic, name]);
-  const next = nextToFind(classics, (one) => !!lessons[keyOf(one.id)], id);
+  const next = nextToFind(classics, (one) => lessons[keyOf(one.id)], id);
   const onwards = next ? `/learn/moves/${next.id}` : '/learn/moves';
   const over = state?.status === 'solved' || state?.status === 'revealed';
   const idea = classic.practise ? patternById(classic.practise) : null;
@@ -136,8 +137,10 @@ function Find({ classics, classic }: { classics: Classic[]; classic: Classic }) 
       after={<Link className="button primary" to={onwards}>{next ? 'Next move' : 'All of them'} <ArrowRight aria-hidden /></Link>}
       extra={
         <>
-          <p className="remember"><Lightbulb aria-hidden /><span>{classic.lesson}</span></p>
-          <Link className="text-link" to={`/learn/games/${id}?ply=${key + 1}`}><Play aria-hidden />See how the game went on</Link>
+          <p className="remember"><Lightbulb aria-hidden /><span><Say said={classic.lesson} /></span></p>
+          {key + 1 < line.plies.length
+            ? <Link className="text-link" to={`/learn/games/${id}?ply=${key + 1}&from=moves`}><Play aria-hidden />See how the game went on</Link>
+            : <Link className="text-link" to={`/learn/games/${id}?ply=${plyOf(from)}&from=moves`}><Play aria-hidden />See how the game came to this</Link>}
           {idea && <Link className="text-link" to={`/practice/${idea.id}`}><Dumbbell aria-hidden />Practise this idea: {idea.name}</Link>}
         </>
       }

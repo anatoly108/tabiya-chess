@@ -7,6 +7,7 @@ import { navigate } from '../state/router.ts';
 import { toast } from '../ui/bits.tsx';
 
 const HOW = 'On chess.com, open the game, choose Share, then copy the PGN.';
+const WHAT = 'A PGN is a game written down as text.';
 
 /** Imports games and opens the result. Returns a message when nothing could be read. */
 export async function importAndOpen(text: string): Promise<string | null> {
@@ -16,9 +17,11 @@ export async function importAndOpen(text: string): Promise<string | null> {
     return null;
   }
   // Whoever has the free board open wants to see the moves there.
-  const line = kind === 'moves' && location.pathname === '/board' ? importPgn(text).games[0]?.line : undefined;
-  if (line) {
-    navigate(boardLink(line));
+  if (kind === 'moves' && location.pathname === '/board') {
+    const { games: [game], skipped } = importPgn(text);
+    if (!game) return skipped[0]!;
+    if (game.problem) toast(game.problem, true);
+    navigate(boardLink(game.line));
     return null;
   }
   if (kind !== 'games' && kind !== 'moves') return `${kind === 'link' ? 'A link does not have the moves in it.' : 'No chess moves found in that text.'} ${HOW}`;
@@ -128,7 +131,7 @@ export function ImportBox({ compact = false }: { compact?: boolean }) {
         rows={compact ? 2 : 7}
         spellCheck={false}
       />
-      {error && <p className="field-error" role="alert">{error}</p>}
+      {error ? <p className="field-error" role="alert">{error}</p> : !compact && <p className="hint">{WHAT} {HOW}</p>}
       <div className="row">
         {text.trim() ? (
           <button className="button primary" disabled={busy} onClick={() => void run(text)}>Add and analyse</button>

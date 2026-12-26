@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { INITIAL_FEN } from '../src/chess/core.ts';
-import { boardLink, branchesAt, fenOfSetup, freeBoard, fromLink, played, problemWith, restored, saved, switched, wholeFen, type FreeBoard } from '../src/board/lines.ts';
+import { INITIAL_FEN, problemWith } from '../src/chess/core.ts';
+import { boardLink, branchesAt, fenOfSetup, freeBoard, fromLink, played, restored, saved, switched, wholeFen, type FreeBoard } from '../src/board/lines.ts';
 import { kindOfText } from '../src/chess/pgn.ts';
 
 const after = (board: FreeBoard, ...ucis: string[]) => ucis.reduce((now, uci) => played(now, uci)!, board);
@@ -39,12 +39,21 @@ describe('the free board', () => {
     expect(restored(fromLink(link.searchParams)!)).toMatchObject({ ply: 2, line: board.line });
     expect(fromLink(new URLSearchParams(''))).toBeNull();
     expect(boardLink(freeBoard().line)).toBe('/board');
+    // A link somebody has changed shows the end of the moves, or as many of them as there are.
+    for (const [ply, at] of [['x', 3], ['1.5', 3], ['99', 3], ['0', 0], ['-1', 3]] as const) {
+      const changed = fromLink(new URLSearchParams(`moves=e2e4.e7e5.g1f3&ply=${ply}`))!;
+      expect(restored(changed)!.ply, ply).toBe(at);
+    }
+    expect(restored({ ...saved(board), ply: Number.NaN })!.ply).toBe(0);
   });
 
   it('fills in what is left out of a position', () => {
     expect(fenOfSetup('rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR', 'white')).toBe(INITIAL_FEN);
     expect(wholeFen('r3k3/8/8/8/8/8/8/4K2R b')).toBe('r3k3/8/8/8/8/8/8/4K2R b Kq - 0 1');
     expect(wholeFen(INITIAL_FEN)).toBe(INITIAL_FEN);
+    // Nothing can be taken in passing here, whatever the text says.
+    expect(wholeFen(INITIAL_FEN.replace('- 0 1', 'e3 0 1'))).toBe(INITIAL_FEN);
+    expect(wholeFen('4k3/8/8/8/8/8/8/4K3 w KQkq - 4 20')).toBe('4k3/8/8/8/8/8/8/4K3 w - - 4 20');
     // Rooks and kings away from home do not castle.
     expect(fenOfSetup('8/4k3/8/8/8/8/4K3/7R', 'white').split(' ')[2]).toBe('-');
   });
@@ -57,6 +66,10 @@ describe('the free board', () => {
     ['4k2P/8/8/8/8/8/8/4K3 w - - 0 1', 'A pawn cannot stand on the first or the last row.'],
     ['4k3/8/8/8/8/8/8/4RK2 w - - 0 1', 'Black is in check, so it cannot be White’s move.'],
     ['nonsense', 'This is not a position I can read.'],
+    // Stockfish gives up for good when it is asked about one of these.
+    ['4k3/8/8/8/8/PP6/PPPPPPPP/4K3 w - - 0 1', 'White has more than eight pawns.'],
+    ['4k3/pppppppp/8/8/8/2n5/8/1nn1K3 b - - 0 1', 'Black has more pieces than there can be. Every extra one was a pawn before.'],
+    ['4k3/1ppppppp/8/8/8/2n5/8/1nn1K3 b - - 0 1', null],
   ])('says what is wrong with %s', (fen, problem) => {
     expect(problemWith(fen)).toBe(problem);
   });

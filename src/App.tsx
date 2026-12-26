@@ -18,6 +18,7 @@ import { navigate, useRoute } from './state/router.ts';
 import { useSettings } from './state/settings.ts';
 import { PieceStyles } from './ui/Board.tsx';
 import { Dialog, Link, Questions, Toasts, toast } from './ui/bits.tsx';
+import { TermCard } from './ui/TermCard.tsx';
 import { YouPage } from './you/YouPage.tsx';
 
 const PAGES = [
@@ -149,6 +150,7 @@ export function App() {
           <PlayPage />
         )}
       </main>
+      <TermCard />
       <Toasts />
       <Questions />
       {dropping && <div className="drop-here" aria-hidden><p>Drop your PGN files</p></div>}

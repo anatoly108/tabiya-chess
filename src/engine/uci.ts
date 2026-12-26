@@ -40,7 +40,7 @@ export interface Transport {
 export const MIN_UCI_ELO = 1320;
 export const MAX_UCI_ELO = 3190;
 
-export function parseInfo(line: string): EngineLine | null {
+function parseInfo(line: string): EngineLine | null {
   if (!line.startsWith('info ') || !line.includes(' pv ')) return null;
   // Bound scores are half-finished guesses from an aspiration window; skip them.
   if (line.includes(' lowerbound') || line.includes(' upperbound')) return null;
@@ -68,15 +68,22 @@ export class UciEngine {
   /** `options` stay as they are for the whole life of the engine. */
   constructor(transport: Transport, options: Record<string, string> = {}) {
     this.transport = transport;
-    transport.onLine((line) => this.listener?.(line));
-    transport.onError((error) => {
+    const fail = (error: Error) => {
       this.failure = error;
       this.failActive?.(error);
-    });
+    };
+    // Stockfish stops for good when it is asked about a position it cannot have, and says so only once.
+    transport.onLine((line) => (line.includes('CRITICAL ERROR') ? fail(new Error(line.replace(/^.*CRITICAL ERROR:\s*/, ''))) : this.listener?.(line)));
+    transport.onError(fail);
     this.queue = this.command('uci', (line) => line === 'uciok')
       .then(() => this.configure(options))
       .then(() => this.sync());
     this.queue.catch(() => undefined);
+  }
+
+  /** Nothing can be asked of it any more. */
+  get broken(): boolean {
+    return this.failure !== null;
   }
 
   private command(text: string, done: (line: string) => boolean): Promise<void> {

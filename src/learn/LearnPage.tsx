@@ -12,6 +12,7 @@ import { FreshGames, TournamentPage, TournamentsPage, useWhatIsOn } from './Tour
 import { VideoTile, VideosPage } from './Videos.tsx';
 import { VIDEOS } from '../data/videos.ts';
 import { useClassics } from './useClassics.ts';
+import { WORDS_WITH_PICTURES, WordTile, WordsPage } from './Words.tsx';
 
 export function LearnPage({ section, item }: { section: string | null; item: string | null }) {
   switch (section) {
@@ -27,6 +28,8 @@ export function LearnPage({ section, item }: { section: string | null; item: str
       return item ? <TournamentPage key={item} id={item} /> : <TournamentsPage />;
     case 'videos':
       return <VideosPage />;
+    case 'words':
+      return <WordsPage />;
     default:
       return <Hub />;
   }
@@ -64,6 +67,9 @@ function Hub() {
       </Part>
       <Part title="Worth watching" about="Videos by good teachers, and where to practise each of them." to="/learn/videos" all={`All ${VIDEOS.length}`}>
         <div className="tiles videos first-row">{(newVideos.length ? newVideos : VIDEOS).slice(0, 4).map((video) => <VideoTile key={video.id} video={video} />)}</div>
+      </Part>
+      <Part title="Chess words" about="What they mean and what they look like. Wherever you meet one, point at it and it explains itself." to="/learn/words" all="All words">
+        <div className="tiles first-row">{WORDS_WITH_PICTURES.slice(0, 6).map((word) => <WordTile key={word.id} word={word} />)}</div>
       </Part>
     </div>
   );

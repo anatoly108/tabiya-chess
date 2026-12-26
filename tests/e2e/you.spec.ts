@@ -179,6 +179,12 @@ test('the coach makes a plan with exercises to open and moments to look at', asy
 test('without enough games it says what is missing', async ({ page, app }) => {
   await page.goto('/you');
   await expect(page.getByText('It needs at least 3 games you have played, and there are none yet.')).toBeVisible();
+  // Without any game, every page that lives on them leads to a first one.
+  for (const path of ['/review', '/you']) {
+    await page.goto(path);
+    await expect(page.getByRole('heading', { name: 'Play your first game' })).toBeVisible();
+    await expect(page.getByRole('link', { name: 'Play a game' })).toHaveAttribute('href', '/');
+  }
   await addReviewed(app, GAMES.slice(0, 1));
   await page.reload();
   await expect(page.getByText('and there is one so far.')).toBeVisible();

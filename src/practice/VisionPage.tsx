@@ -168,10 +168,10 @@ function useLead({ fen, lead }: Round) {
   return { ready, fen: ready ? fen : lead!.fen, lastMove: ready ? (lead?.uci ?? null) : null };
 }
 
-/** Runs something on Enter, unless a button or a link has the focus and gets it anyway. */
-const useEnter = (run: () => void) =>
+/** Runs something on Enter, unless a button or a link has the focus and gets it anyway. With nothing to run, the key is left to others. */
+const useEnter = (run: (() => void) | null) =>
   useKeys((event) => {
-    if (event.key !== 'Enter' || (event.target as HTMLElement).closest('button, a')) return;
+    if (!run || event.key !== 'Enter' || (event.target as HTMLElement).closest('button, a')) return;
     // Otherwise the same press would also click whatever has the focus after this.
     event.preventDefault();
     run();
@@ -221,6 +221,7 @@ function Asking({ marks, fen, children }: { fen: string; marks: Pick<Picture, 's
 }
 
 const NUMBERS = ['none', 'one', 'two', 'three', 'four', 'five'];
+const listed = (names: string[]) => [names.length > 1 ? `${names.slice(0, -1).join(', ')} and ${names.at(-1)}` : names[0]!];
 
 /** Click the pieces that can be won, theirs or yours. */
 function PickRound({ round, frame }: RoundProps<'pick'>) {
@@ -253,7 +254,7 @@ function PickRound({ round, frame }: RoundProps<'pick'>) {
     if (missed.length || !answer.length) play(right ? 'right' : 'wrong');
     frame.onResult(right);
   };
-  useEnter(() => !over && finish());
+  useEnter(over ? null : finish);
 
   const tone: Mark = theirs ? 'chance' : 'danger';
   const marks = useMemo(
@@ -278,9 +279,12 @@ function PickRound({ round, frame }: RoundProps<'pick'>) {
             title={
               missed.length ? `You missed ${NUMBERS[missed.length]}.`
               : !answer.length ? (theirs ? `${right ? 'Right, there is' : 'There was'} nothing to take.` : `${right ? 'Right, nothing is' : 'Nothing was'} in danger.`)
-              : `${right ? 'Right, that' : 'That'} is ${answer.length === 1 ? 'the only one' : 'all of them'}.`
+              : wrong.length ? `You found ${answer.length === 1 ? 'it' : 'all of them'}, and ${NUMBERS[wrong.length] ?? wrong.length} too many.`
+              : `Right, that is ${answer.length === 1 ? 'the only one' : 'all of them'}.`
             }
-          />
+          >
+            {wrong.length > 0 && answer.length > 0 && <p>Not right: <Say said={listed(wrong.map((square) => `the ${pieceOn(fen, square)!.role} on ${square}`))} />.</p>}
+          </Ending>
           <Explained
             fen={fen}
             side={side}
@@ -397,7 +401,7 @@ function MovesRound({ round, frame }: RoundProps<'moves'>) {
     if (missed.length) play('wrong');
     frame.onResult(right);
   };
-  useEnter(() => !over && finish());
+  useEnter(over ? null : finish);
 
   const arrows = (list: string[], kind: Shape['kind']): Shape[] => list.map((uci) => ({ from: uci.slice(0, 2), to: uci.slice(2, 4), kind }));
   const shapes = shown || !lead.ready ? [] : [...arrows(found, 'best'), ...(over ? arrows(missed, 'idea') : [])];
@@ -414,7 +418,7 @@ function MovesRound({ round, frame }: RoundProps<'moves'>) {
     >
       {over ? (
         <>
-          <Ending right={right} round={round} frame={frame} title={missed.length ? `You missed ${NUMBERS[missed.length]}.` : `${right ? 'Right, that' : 'That'} is ${answer.length === 1 ? 'the only check' : 'all of them'}.`}>
+          <Ending right={right} round={round} frame={frame} title={missed.length ? `You missed ${NUMBERS[missed.length]}.` : wrong.length ? `You found ${answer.length === 1 ? 'it' : 'all of them'}, but not only checks.` : `Right, that is ${answer.length === 1 ? 'the only check' : 'all of them'}.`}>
             <p>Look at every check before you look at anything else. Even one that gives up a piece can win.</p>
           </Ending>
           <Explained fen={fen} side={side} marks={NOTHING} rows={rows} />
@@ -596,7 +600,7 @@ function Squares({ drill }: { drill: Drill }) {
     const timer = setTimeout(() => setSlip(null), 900);
     return () => clearTimeout(timer);
   }, [slip]);
-  useEnter(() => !run && begin());
+  useEnter(run ? null : begin);
 
   const click = (square: string) => {
     if (!run) return;

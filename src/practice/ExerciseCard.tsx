@@ -1,10 +1,9 @@
 import { Lightbulb, MessageCircleQuestion, RotateCcw } from 'lucide-react';
 import { Fragment, type ReactNode } from 'react';
-import { positionFromFen } from '../chess/core.ts';
+import { COLOR_NAME, opposite, positionFromFen } from '../chess/core.ts';
 import { extend, fenAt, lastFen, newLine, type GameLine } from '../chess/game.ts';
-import { describe } from '../chess/tactics.ts';
-import { sentences, trouble } from '../review/explain.ts';
-import { compared, winChance } from '../review/score.ts';
+import { sentences, tells, trouble } from '../review/explain.ts';
+import { compared, leadOf, winChance } from '../review/score.ts';
 import { MoveName, Say, type MoveRef, type Said } from '../ui/MoveName.tsx';
 import { answerLength } from './exercise.ts';
 import { Finders } from './Finders.tsx';
@@ -42,16 +41,18 @@ export function ExerciseCard({
   const ready = status === 'your-turn' || status === 'wrong';
   const first: MoveRef = { fen: exercise.fen, uci: exercise.solution[0]!, kind: 'best' };
   const solution = extend(newLine(exercise.fen), exercise.solution.slice(0, answerLength(exercise)));
-  const said = describe(exercise.fen, exercise.solution, exercise.lead);
+  const said = exercise.trick?.said ?? tells(exercise.fen, exercise.solution, exercise.lead);
   const what =
     about ? about
     : exercise.mateIn && exercise.mateIn > 1 ? <>It forces checkmate in {moves(exercise.mateIn)}: <Moves line={solution} /></>
     // The notation already says as much.
-    : said === 'Gives check.' || said === 'It is checkmate.' ? null
-    : said;
+    : !said.length || said[0] === 'Gives check.' || said[0] === 'It is checkmate.' ? null
+    : <Say said={said} />;
   const slow = status === 'wrong' && wrong!.why.slow;
   const mates = exercise.rule === 'mate' ? exercise.mateIn! : null;
   const took = Math.ceil(line.plies.length / 2);
+  // A move that is still being looked at, or was wrong, does not count yet.
+  const settled = line.plies.length - (status === 'checking' || (status === 'wrong' && line.plies.at(-1)?.uci === wrong!.uci) ? 1 : 0);
   return (
     <div className={`card exercise ${status === 'solved' ? 'good' : status === 'wrong' && !slow ? 'bad' : ''}`} aria-live="polite">
       {status === 'solved' ? (
@@ -70,28 +71,23 @@ export function ExerciseCard({
             <div>
               {alternative
                 ? <>{by ? `${by} played` : left !== null ? 'The quickest way is' : exercise.rule === 'line' ? 'The idea here was' : 'Stockfish slightly prefers'} <MoveName move={first} />. {what}</>
-                : <><Moves line={line} />{mates === null && what}</>}
+                : <><p><Moves line={line} /></p>{(about || mates === null) && what}</>}
             </div>
           </>
         )
       ) : status === 'revealed' ? (
         <>
           <h3>{by ? `${by} played` : 'The answer is'} <MoveName move={first} />.</h3>
-          <div>{what ?? 'Play it through once more, and look at what each move forces.'}</div>
+          <div>{what ?? (solution.plies.length > 1 ? 'Play it through once more, and look at what each move forces.' : 'Look at every square the king could go to, and what covers it.')}</div>
         </>
       ) : (
         <>
-          <h3>{side === 'white' ? 'White' : 'Black'} to move</h3>
-          <div className="task">{task}</div>
+          <h3>{COLOR_NAME[side]} to move</h3>
+          {settled === 0 ? <div className="task">{task}</div> : <GoingOn state={state} settled={settled} />}
           {wrong && status === 'wrong' && (
             <p className="verdict">
               <MoveName move={{ fen: lastFenBefore(state), uci: wrong.uci, kind: 'played' }} />{' '}
               {slow ? `leads to checkmate too, but it takes ${moves(slow)}. Look for a quicker way.` : <Say said={whyNot(state)} />}
-            </p>
-          )}
-          {left !== null && status !== 'wrong' && (
-            <p className="verdict">
-              {alternative ? `That forces checkmate too, in ${moves(left, 'more ')}.` : `Right. Checkmate in ${moves(left, 'more ')}.`}
             </p>
           )}
           {hint > 0 && next && (
@@ -105,14 +101,15 @@ export function ExerciseCard({
       )}
       <div className="row">
         {over ? (
-          <>
+          // Other buttons, not the same ones with other words: the keyboard would press one of them by accident.
+          <Fragment key="over">
             {after}
             {onAsk && <button className="button" onClick={onAsk}><MessageCircleQuestion aria-hidden /> Why?</button>}
             {status === 'solved' && alternative && <button className="button" onClick={state.reveal}>Show the other one</button>}
             <button className="button" onClick={state.retry}><RotateCcw aria-hidden /> {status === 'revealed' ? 'Play it myself' : 'Again'}</button>
-          </>
+          </Fragment>
         ) : (
-          <>
+          <Fragment key="open">
             {next && hint < 2 && (
               <button className="button" onClick={state.giveHint} disabled={!ready}>
                 <Lightbulb aria-hidden /> {hint === 0 ? 'Hint' : 'Another hint'}
@@ -120,12 +117,22 @@ export function ExerciseCard({
             )}
             <button className="button" onClick={state.reveal} disabled={!ready}>Show me</button>
             {line.plies.length > 0 && ready && <button className="button" onClick={state.retry}><RotateCcw aria-hidden /> Start over</button>}
-          </>
+          </Fragment>
         )}
       </div>
       {over && <Finders fen={exercise.fen} uci={status === 'solved' ? line.plies[0]!.uci : first.uci} />}
     </div>
   );
+}
+
+/** After a right move the task has changed: what the move did, what the other side answered, and how much is left. */
+function GoingOn({ state: { line, left, alternative, exercise, side }, settled }: { state: ExerciseState; settled: number }) {
+  const { trick } = exercise;
+  const right = left === null ? 'Right.' : alternative ? `That forces checkmate too, in ${moves(left, 'more ')}.` : `Right. Checkmate in ${moves(left, 'more ')}.`;
+  // The other side has not answered yet, so there is time to look.
+  if (settled % 2) return <p className="verdict">{right} {trick?.ply === settled - 1 && !alternative && <Say said={trick.said} />}</p>;
+  const reply = line.plies[settled - 1]!;
+  return <p className="verdict">{right} {COLOR_NAME[opposite(side)]} answered <MoveName move={{ fen: fenAt(line, settled - 1), uci: reply.uci, kind: 'threat' }} />. What now?</p>;
 }
 
 /** What is the matter with a wrong move: the answer to it, or else what it gives away. */
@@ -134,8 +141,8 @@ function whyNot(state: ExerciseState): Said {
   const { uci, why } = state.wrong!;
   const fen = lastFenBefore(state);
   const own = uci === exercise.played && fen === line.startFen;
-  const seen = trouble(fen, uci, why.answer, why.mated);
   const { tried, best } = why.scores ?? {};
+  const seen = trouble(fen, uci, why.answer, why.mated, tried && leadOf(tried, opposite(side)));
   return sentences(
     own ? 'is what you played in the game.' : 'is not it.',
     seen.length ? seen

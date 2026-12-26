@@ -1,9 +1,12 @@
 import { Crown, Eye, Grid2x2, ShieldOff, Siren, StepForward } from 'lucide-react';
 import { useEffect, useId, useMemo, useState, type ReactNode } from 'react';
-import { fenOf, opposite, positionFromFen, turnOf } from '../chess/core.ts';
-import { describeLine, passMove, scan, type Previous, type Scan } from '../chess/tactics.ts';
+import { COLOR_NAME, fenOf, opposite, positionFromFen, turnOf } from '../chess/core.ts';
+import { describeLine } from '../chess/describe.ts';
+import { passMove, scan, type Previous, type Scan } from '../chess/tactics.ts';
 import { liveEngine } from '../engine/browser.ts';
 import type { EngineLine } from '../engine/uci.ts';
+import { pointing } from '../review/explain.ts';
+import { leadOf, mateFor, toWhite } from '../review/score.ts';
 import { useSettings } from '../state/settings.ts';
 import type { Shape } from '../ui/Board.tsx';
 import { letGo } from '../ui/bits.tsx';
@@ -11,13 +14,13 @@ import { MoveName, Say, usePointed, type Said } from '../ui/MoveName.tsx';
 import { changePicture, comesTo, controlPicture, kingPicture, loosePicture, pointAt, type Eyes, type Picture, type Row } from './pictures.ts';
 import { useLook } from './store.ts';
 
-export const LENSES = [
-  { id: 'scan', name: 'Checks first', icon: Eye },
-  { id: 'threat', name: 'Threat', icon: Siren },
-  { id: 'loose', name: 'Loose', icon: ShieldOff },
-  { id: 'control', name: 'Control', icon: Grid2x2 },
-  { id: 'change', name: 'Last move', icon: StepForward },
-  { id: 'king', name: 'Kings', icon: Crown },
+const LENSES = [
+  { id: 'scan', name: 'Checks first', about: 'Every check, capture and threat there is', icon: Eye },
+  { id: 'threat', name: 'Threat', about: 'What the other side wants to do next', icon: Siren },
+  { id: 'loose', name: 'Loose', about: 'What can be taken, and what nobody protects', icon: ShieldOff },
+  { id: 'control', name: 'Control', about: 'Which side has a grip on each square', icon: Grid2x2 },
+  { id: 'change', name: 'Last move', about: 'What the last move changed', icon: StepForward },
+  { id: 'king', name: 'Kings', about: 'Where the kings can still go', icon: Crown },
 ] as const;
 export type Lens = (typeof LENSES)[number]['id'];
 
@@ -90,8 +93,8 @@ export function LookCard({ fen, user, last, quiet = false }: { fen: string; user
   return (
     <div className="card look">
       <div className="lenses" role="radiogroup" aria-label="Ways to look">
-        {lenses.map(({ id, name, icon: Icon }) => (
-          <label key={id} className={lens === id ? 'on' : ''}>
+        {lenses.map(({ id, name, about, icon: Icon }) => (
+          <label key={id} className={lens === id ? 'on' : ''} title={about}>
             <input type="radio" name="lens" checked={lens === id} onChange={() => change({ lens: id })} onClick={letGo} />
             <Icon aria-hidden />
             <span>{name}</span>
@@ -128,7 +131,6 @@ export const Rows = ({ picture: { title, rows } }: { picture: Pick<Picture, 'tit
   </>
 );
 
-const NAME = { white: 'White', black: 'Black' };
 
 /** Checks, captures, attacks: the scan worth doing before every move. */
 function ScanRows({ fen, user, quiet, onShow }: { fen: string; user: Eyes; quiet: boolean; onShow: (shapes: Shape[]) => void }) {
@@ -158,7 +160,7 @@ function ScanRows({ fen, user, quiet, onShow }: { fen: string; user: Eyes; quiet
     <>
       {checked && (
         <p>
-          {user === null ? `${NAME[pos.turn]} is in check and has to answer it.`
+          {user === null ? `${COLOR_NAME[pos.turn]} is in check and has to answer it.`
             : pos.turn === user ? 'You are in check. Move the king, block, or take the attacker.'
             : 'They are in check and have to answer it.'}
         </p>
@@ -166,8 +168,8 @@ function ScanRows({ fen, user, quiet, onShow }: { fen: string; user: Eyes; quiet
       {sides.map(
         (found, i) =>
           found && (
-            <div key={i} className="look-row" role="group" aria-label={user === null ? `The options of ${NAME[i ? opposite(first) : first]}` : i ? 'Their options' : 'Your options'}>
-              <span>{user === null ? NAME[i ? opposite(first) : first] : i ? 'Them' : 'You'}</span>
+            <div key={i} className="look-row" role="group" aria-label={user === null ? `The options of ${COLOR_NAME[i ? opposite(first) : first]}` : i ? 'Their options' : 'Your options'}>
+              <span>{user === null ? COLOR_NAME[i ? opposite(first) : first] : i ? 'Them' : 'You'}</span>
               {kinds.map(({ id, one, many }) => {
                 const moves = found[id];
                 const key = `${i} ${id}`;
@@ -203,7 +205,7 @@ function ScanRows({ fen, user, quiet, onShow }: { fen: string; user: Eyes; quiet
   );
 }
 
-type Found = { fen: string; line: string[]; mate: number | null };
+type Found = { fen: string; line: string[]; mate: number | null; lead: number };
 
 /** What the opponent would like to do, found by letting them move now. */
 function Threat({ fen, user: eyes, last, onShow }: { fen: string; user: Eyes; last: Previous; onShow: (shapes: Shape[]) => void }) {
@@ -219,7 +221,8 @@ function Threat({ fen, user: eyes, last, onShow }: { fen: string; user: Eyes; la
     let shown: string | undefined;
     const show = ({ pv, score }: EngineLine) => {
       shown = pv[0]!;
-      setFound({ fen: view, line: pv, mate: 'mate' in score && score.mate > 0 ? score.mate : null });
+      const [side, white] = [turnOf(view), toWhite(score, turnOf(view))];
+      setFound({ fen: view, line: pv, mate: mateFor(white, side), lead: leadOf(white, side) });
       onShow([{ from: shown.slice(0, 2), to: shown.slice(2, 4), kind: 'threat' }]);
     };
     liveEngine
@@ -237,7 +240,7 @@ function Threat({ fen, user: eyes, last, onShow }: { fen: string; user: Eyes; la
   }, [view]);
 
   let text: ReactNode;
-  const [them, you] = eyes === null ? [NAME[opposite(user)], NAME[user]] : ['they', 'you'];
+  const [them, you] = eyes === null ? [COLOR_NAME[opposite(user)], COLOR_NAME[user]] : ['they', 'you'];
   if (!view)
     text =
       pos.isEnd() ? 'The game is over.'
@@ -247,10 +250,11 @@ function Threat({ fen, user: eyes, last, onShow }: { fen: string; user: Eyes; la
   else if (found?.fen !== view) text = 'Looking at what they want to do';
   else {
     const said: Said = [{ fen: view, uci: found.line[0]!, kind: 'threat' }, '. '];
-    const does = describeLine(view, found.line, pos.turn === user ? null : last);
+    const does = pointing(view, found.line[0]!, describeLine(view, found.line, pos.turn === user ? null : last, found.lead));
     if (found.mate === 1) said.push('That would be checkmate.');
     else if (found.mate) said.push(`It leads to checkmate in ${found.mate} moves.`);
-    else said.push(does ?? `It threatens nothing by force. ${eyes === null ? `${you} is` : 'You are'} free to follow ${eyes === null ? 'a plan' : 'your own plan'}.`);
+    else if (does.length) said.push(...does);
+    else said.push(`It threatens nothing by force. ${eyes === null ? `${you} is` : 'You are'} free to follow ${eyes === null ? 'a plan' : 'your own plan'}.`);
     const start = pos.turn === user ? `If ${them} could move now: ` : eyes === null ? `${them} would like to play ` : 'They would like to play ';
     text = <><Say said={[start]} /><Say said={said} /></>;
   }

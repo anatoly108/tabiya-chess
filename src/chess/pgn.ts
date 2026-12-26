@@ -3,7 +3,7 @@ import { makeSanAndPlay, parseSan } from 'chessops/san';
 import type { Color, NewGame } from '../../shared/types.ts';
 import type { Score } from '../review/score.ts';
 import { parseFen } from 'chessops/fen';
-import { INITIAL_FEN, fenOf, uciOf } from './core.ts';
+import { INITIAL_FEN, fenOf, problemWith, uciOf } from './core.ts';
 import type { GameLine, Ply } from './game.ts';
 
 export type ImportedGame = {
@@ -73,18 +73,18 @@ export function importPgn(text: string): { games: ImportedGame[]; skipped: strin
     const headers = Object.fromEntries(game.headers);
     const white = known(headers['White']) ?? 'White';
     const black = known(headers['Black']) ?? 'Black';
-    const title = `${white} vs ${black}`;
+    // Bare moves come without names.
+    const title = headers['White'] || headers['Black'] ? `${white} vs ${black}: ` : '';
     const variant = (headers['Variant'] ?? '').toLowerCase();
     if (!STANDARD.has(variant)) {
-      skipped.push(`${title}: ${headers['Variant']} is not supported, only standard chess.`);
+      skipped.push(`${title}${headers['Variant']} is not supported, only standard chess.`);
       continue;
     }
-    const start = startingPosition(game.headers);
-    if (start.isErr) {
-      skipped.push(`${title}: the starting position is not valid.`);
+    const pos = startingPosition(game.headers).unwrap((start) => start, () => null);
+    if (!pos || problemWith(fenOf(pos))) {
+      skipped.push(`${title}The starting position is not valid.`);
       continue;
     }
-    const pos = start.unwrap();
     const line: GameLine = { startFen: game.headers.has('FEN') ? fenOf(pos) : INITIAL_FEN, plies: [] };
     const scores: (Score | null)[] = [];
     const remarks: string[] = [];
@@ -105,7 +105,7 @@ export function importPgn(text: string): { games: ImportedGame[]; skipped: strin
       remarks.push(said.map(({ text }) => text).filter(Boolean).join(' '));
     }
     if (!line.plies.length) {
-      skipped.push(problem ? `${title}: ${problem}` : `${title}: there are no moves in it.`);
+      skipped.push(`${title}${problem ?? 'There are no moves in it.'}`);
       continue;
     }
     games.push({

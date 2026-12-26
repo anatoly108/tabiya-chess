@@ -19,6 +19,10 @@ export type Classic = {
   clue?: string;
   /** The patterns to practise that work like the famous move. */
   practise?: string;
+  /** In how many moves the famous move forces checkmate, when that is short enough to play out. */
+  mate?: number;
+  /** How that would have gone, where the loser did not wait for it. */
+  ended?: string[];
   story: string;
   /** What to take into your own games. */
   lesson: string;
@@ -71,6 +75,7 @@ export const CLASSICS: Classic[] = [
     story:
       'A friendly game between two masters. Black goes for pawns with the queen while his king still stands in the middle.',
     lesson: 'Castle early, above all when the centre is open. And look at every double check: it is the strongest kind of check there is.',
+    mate: 3,
     key: '9.',
     from: '7.',
     moves: '1.e4 c6 2.d4 d5 3.Nc3 dxe4 4.Nxe4 Nf6 5.Qd3 e5 6.dxe5 Qa5+ 7.Bd2 Qxe5 8.O-O-O Nxe4 9.Qd8+ Kxd8 10.Bg5+ Kc7 11.Bd8#',
@@ -99,6 +104,7 @@ export const CLASSICS: Classic[] = [
     story:
       'Morphy, 21 years old and the best player in the world, was invited to the Paris opera. In the box, during the performance, the Duke of Brunswick and Count Isouard played against him together. This is the game teachers show first, and for a good reason.',
     lesson: 'Bring out all your pieces before you count pawns. Morphy could have won a pawn on move 8. He took a new piece into the game instead.',
+    mate: 2,
     key: '16.',
     from: '7.',
     moves:
@@ -162,6 +168,7 @@ export const CLASSICS: Classic[] = [
     story:
       'Anderssen was a teacher of mathematics and the best attacking player of his time. Both kings are in danger here, and what counts is who gives check.',
     lesson: 'When your opponent threatens mate, look at your own checks before you defend. A check always comes first.',
+    mate: 4,
     key: '21.',
     from: '17.',
     moves:
@@ -193,6 +200,7 @@ export const CLASSICS: Classic[] = [
     story:
       'Played for fun in a London café, during a break in the first big international tournament. Kieseritzky was so impressed that he sent the moves to his club in Paris, although he had lost.',
     lesson: 'Points only count when the pieces can take part. Black has far more material at the end, and none of it helps his king.',
+    mate: 2,
     key: '22.',
     from: '17.',
     moves:
@@ -706,7 +714,7 @@ export const CLASSICS: Classic[] = [
     moves:
       '1.e4 g6 2.d4 Bg7 3.Nc3 c6 4.Bc4 d6 5.Qf3 e6 6.Nge2 b5 7.Bb3 a5 8.a3 Ba6 9.d5 cxd5 10.exd5 e5 11.Ne4 Qc7 12.c4 bxc4 13.Ba4+ Nd7 14.N2c3 Ke7 15.Nxd6 Qxd6 16.Ne4 Qxd5 17.Bg5+ Ndf6 18.Rd1 Qb7 19.Rd7+ Qxd7 20.Bxd7 h6 21.Qd1 1-0',
     notes: {
-      '10...': 'Ten moves, and eight of them with pawns. Black’s king has nobody around him.',
+      '10...': 'Ten moves, and eight of them with pawns. Both knights are still at home, and Black’s king is in the middle.',
       '13.': 'Check, and the knight that blocks on d7 will be pinned.',
       '15.': 'A knight for the pawn on d6, so that the other one can jump to e4 with a new attack.',
       '16.': 'The queen has to move again. White gains time with every move.',
@@ -841,6 +849,8 @@ export const CLASSICS: Classic[] = [
     story:
       'After twelve games the match was even, so rapid games had to decide. On his 26th birthday Carlsen won the last one with the most beautiful move of the whole match.',
     lesson: 'Your opponent threatens mate? Look at your checks once more, even the silly ones.',
+    mate: 2,
+    ended: ['gxh6', 'Rxf7#'],
     key: '50.',
     from: '45.',
     moves:

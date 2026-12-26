@@ -64,6 +64,18 @@ test('sorts what is on, what comes and what is over, the strongest first', async
   expect(over.map((t) => t.name)).toEqual(['Last week', 'All played']);
 });
 
+test('calls every round by the same name, whatever the organisers call it', async () => {
+  const names = ['Ronda 5', 'Round 5 | Group Phase', '5. Runde', 'Round 5', 'Final | Game 2', 'Tour final', '3 dage'];
+  answers['/aaaaaaaa'] = JSON.stringify({
+    tour: event('aaaaaaaa', 'Village Open', 3, {}).tour,
+    rounds: names.map((name) => round(name, 'over')),
+    group: { name: 'Village', tours: [{ id: 'aaaaaaaa', name: 'Open | Boards 1-4' }] },
+  });
+  const { rounds, parts } = await lichess.tournament('aaaaaaaa');
+  expect(rounds.map((r) => r.name)).toEqual(['Round 5', 'Round 5, Group Phase', 'Round 5', 'Round 5', 'Final, Game 2', 'Tour final', '3 dage']);
+  expect(parts[0]!.name).toBe('Open, Boards 1-4');
+});
+
 test('asks one thing at a time, and nothing twice', async () => {
   answers['/aaaaaaaa'] = JSON.stringify({ tour: event('aaaaaaaa', 'Village Open', 3, {}).tour, rounds: [round('Round 1', 'over'), round('Round 2', 'soon')], group: null });
   answers['/round/bbbbbbbb.pgn'] = roundPgn();

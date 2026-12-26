@@ -1,7 +1,9 @@
 // Openings by heart: when a line comes back, what to learn next, and what the user's games say about it.
 import { describe, expect, it } from 'vitest';
+import { fenAfter, sanOf, turnOf } from '../src/chess/core.ts';
+import { lastFen } from '../src/chess/game.ts';
 import { LESSONS, lessonById } from '../src/data/repertoire.ts';
-import { dueNow, learning, lessonFor, lineOf, otherLesson, sideOf, whereLeft, worthLearning } from '../src/practice/heart.ts';
+import { dueNow, goingOn, learning, lessonFor, lineOf, otherLesson, sideOf, whereLeft, worthLearning } from '../src/practice/heart.ts';
 import { afterRun, comesBack, inDays, type OpeningProgress } from '../src/state/recall.ts';
 import { readGame } from '../src/you/facts.ts';
 import { reviewedGame } from './reviewed.ts';
@@ -37,10 +39,15 @@ describe('when a line comes back', () => {
     expect(inDays(comesBack(once), at('11', '01:30'))).toBe('tomorrow');
   });
 
-  it('asks for what has waited longest first, and not for too much at once', () => {
+  it('is not put off by looking at the line', () => {
+    const known: OpeningProgress = { runs: 4, clean: 2, last: at('05') };
+    expect(afterRun(known, null, at('09'))).toEqual({ ...known, runs: 5 });
+  });
+
+  it('asks for what has waited longest first', () => {
     const known = Object.fromEntries(LESSONS.slice(0, 9).map(({ id }, i) => [id, { runs: 1, clean: i === 0 ? 5 : 1, last: at('02') + i }]));
     const due = dueNow(known, at('20'));
-    expect(due).toHaveLength(6);
+    expect(due).toHaveLength(8);
     expect(due[0]).toBe(LESSONS[1]);
     expect(due).not.toContain(LESSONS[0]);
     expect(learning({ ...known, 'book:Bird Opening': { runs: 1, clean: 0, last: 0 } })).toHaveLength(9);
@@ -50,6 +57,27 @@ describe('when a line comes back', () => {
 describe('what to learn', () => {
   it('has a legal line for every lesson', () => {
     for (const one of LESSONS) expect(lineOf(one).plies.map(({ san }) => san)).toEqual(one.moves);
+  });
+
+  it('says how to go on after every one of them, with moves that can be seen on the board', () => {
+    for (const one of LESSONS) {
+      const end = lastFen(lineOf(one));
+      const said = goingOn(one);
+      const moves = said.flatMap((part) => (typeof part === 'object' && 'uci' in part ? [part] : []));
+      expect(moves.length, one.id).toBeGreaterThan(0);
+      for (const { fen, uci } of moves) expect(() => fenAfter(fen, [uci]), `${one.id} ${uci}`).not.toThrow();
+      // Whoever makes a move, it starts from where the line has ended.
+      const first = moves[0]!;
+      expect(first.fen.split(' ')[0], one.id).toBe(end.split(' ')[0]);
+      // No move is left that the board cannot show.
+      const words = said.flatMap((part) => (typeof part === 'string' ? [part] : [])).join('|');
+      expect(words, one.id).not.toMatch(/[{}…]|\b(?:[KQRBN][a-h]?x?[a-h][1-8]|[a-h]x[a-h][1-8]|O-O)\b/);
+    }
+    // A plan of the other side is made by the other side, and a longer one goes on from move to move.
+    const petrov = goingOn(lesson('play-petrov')).flatMap((part) => (typeof part === 'object' && 'uci' in part ? [part] : []));
+    expect(petrov.map(({ fen, uci, kind }) => [turnOf(fen), sanOf(fen, uci), kind])).toContainEqual(['white', 'c4', 'threat']);
+    const danish = goingOn(lesson('danish')).flatMap((part) => (typeof part === 'object' && 'uci' in part ? [sanOf(part.fen, part.uci)] : []));
+    expect(danish).toEqual(['Bxf3', 'Bxf3', 'Qc4']);
   });
 
   it('finds the lesson for the name of an opening, on the right side', () => {

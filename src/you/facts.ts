@@ -70,7 +70,7 @@ const BOOK = 24;
 export const STAGE = 10;
 
 /** Why a move of the user went wrong, or null when it did not. */
-export function slipAt(line: GameLine, review: Review, ply: number): Slip | null {
+function slipAt(line: GameLine, review: Review, ply: number): Slip | null {
   const move = review.moves[ply]!;
   if (!SLIPS.has(move.label)) return null;
   const { uci } = line.plies[ply]!;

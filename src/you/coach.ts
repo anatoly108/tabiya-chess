@@ -1,7 +1,6 @@
 // What the coach is told about the user's games, and how its answers point back at them.
-import type { Color } from '../../shared/types.ts';
-import { fenAfter, sanLine, sanOf } from '../chess/core.ts';
-import { describe, describeAnswer } from '../chess/tactics.ts';
+import { COLOR_NAME, fenAfter, sanLine, sanOf } from '../chess/core.ts';
+import { describe, describeAnswer } from '../chess/describe.ts';
 import { VIDEOS, lengthOf, urlOf } from '../data/videos.ts';
 import { PATTERNS } from '../practice/patterns.ts';
 import { DRILLS } from '../practice/vision.ts';
@@ -43,13 +42,12 @@ export const EXERCISES: Exercise[] = [
 export const addressOf = ({ game, ply }: Seen) => `game:${game.id.slice(0, 8)}-${ply}`;
 
 const percent = (share: number) => `${Math.round(share * 100)}%`;
-const name = (side: Color) => (side === 'white' ? 'White' : 'Black');
 const date = (day: string | null) => (day?.length === 10 ? new Date(`${day}T12:00:00`).toLocaleDateString('en-GB', { day: 'numeric', month: 'long' }) : 'an unknown day');
 const sentence = (text: string | null) => (text ? ` ${text}` : '');
 
 /** What happened, in the words the app uses for it elsewhere. */
 function momentText({ cause, fen, uci, reply, better, mateIn, game }: Seen): string {
-  const parts = [`${date(game.playedOn)}, playing ${name(game.side)}, move ${fen.split(' ')[5]}, a game the student ${game.result === 'open' ? 'did not finish' : game.result === 'drawn' ? 'drew' : game.result}. Played ${sanOf(fen, uci)}.`];
+  const parts = [`${date(game.playedOn)}, playing ${COLOR_NAME[game.side]}, move ${fen.split(' ')[5]}, a game the student ${game.result === 'open' ? 'did not finish' : game.result === 'drawn' ? 'drew' : game.result}. Played ${sanOf(fen, uci)}.`];
   const mate = mateIn ? ` It forces checkmate in ${mateIn}.` : '';
   if (isTheirs(cause) && reply[0]) {
     const after = fenAfter(fen, [uci]);
@@ -107,7 +105,7 @@ export function notesOn(report: Report, own: readonly Exercise[], practised: str
       const { name: family, side, afterTen, games: count } = opening;
       const slips = causes.flatMap((cause) => cause.slips).filter(({ game }) => game.side === side && game.opening && familyOf(game.opening) === family);
       const worst = distinct([...slips].sort((a, b) => b.cost - a.cost)).slice(0, 3);
-      return `- ${name(side)}, ${family}: ${resultOf(opening)}${afterTen === null ? '' : `, ${Math.round(afterTen)}% after ten moves`}.${count >= 3 && worst.length ? ` What cost the most there: ${worst.map((slip) => `${point(slip)} (${ADVICE[slip.cause].name.toLowerCase()})`).join(', ')}.` : ''}`;
+      return `- ${COLOR_NAME[side]}, ${family}: ${resultOf(opening)}${afterTen === null ? '' : `, ${Math.round(afterTen)}% after ten moves`}.${count >= 3 && worst.length ? ` What cost the most there: ${worst.map((slip) => `${point(slip)} (${ADVICE[slip.cause].name.toLowerCase()})`).join(', ')}.` : ''}`;
     }),
     openings.length > often.length ? `- Openings that came up only once: ${openings.length - often.length}.` : '',
   ];
@@ -132,7 +130,7 @@ export function questionsOn({ openings, next }: Pick<Report, 'openings' | 'next'
     .sort((a, b) => b.lost - a.lost)[0];
   return [
     'What should I work on this week?',
-    ...(hard ? [`Why do I lose so often with the ${hard.name} as ${name(hard.side)}?`] : []),
+    ...(hard ? [`Why do I lose so often with the ${hard.name} as ${COLOR_NAME[hard.side]}?`] : []),
     `What is still missing for a rating of ${next.rating}?`,
     'What do I do well already?',
   ];

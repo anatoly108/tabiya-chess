@@ -1,7 +1,7 @@
 // The pictures on the page about the user's own chess. One colour carries the data, grey is for comparison.
 import { useRef, useState, type CSSProperties, type KeyboardEvent, type PointerEvent } from 'react';
 import { OUTCOME } from '../games/outcome.ts';
-import { navigate } from '../state/router.ts';
+import { navigate, useChoice } from '../state/router.ts';
 import { Segmented, dayOf, dayWithin } from '../ui/bits.tsx';
 import { HABIT_NAMES } from './advice.ts';
 import type { GameFacts } from './facts.ts';
@@ -11,7 +11,7 @@ type Measure = 'accuracy' | 'rating';
 type Scale = { from: number; to: number; ticks: number[] };
 
 /** Round numbers around the values, four or five of them. */
-export function scaleFor(values: readonly number[]): Scale {
+function scaleFor(values: readonly number[]): Scale {
   const low = Math.min(...values);
   const high = Math.max(...values);
   const step = [10, 25, 50, 100, 200, 500].find((size) => Math.ceil(high / size) - Math.floor(low / size) <= 4) ?? 1000;
@@ -21,7 +21,7 @@ export function scaleFor(values: readonly number[]): Scale {
 }
 
 /** The average of up to ten games, ending with each one. It starts once there are five. */
-export const averages = (values: readonly number[]): (number | null)[] =>
+const averages = (values: readonly number[]): (number | null)[] =>
   values.map((_, i) => {
     const some = values.slice(Math.max(0, i - 9), i + 1);
     return some.length < 5 ? null : some.reduce((sum, value) => sum + value, 0) / some.length;
@@ -33,9 +33,9 @@ const PERCENT: Scale = { from: 0, to: 100, ticks: [0, 25, 50, 75, 100] };
 export function GameByGame({ games }: { games: GameFacts[] }) {
   const lists: Record<Measure, GameFacts[]> = { accuracy: games.filter((game) => game.accuracy !== null), rating: ratedOf(games) };
   const measures = (['accuracy', 'rating'] as const).filter((m) => lists[m].length >= 3);
-  const [measure, setMeasure] = useState<Measure>('accuracy');
+  const [measure, setMeasure] = useChoice<Measure>('chart');
   const [at, setAt] = useState<number | null>(null);
-  const shown = measures.includes(measure) ? measure : measures[0];
+  const shown = measures.find((m) => m === measure) ?? measures[0];
   if (!shown) return null;
   const list = lists[shown];
   const values = list.map((game) => game[shown]!);

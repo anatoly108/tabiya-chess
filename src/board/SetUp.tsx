@@ -1,10 +1,10 @@
 import { ArrowLeft, Eraser, Hand } from 'lucide-react';
 import { useRef, useState } from 'react';
-import { INITIAL_FEN, turnOf, type Color, type Role } from '../chess/core.ts';
+import { INITIAL_FEN, problemWith, turnOf, type Color, type Role } from '../chess/core.ts';
 import { PieceIcon } from '../ui/Board.tsx';
 import { Segmented } from '../ui/bits.tsx';
 import { EditBoard, type EditHandle, type Tool } from './EditBoard.tsx';
-import { fenOfSetup, problemWith, wholeFen } from './lines.ts';
+import { fenOfSetup, wholeFen } from './lines.ts';
 
 const ROLES: Role[] = ['king', 'queen', 'rook', 'bishop', 'knight', 'pawn'];
 const EMPTY = '8/8/8/8/8/8/8/8';

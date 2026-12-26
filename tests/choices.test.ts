@@ -1,11 +1,10 @@
 import { describe, expect, it } from 'vitest';
-import { INITIAL_FEN, fenAfter, legalMoves, positionFromFen, sanOf } from '../src/chess/core.ts';
+import { INITIAL_FEN, fenAfter, legalMoves, positionFromFen } from '../src/chess/core.ts';
 import type { HumanView } from '../src/engine/maia.ts';
 import type { Label } from '../src/review/analyse.ts';
 import { RATINGS, aboutMove, arrowsFor, choicesFrom, shareAt, storyOf, usualFrom, verdictOn, type Choice } from '../src/review/choices.ts';
-import type { Said } from '../src/ui/MoveName.tsx';
+import { wordsOf as words } from './helpers.ts';
 
-const words = (said: Said) => said.map((part) => (typeof part === 'string' ? part : 'uci' in part ? sanOf(part.fen, part.uci) : part.text)).join('');
 
 /** People who like a move more or less from one rating to the next. What is left goes to the other moves. */
 function views(fen: string, liked: Record<string, (rating: number) => number>): HumanView[] {
@@ -58,9 +57,18 @@ describe('what a move is worth next to the best one', () => {
     // Lost either way, but one of them loses at once.
     [{ cp: -900 }, { mate: -1 }, 'mistake'],
   ] as const)('%o against %o is %s', (best, score, label) => {
-    expect(verdictOn(best, score, 'white')).toBe(label);
+    expect(verdictOn(INITIAL_FEN, { score: best, line: ['e2e4'] }, { score, line: ['g1f3'] })).toBe(label);
     const turned = (s: { cp: number } | { mate: number }) => ('cp' in s ? { cp: -s.cp } : { mate: -s.mate });
-    expect(verdictOn(turned(best), turned(score), 'black')).toBe(label);
+    expect(verdictOn(fenAfter(INITIAL_FEN, ['e2e4']), { score: turned(best), line: ['e7e5'] }, { score: turned(score), line: ['g8f6'] })).toBe(label);
+  });
+
+  it('does not praise a move that loses the queen, even when it hardly matters any more', () => {
+    // White has long lost, and gives the queen for a knight as well.
+    const fen = 'r1b2rk1/1pp1npbp/5np1/p7/2BQ1P2/N1Pp1N1P/PP3K2/R1B4q w - - 4 16';
+    const [best, made] = [{ score: { cp: -760 }, line: ['d4e3'] }, { score: { cp: -1100 }, line: ['d4f6', 'g7f6'] }];
+    const verdict = verdictOn(fen, best, made);
+    expect(verdict).toBe('inaccuracy');
+    expect(words(aboutMove(fen, 'd4f6', made, verdict, best, null))).toBe('Black can answer Bxf6. Takes back on f6 and comes out ahead: the queen for a knight. It hardly changes who is winning, but it was avoidable.');
   });
 });
 
@@ -70,14 +78,14 @@ const WAYWARD = fenAfter(INITIAL_FEN, ['e2e4', 'e7e5', 'd1h5']);
 describe('what there is to say', () => {
   it('says what a good move does, and what is wrong with a bad one', () => {
     const about = (uci: string, line: string[], score: { cp: number } | { mate: number }, verdict: Label) =>
-      words(aboutMove(WAYWARD, uci, { score, line: [uci, ...line] }, verdict, 'black', null));
+      words(aboutMove(WAYWARD, uci, { score, line: [uci, ...line] }, verdict, null, null));
     expect(about('b8c6', ['f1c4'], { cp: 0 }, 'best')).toBe('Brings the knight into the game and protects the pawn on e5.');
     expect(about('g7g6', ['h5e5', 'f8e7', 'e5h8'], { cp: 500 }, 'blunder')).toBe('White can answer Qxe5+. Wins the pawn on e5 with check. It also attacks the rook on h8.');
     expect(about('e8e7', ['h5e5'], { mate: 1 }, 'blunder')).toBe('It allows Qxe5#, checkmate.');
   });
 
   it('announces a forced checkmate', () => {
-    expect(words(aboutMove(WAYWARD, 'b8c6', { score: { mate: -3 }, line: ['b8c6'] }, 'best', 'black', null))).toBe('Forces checkmate in 3.');
+    expect(words(aboutMove(WAYWARD, 'b8c6', { score: { mate: -3 }, line: ['b8c6'] }, 'best', null, null))).toBe('Forces checkmate in 3.');
   });
 
   const verdicts: Record<string, Label> = { b8c6: 'best', g7g6: 'blunder', e8e7: 'blunder' };

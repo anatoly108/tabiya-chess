@@ -1,7 +1,7 @@
 import { Telescope } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { create } from 'zustand';
-import { turnOf } from '../chess/core.ts';
+import { COLOR_NAME, turnOf } from '../chess/core.ts';
 import type { Previous } from '../chess/tactics.ts';
 import { THREADS, liveEngine } from '../engine/browser.ts';
 import type { HumanView } from '../engine/maia.ts';
@@ -12,8 +12,8 @@ import { myRating } from '../rivals/store.ts';
 import { Glyph } from '../ui/labels.tsx';
 import { MoveButton, Say } from '../ui/MoveName.tsx';
 import { finished, type Label } from './analyse.ts';
-import { HIGHEST, LOWEST, RATINGS, aboutMove, arrowsFor, choicesFrom, isGood, outOf100, storyOf, verdictOn, type Played, type Worth } from './choices.ts';
-import { toWhite } from './score.ts';
+import { HIGHEST, LOWEST, RATINGS, aboutMove, arrowsFor, choicesFrom, isGood, outOf100, storyOf, verdictOn, type Played } from './choices.ts';
+import { toWhite, type Worth } from './score.ts';
 
 type Props = {
   fen: string;
@@ -65,9 +65,11 @@ function Decision({ fen, previous, played, best, onTry, children }: Props) {
     const place = ({ uci }: { uci: string }) => (compared.order.indexOf(uci) + 1 || 99);
     return {
       rows: [...choices].sort((a, b) => place(a) - place(b)),
-      verdicts: Object.fromEntries(choices.flatMap(({ uci }) => (compared.worth[uci] ? [[uci, verdictOn(top.score, compared.worth[uci].score, side)]] : []))),
+      verdicts: Object.fromEntries(choices.flatMap(({ uci }) => (compared.worth[uci] ? [[uci, verdictOn(fen, top, compared.worth[uci], previous)]] : []))),
     };
-  }, [choices, compared, side]);
+    // The move before is the same one as long as the position is.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [choices, compared, fen]);
 
   const picture = useMemo(() => ({ squares: {}, shapes: rows ? arrowsFor(rows, verdicts, rating) : [] }), [rows, verdicts, rating]);
   usePicture(fen, picture);
@@ -86,7 +88,7 @@ function Decision({ fen, previous, played, best, onTry, children }: Props) {
   return (
     <div className="card choices">
       <div className="choices-head">
-        <h3><span className={`disc ${side}`} aria-hidden /> {side === 'white' ? 'White' : 'Black'} to move</h3>
+        <h3><span className={`disc ${side}`} aria-hidden /> {COLOR_NAME[side]} to move</h3>
         {children}
       </div>
       <div className="choices-rating">
@@ -122,7 +124,7 @@ function Decision({ fen, previous, played, best, onTry, children }: Props) {
                     <span className="share" aria-hidden><i style={{ width: `${count}%` }} /></span>
                     <span className="percent">{count}<small>%</small></span>
                   </MoveButton>
-                  {verdict && <About fen={fen} uci={uci} worth={compared!.worth[uci]!} verdict={verdict} previous={previous} />}
+                  {verdict && <About fen={fen} uci={uci} worth={compared!.worth[uci]!} verdict={verdict} best={compared!.worth[compared!.order[0]!]!} previous={previous} />}
                 </li>
               );
             })}
@@ -149,8 +151,8 @@ function Decision({ fen, previous, played, best, onTry, children }: Props) {
 /** Engines count the moves of each side one by one. People count both together. */
 const inMoves = (depth: number) => `${Math.ceil(depth / 2)} moves ahead`;
 
-function About({ fen, uci, worth, verdict, previous }: { fen: string; uci: string; worth: Worth; verdict: Label; previous: Previous }) {
-  const said = useMemo(() => aboutMove(fen, uci, worth, verdict, turnOf(fen), previous), [fen, uci, worth, verdict, previous]);
+function About({ fen, uci, worth, verdict, best, previous }: { fen: string; uci: string; worth: Worth; verdict: Label; best: Worth; previous: Previous }) {
+  const said = useMemo(() => aboutMove(fen, uci, worth, verdict, best, previous), [fen, uci, worth, verdict, best, previous]);
   return said.length ? <p><Say said={said} /></p> : null;
 }
 

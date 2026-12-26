@@ -1,14 +1,12 @@
 // What is said about a move. Every position comes from a real game, and what went wrong with it once is in the test.
 import { describe, expect, it } from 'vitest';
-import { sanOf } from '../src/chess/core.ts';
 import { extend, newLine } from '../src/chess/game.ts';
-import { describe as inWords } from '../src/chess/tactics.ts';
+import { describe as inWords } from '../src/chess/describe.ts';
 import { judgeGame, type PositionEval } from '../src/review/analyse.ts';
 import { explain, trouble } from '../src/review/explain.ts';
 import type { Score } from '../src/review/score.ts';
-import type { Said } from '../src/ui/MoveName.tsx';
+import { wordsOf as words } from './helpers.ts';
 
-const words = (said: Said) => said.map((part) => (typeof part === 'string' ? part : 'uci' in part ? sanOf(part.fen, part.uci) : part.text)).join('');
 /** A move with the best play after it, as the engine gives it. */
 const move = (fen: string, line: string) => inWords(fen, line.split(' '));
 
@@ -48,12 +46,12 @@ describe('a move that hardly changes who is winning', () => {
 
   it('still says that it gives the queen away', () => {
     expect(said('r2k1Q2/ppp3p1/2nn2Np/2q1p3/2p5/1P6/P1PP1PPP/RNB2RK1 b - - 0 13', 'd6e8', [{ cp: 1104 }, 'd8d7 f8g7 d7c8 c1a3'], [{ cp: 1440 }, 'f8c5 e8d6 c1a3 e5e4']))
-      .toBe('excellent: White can answer Qxc5. Wins the queen on c5. It hardly changes who is winning, but it was avoidable.');
+      .toBe('inaccuracy: White can answer Qxc5. Wins the queen on c5. It hardly changes who is winning, but it was avoidable. Better was Kd7. Uncovers an attack on the queen on f8.');
   });
 
   it('and that there was a queen to take', () => {
     // The knight that takes the queen is taken back on a5, and the bishop takes the queen on f4.
     expect(said('5k2/r7/p1np3p/3Np1p1/4Pqb1/1P1P4/1PPQ1PP1/R1B2RK1 w - - 3 21', 'd2a5', [{ cp: 1002 }, 'd5f4 g5f4 f2f3 g4e6 c2c3 e6b3 g1f2 f8g7'], [{ cp: 821 }, 'c6a5 c1f4 g5f4 f2f3 g4h3 a1a5 a7g7 f1f2']))
-      .toBe('good: Offers the queen on a5. There was more: Nxf4. Wins the queen on f4 for a knight.');
+      .toBe('good: Offers the queen on a5. The material comes back within a few moves. There was more: Nxf4. Wins the queen on f4 for a knight.');
   });
 });

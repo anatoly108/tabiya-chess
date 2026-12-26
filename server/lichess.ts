@@ -108,8 +108,17 @@ function roundOf(r: z.infer<typeof round>): TournamentRound {
   const state = stateOf(r);
   if (state !== 'over') over.delete(r.id);
   else if (!over.has(r.id)) over.set(r.id, Date.now());
-  return { id: r.id, name: r.name.trim(), state, startsAt: r.startsAt ?? null };
+  return { id: r.id, name: plain(r.name), state, startsAt: r.startsAt ?? null };
 }
+
+const ROUND = 'ronda|rodada|runde|ronde|runda|rond|turno|kolo|tur|тур|раунд';
+/** Names come from organisers all over the world: "Ronda 5" is round 5, and bars between the parts become commas. */
+const plain = (name: string): string =>
+  name
+    .trim()
+    .replace(/\s*\|\s*/g, ', ')
+    .replace(new RegExp(`^(?:${ROUND})\\s*(\\d+)`, 'i'), 'Round $1')
+    .replace(new RegExp(`^(\\d+)\\.?\\s*(?:${ROUND})(?![\\p{L}])`, 'iu'), 'Round $1');
 
 const describe = (t: z.infer<typeof tour>): Omit<Tournament, 'round' | 'next'> => ({
   id: t.id,
@@ -158,7 +167,7 @@ const id = z.string().regex(/^[A-Za-z0-9]{8}$/);
 export async function tournament(name: string): Promise<TournamentPage> {
   const body = await get(`/${id.parse(name)}`, (said) => (said.includes('"ongoing":true') ? MINUTE : 5 * MINUTE));
   const { tour: t, rounds, group } = read(page, body);
-  return { ...describe(t), rounds: rounds.map(roundOf), parts: group?.tours.map(({ id, name }) => ({ id, name })) ?? [] };
+  return { ...describe(t), rounds: rounds.map(roundOf), parts: group?.tours.map(({ id, name }) => ({ id, name: plain(name) })) ?? [] };
 }
 
 /** Every game of a round as PGN, with clocks and what Stockfish thought of each position. */

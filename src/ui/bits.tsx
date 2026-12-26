@@ -163,11 +163,11 @@ export function Questions() {
   );
 }
 
-type Toast = { id: number; text: string; bad: boolean };
+type Toast = { id: number; text: string; /** Null when it is neither good news nor bad. */ bad: boolean | null };
 const useToasts = create<{ toasts: Toast[] }>(() => ({ toasts: [] }));
 let nextToast = 1;
 
-export function toast(text: string, bad = false) {
+export function toast(text: string, bad: boolean | null = false) {
   const id = nextToast++;
   useToasts.setState((s) => ({ toasts: [...s.toasts.slice(-2), { id, text, bad }] }));
   setTimeout(() => useToasts.setState((s) => ({ toasts: s.toasts.filter((t) => t.id !== id) })), bad ? 7000 : 3200);
@@ -179,7 +179,7 @@ export function Toasts() {
     <div className="toasts" role="status">
       {toasts.map((t) => (
         <p key={t.id} className={t.bad ? 'bad' : ''}>
-          {t.bad ? <X aria-hidden /> : <Check aria-hidden />}
+          {t.bad ? <X aria-hidden /> : t.bad === false && <Check aria-hidden />}
           {t.text}
         </p>
       ))}
@@ -233,7 +233,7 @@ export function useKeys(handler: (event: KeyboardEvent) => void) {
   useEffect(() => {
     const listen = (event: KeyboardEvent) => {
       const target = event.target as HTMLElement;
-      if (event.metaKey || event.ctrlKey || event.altKey) return;
+      if (event.defaultPrevented || event.metaKey || event.ctrlKey || event.altKey) return;
       if (target.closest('input:not([type=radio]):not([type=checkbox]), textarea, select, dialog')) return;
       // Arrow keys belong to a group of choices while it has the focus.
       if (event.key.startsWith('Arrow') && target.matches('input[type=radio], [role=tab]')) return;

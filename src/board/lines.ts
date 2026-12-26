@@ -1,9 +1,8 @@
 // The free board: lines of moves from one position. Going back and playing something else starts
 // another line, and the ones before stay.
-import { Chess, IllegalSetup } from 'chessops/chess';
-import { makeFen, parseBoardFen, parseFen } from 'chessops/fen';
+import { makeFen, parseBoardFen } from 'chessops/fen';
 import { SquareSet } from 'chessops/squareSet';
-import { INITIAL_FEN, type Color } from '../chess/core.ts';
+import { INITIAL_FEN, fenOf, positionFromFen, problemWith, type Color } from '../chess/core.ts';
 import { extend, fenAt, makePly, newLine, type GameLine, type Ply } from '../chess/game.ts';
 
 export type FreeBoard = {
@@ -36,6 +35,10 @@ export function played(board: FreeBoard, uci: string): FreeBoard | null {
   };
 }
 
+/** Makes several moves from the start. Whatever was tried before stays. */
+export const walked = (board: FreeBoard, moves: readonly string[]): FreeBoard =>
+  moves.reduce<FreeBoard>((now, uci) => played(now, uci) ?? now, { ...board, ply: 0 });
+
 /** Puts one of the other lines on the board, after `ply` of its moves. */
 export function switched(board: FreeBoard, other: Ply[], ply: number): FreeBoard {
   const { line, others } = board;
@@ -64,7 +67,7 @@ export const saved = ({ line, ply, others }: FreeBoard): Saved => ({
 export function restored({ fen, moves, ply, others }: Saved): FreeBoard | null {
   if (problemWith(fen)) return null;
   const line = extend(newLine(fen), moves);
-  return { line, ply: Math.max(0, Math.min(line.plies.length, ply)), others: others.map((ucis) => extend(newLine(fen), ucis).plies).filter((plies) => plies.length) };
+  return { line, ply: Math.max(0, Math.min(line.plies.length, ply || 0)), others: others.map((ucis) => extend(newLine(fen), ucis).plies).filter((plies) => plies.length) };
 }
 
 /** The address of the free board with a position on it, and the moves that were made from there. */
@@ -77,18 +80,23 @@ export function boardLink(line: GameLine, ply = line.plies.length): string {
 }
 
 export function fromLink(search: URLSearchParams): Saved | null {
-  const [fen, moves] = [search.get('fen'), search.get('moves')];
-  if (fen === null && moves === null) return null;
+  const [fen, moves, ply] = ['fen', 'moves', 'ply'].map((name) => search.get(name));
+  if (fen == null && moves == null) return null;
   const list = moves ? moves.split('.') : [];
-  return { fen: fen ? wholeFen(fen) : INITIAL_FEN, moves: list, ply: Number(search.get('ply') ?? list.length), others: [] };
+  return { fen: fen ? wholeFen(fen) : INITIAL_FEN, moves: list, ply: ply && /^\d+$/.test(ply) ? Number(ply) : list.length, others: [] };
 }
 
 // ---- Positions set up by hand ----------------------------------------------------------------------
 
-/** Often only the first part of a FEN is copied. The rest is filled in as well as it can be. */
+/**
+ * Often only the first part of a FEN is copied. The rest is filled in as well as it can be, and what
+ * cannot be, such as a pawn to be taken in passing that is not there, is left out.
+ */
 export function wholeFen(text: string): string {
   const [board = '', turn = 'w', castling, ...rest] = text.trim().split(/\s+/);
-  return castling === undefined ? fenOfSetup(board, turn === 'b' ? 'black' : 'white') : [board, turn, castling, ...rest].join(' ');
+  if (castling === undefined) return fenOfSetup(board, turn === 'b' ? 'black' : 'white');
+  const fen = [board, turn, castling, ...rest].join(' ');
+  return problemWith(fen) ? fen : fenOf(positionFromFen(fen));
 }
 
 /** A position from its pieces and the side to move. Kings and rooks that stand at home may castle. */
@@ -103,32 +111,4 @@ export function fenOfSetup(placement: string, turn: Color): string {
     return [a, h].reduce((sum, corner) => (rooks.has(corner) ? sum.with(corner) : sum), rights);
   }, SquareSet.empty());
   return makeFen({ board: value, pockets: undefined, turn, castlingRights, epSquare: undefined, remainingChecks: undefined, halfmoves: 0, fullmoves: 1 });
-}
-
-/** Why no game can go on from a position, in words, or null when one can. */
-export function problemWith(fen: string): string | null {
-  const setup = parseFen(fen);
-  if (setup.isErr) return 'This is not a position I can read.';
-  const { board, turn } = setup.value;
-  const problem = Chess.fromSetup(setup.value).unwrap(() => null, (error) => error.message);
-  const kings = (color: Color) => board.pieces(color, 'king').size();
-  switch (problem) {
-    case null:
-      return null;
-    case IllegalSetup.Empty:
-      return 'The board is empty.';
-    case IllegalSetup.Kings: {
-      const color = kings('white') === 1 ? 'black' : 'white';
-      const name = color === 'white' ? 'White' : 'Black';
-      return kings(color) ? `${name} has more than one king.` : `${name} has no king.`;
-    }
-    case IllegalSetup.PawnsOnBackrank:
-      return 'A pawn cannot stand on the first or the last row.';
-    case IllegalSetup.OppositeCheck: {
-      const [now, them] = turn === 'white' ? ['White', 'Black'] : ['Black', 'White'];
-      return `${them} is in check, so it cannot be ${now}’s move.`;
-    }
-    default:
-      return 'This position cannot come up in a game.';
-  }
 }

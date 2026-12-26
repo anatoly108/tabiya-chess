@@ -6,6 +6,8 @@ export type MatePattern = {
   id: string;
   name: string;
   idea: string;
+  /** The idea as it looks in real games, where the example's own words would not always fit. */
+  anywhere?: string;
   /** When to think of it in a real game. */
   remember: string;
   fen: string;
@@ -30,6 +32,7 @@ export const MATE_GROUPS: { name: string; about: string; mates: MatePattern[] }[
         id: 'ladderMate',
         name: 'The ladder',
         idea: 'Two rooks, or a rook and the queen, climb like feet on a ladder. One guards a rank, the other gives check on the next one.',
+        anywhere: 'Two rooks, or a rook and the queen, work side by side. One guards the line next to the king, the other gives check on the king’s own line.',
         remember: 'You do not need your king for this. When their king comes close to a rook, take that rook to the far side of the board and go on.',
         fen: '7k/R7/1R6/8/8/8/8/6K1 w - - 0 1',
         solution: ['b6b8'],
@@ -46,6 +49,7 @@ export const MATE_GROUPS: { name: string; about: string; mates: MatePattern[] }[
         id: 'scholarsMate',
         name: 'The f7 square',
         idea: 'Before Black castles, only the king protects f7. Queen and bishop meet there.',
+        anywhere: 'The king has not castled, and only the king protects the square next to it: f7 against Black, f2 against White. The queen lands there, and a friend protects her.',
         remember: 'Count who attacks f7 and who protects it. Your own weak square is f2. Castling ends the danger.',
         fen: 'r1bqkb1r/pppp1ppp/2n2n2/4p2Q/2B1P3/8/PPPP1PPP/RNB1K1NR w KQkq - 4 4',
         solution: ['h5f7'],
@@ -68,6 +72,7 @@ export const MATE_GROUPS: { name: string; about: string; mates: MatePattern[] }[
         id: 'epauletteMate',
         name: 'Epaulettes',
         idea: 'The king stands between two of its own pieces, like the shoulders of a uniform. The queen checks from two squares away.',
+        anywhere: 'The king stands between two of its own pieces, like the shoulders of a uniform. One check by the queen from the open side is enough.',
         remember: 'A king with its own pieces on both sides needs only one check from the front.',
         fen: '3rkr2/p6p/8/8/8/7Q/5PPP/6K1 w - - 0 1',
         solution: ['h3e6'],
@@ -92,6 +97,7 @@ export const MATE_GROUPS: { name: string; about: string; mates: MatePattern[] }[
         id: 'killBoxMate',
         name: 'The box',
         idea: 'The rook checks from right beside the king. The queen protects the rook and closes the rest of the box.',
+        anywhere: 'Rook and queen close a box around the king. One gives check, the other protects it and takes the ways out.',
         remember: 'Your queen is two squares from their king: look for a rook check right beside the king, on a square she protects.',
         fen: '4k3/8/5Q2/8/8/8/5PPP/3R2K1 w - - 0 1',
         solution: ['d1d8'],
@@ -122,6 +128,7 @@ export const MATE_GROUPS: { name: string; about: string; mates: MatePattern[] }[
         id: 'operaMate',
         name: 'Opera mate',
         idea: 'The rook gives check on the back rank, and a bishop protects it from far away. This is how Morphy’s game at the opera ended.',
+        anywhere: 'The rook gives check from right beside the king, and a bishop protects it from far away.',
         remember: 'A king in the middle, an open file and a bishop that looks at d8 or e8: that is all it takes.',
         fen: '4k3/5p2/8/6B1/8/8/5PPP/3R2K1 w - - 0 1',
         solution: ['d1d8'],
@@ -130,6 +137,7 @@ export const MATE_GROUPS: { name: string; about: string; mates: MatePattern[] }[
         id: 'anastasiaMate',
         name: 'Anastasia’s mate',
         idea: 'The knight on e7 covers g8 and g6. The rook gives check on the edge of the board.',
+        anywhere: 'A knight takes two squares away from a king on the edge. A rook or the queen gives check along that edge.',
         remember: 'A knight on e7 with check pushes the king to h8 or h7. Then open the h-file, even if it costs a piece.',
         fen: '5r2/4Nppk/8/3R4/8/8/5PPP/6K1 w - - 0 1',
         solution: ['d5h5'],
@@ -154,6 +162,7 @@ export const MATE_GROUPS: { name: string; about: string; mates: MatePattern[] }[
         id: 'vukovicMate',
         name: 'Vukovic’s mate',
         idea: 'The rook stands right in front of a king on the edge, and something protects it. The knight covers the squares left and right.',
+        anywhere: 'The rook gives check from right beside the king, and something protects it. A knight takes the ways out.',
         remember: 'A knight two squares in front of a king on the edge covers both squares beside it.',
         fen: '4k3/R7/3PN3/8/8/8/5PPP/6K1 w - - 0 1',
         solution: ['a7e7'],
@@ -162,6 +171,7 @@ export const MATE_GROUPS: { name: string; about: string; mates: MatePattern[] }[
         id: 'morphysMate',
         name: 'Morphy’s mate',
         idea: 'The rook owns the g-file, so the king cannot leave the corner. The bishop gives check on the long diagonal.',
+        anywhere: 'A rook or the queen owns the line next to the king, so the king cannot cross it. The bishop gives check.',
         remember: 'When the g-file opens in front of their king, a rook there and a bishop on the long diagonal work together.',
         fen: 'r6k/pp5p/8/8/8/8/5P1P/2B2KR1 w - - 0 1',
         solution: ['c1b2'],
@@ -170,6 +180,7 @@ export const MATE_GROUPS: { name: string; about: string; mates: MatePattern[] }[
         id: 'pillsburysMate',
         name: 'Pillsbury’s mate',
         idea: 'The same two pieces the other way round. The bishop covers the corner, and the rook gives check on the g-file.',
+        anywhere: 'A bishop takes the way out, and the rook gives check.',
         remember: 'With a bishop on f6 in front of a castled king, any check on the g-file may be mate.',
         fen: '5rk1/5p1p/5B2/8/8/R7/5P1P/6K1 w - - 0 1',
         solution: ['a3g3'],
@@ -178,6 +189,7 @@ export const MATE_GROUPS: { name: string; about: string; mates: MatePattern[] }[
         id: 'cornerMate',
         name: 'Corner mate',
         idea: 'The rook owns the g-file, and the king sits in the corner behind its pawn. The knight hops in with check.',
+        anywhere: 'A rook or the queen owns the line next to the king, so the king cannot cross it. The knight hops in with check.',
         remember: 'The king is in the corner and cannot move, so look at every check. Look at your knights first.',
         fen: '7k/7p/8/4N3/8/8/5P1P/5KR1 w - - 0 1',
         solution: ['e5f7'],
@@ -186,6 +198,7 @@ export const MATE_GROUPS: { name: string; about: string; mates: MatePattern[] }[
         id: 'blindSwineMate',
         name: 'Two rooks on the seventh',
         idea: 'Both rooks stand right in front of the king and protect each other. Its own rook takes the last square.',
+        anywhere: 'Two rooks stand side by side and protect each other. One of them gives check from right beside the king.',
         remember: 'Two rooks on the seventh rank eat everything on it. If they find the king there too, it is mate.',
         fen: '5rk1/1R5R/8/8/8/8/5PPP/6K1 w - - 0 1',
         solution: ['b7g7'],
@@ -208,6 +221,7 @@ export const MATE_GROUPS: { name: string; about: string; mates: MatePattern[] }[
         id: 'doubleBishopMate',
         name: 'Two bishops side by side',
         idea: 'Two diagonals next to each other, and a king in the corner with its own pawn in the way.',
+        anywhere: 'Two bishops on diagonals next to each other. One takes the way out, the other gives check.',
         remember: 'Both bishops point at their castled king: look at every way to open those diagonals.',
         fen: '7k/7p/8/8/2B5/8/5PPP/2B3K1 w - - 0 1',
         solution: ['c1b2'],

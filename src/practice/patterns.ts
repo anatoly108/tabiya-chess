@@ -1,6 +1,7 @@
 import { fenAfter, positionFromFen } from '../chess/core.ts';
 import { MATES } from '../data/mates.ts';
 import type { Exercise } from './exercise.ts';
+import { trickIn } from './trick.ts';
 
 export type Pattern = {
   id: string;
@@ -30,7 +31,9 @@ export const patternById = (id: string): Pattern | null => {
   const known = PATTERNS.find((p) => p.id === id);
   if (known) return known;
   const mate = MATES.find((m) => m.id === id);
-  return mate ? { id, name: mate.name, idea: mate.idea, task: `${mate.idea} Find this checkmate.`, mate: 'any' } : null;
+  if (!mate) return null;
+  const { name, idea, anywhere = idea } = mate;
+  return { id, name, idea: anywhere, task: `${anywhere} Find this checkmate.`, mate: 'any' };
 };
 
 export type Puzzle = [id: string, fen: string, moves: string, rating: number];
@@ -42,7 +45,7 @@ export const loadPuzzles = () =>
 /** Moves the user has to find in a puzzle, whose first move is the opponent's. */
 export const lengthOf = ([, , moves]: Puzzle) => moves.split(' ').length / 2;
 
-export function puzzleExercise(puzzle: Puzzle): Exercise {
+export function puzzleExercise(puzzle: Puzzle, pattern = ''): Exercise {
   const [id, fen, moves] = puzzle;
   const [lead, ...solution] = moves.split(' ') as [string, ...string[]];
   const start = fenAfter(fen, [lead]);
@@ -54,5 +57,6 @@ export function puzzleExercise(puzzle: Puzzle): Exercise {
     solution,
     rule: mate ? 'mate' : 'line',
     mateIn: mate ? lengthOf(puzzle) : null,
+    trick: trickIn(pattern, start, solution),
   };
 }

@@ -1,13 +1,15 @@
 // Games from tournaments: reading a round, telling what happened in a game, and finding the
 // moments in it that are worth solving. Everything rests on the scores that come with the games.
-import { epdOfFen, opposite, turnOf, type Color } from '../chess/core.ts';
+import { COLOR_NAME, epdOfFen, opposite, turnOf, type Color } from '../chess/core.ts';
 import { endOf, fenAt, lastMoveAt, moveLabel, sideAt, type GameLine } from '../chess/game.ts';
 import { importPgn } from '../chess/pgn.ts';
-import { describe, describeAnswer, materialSwing } from '../chess/tactics.ts';
+import { describe, describeAnswer } from '../chess/describe.ts';
+import { materialSwing } from '../chess/tactics.ts';
 import { BIG_EVENTS } from '../data/events.ts';
 import { finished, type Label } from '../review/analyse.ts';
-import { formatScore, mateFor, winChance, type Score } from '../review/score.ts';
+import { formatScore, leadOf, mateFor, winChance, type Score } from '../review/score.ts';
 import type { Card } from '../practice/cards.ts';
+import { count } from '../words.ts';
 import type { Show } from './show.ts';
 
 export type Player = { name: string; short: string; title: string | null; rating: number | null };
@@ -104,6 +106,12 @@ function followUp(game: Pick<TournamentGame, 'line' | 'scores'>, ply: number): s
   return plies.slice(ply, end).map((p) => p.uci);
 }
 
+/** How far ahead a move leaves whoever played it, in pawns. */
+const leadAfter = ({ line, scores }: Pick<TournamentGame, 'line' | 'scores'>, ply: number): number | undefined => {
+  const score = scores[ply + 1];
+  return score ? leadOf(score, sideAt(line, ply)) : undefined;
+};
+
 /** In how many more moves the player who just moved gives checkmate, if that can be seen coming. */
 const mateAfter = ({ line, scores }: Pick<TournamentGame, 'line' | 'scores'>, ply: number): number | null => {
   const score = scores[ply + 1];
@@ -115,7 +123,7 @@ const mateAfter = ({ line, scores }: Pick<TournamentGame, 'line' | 'scores'>, pl
  * Moments a beginner can learn from: the move before was a mistake, the answer in the game was
  * the right one, and what it wins can be seen on the board.
  */
-export function momentsIn(line: GameLine, scores: (Score | null)[]): number[] {
+function momentsIn(line: GameLine, scores: (Score | null)[]): number[] {
   const game = { line, scores };
   return line.plies.flatMap((ply, i) => {
     const side = sideAt(line, i);
@@ -127,7 +135,7 @@ export function momentsIn(line: GameLine, scores: (Score | null)[]): number[] {
     if (mateAfter(game, i) !== null) return [i];
     const fen = fenAt(line, i);
     const next = followUp(game, i);
-    const wins = describeAnswer(fen, next, lastMoveAt(line, i));
+    const wins = describeAnswer(fen, next, lastMoveAt(line, i), leadAfter(game, i));
     // A pawn is not worth stopping for.
     return wins && (/checkmate/.test(wins) || materialSwing(fen, next.slice(0, 8)) >= 2) ? [i] : [];
   });
@@ -135,7 +143,7 @@ export function momentsIn(line: GameLine, scores: (Score | null)[]): number[] {
 
 /** What a move does, from the board and from the scores. */
 function effectIn(game: TournamentGame, ply: number): string | null {
-  const said = describe(fenAt(game.line, ply), followUp(game, ply), lastMoveAt(game.line, ply));
+  const said = describe(fenAt(game.line, ply), followUp(game, ply), lastMoveAt(game.line, ply), leadAfter(game, ply));
   const mate = mateAfter(game, ply);
   if (mate === null || /checkmate/i.test(said ?? '')) return said;
   const first = said?.split(/ (?:It wins|More falls) /)[0];
@@ -143,7 +151,7 @@ function effectIn(game: TournamentGame, ply: number): string | null {
 }
 
 /** How much a moment turned the game around. */
-export const weightOf = (game: TournamentGame, ply: number) => {
+const weightOf = (game: TournamentGame, ply: number) => {
   const side = sideAt(game.line, ply);
   return chanceAt(game, ply, side)! - chanceAt(game, ply - 1, side)!;
 };
@@ -161,7 +169,7 @@ export function turningPoint(game: TournamentGame): number | null {
 }
 
 /** The turning point, or else the biggest mistake of the loser. */
-export function decisive(game: TournamentGame): number | null {
+function decisive(game: TournamentGame): number | null {
   const turn = turningPoint(game);
   const winner = winnerOf(game);
   if (turn !== null || !winner) return turn;
@@ -173,12 +181,11 @@ export function decisive(game: TournamentGame): number | null {
 }
 
 const has = ({ scores, line }: TournamentGame) => scores.filter(Boolean).length > line.plies.length * 0.8;
-const count = (n: number) => `${n} ${n === 1 ? 'move' : 'moves'}`;
 
 export function storyOf(game: TournamentGame): string {
   const { line, result, white, black } = game;
   if (game.live) return `${white.name} and ${black.name} are playing this right now. New moves appear by themselves.`;
-  const length = count(Math.ceil(line.plies.length / 2));
+  const length = count(Math.ceil(line.plies.length / 2), 'move');
   if (result === '*') return `${length[0]!.toUpperCase()}${length.slice(1)}, and nobody wrote down how it ended.`;
   const winner = winnerOf(game);
   if (!winner) {
@@ -193,7 +200,8 @@ export function storyOf(game: TournamentGame): string {
     return all.every((chance) => chance > 30 && chance < 70) ? `${start} Neither side was ever clearly better.` : start;
   }
   const [best, other] = winner === 'white' ? [white, black] : [black, white];
-  const start = `${best.name} won with ${winner === 'white' ? 'White' : 'Black'} in ${length}.`;
+  if (line.plies.length < 3) return `${best.name} got the point after ${length}. There was no real game.`;
+  const start = `${best.name} won with ${COLOR_NAME[winner]} in ${length}.`;
   const turn = decisive(game);
   if (turn === null) return has(game) && chanceAt(game, line.plies.length, winner)! >= 75 ? `${start} No single mistake decided it: ${best.short} got better little by little.` : start;
   const move = `${moveLabel(line, turn)}${line.plies[turn]!.san}`;
@@ -251,8 +259,8 @@ export function showGame(game: TournamentGame, about: string): Show {
   const labels = labelsFor(game);
   if (known) labels[known.ply] = 'great';
   // In a draw or a game that is still on, the side that had more to find is the one to follow.
-  const count = (side: Color) => moments.filter((ply) => sideAt(line, ply) === side).length;
-  const hero = winner ?? (count('black') > count('white') ? 'black' : 'white');
+  const of = (side: Color) => moments.filter((ply) => sideAt(line, ply) === side).length;
+  const hero = winner ?? (of('black') > of('white') ? 'black' : 'white');
   const guess = moments.filter((ply) => sideAt(line, ply) === hero);
   const { text, gaveUp } = endingOf(game);
   const [mine, theirs] = hero === 'white' ? [white, black] : [black, white];

@@ -1,19 +1,21 @@
 import { CirclePlay, Dumbbell, Lightbulb, Minus, Repeat, TrendingDown, TrendingUp } from 'lucide-react';
 import { useMemo, useRef, useState } from 'react';
 import type { Color } from '../../shared/types.ts';
-import { opposite } from '../chess/core.ts';
+import { COLOR_NAME, opposite } from '../chess/core.ts';
 import { LESSONS } from '../data/repertoire.ts';
 import { lengthOf } from '../data/videos.ts';
 import { ChessCom } from '../games/ChessCom.tsx';
+import { FirstGame } from '../games/FirstGame.tsx';
 import { VideoLink } from '../learn/Videos.tsx';
 import { leaveGame } from '../play/controller.ts';
 import { bookKey, targetFor } from '../play/openings.ts';
 import { deal, useBook } from '../play/SetupView.tsx';
 import { usePlay } from '../play/store.ts';
 import { useLibrary } from '../state/library.ts';
-import { navigate } from '../state/router.ts';
+import { navigate, useChoice } from '../state/router.ts';
 import { useSettings } from '../state/settings.ts';
 import { Link, dayWithin } from '../ui/bits.tsx';
+import { Say } from '../ui/MoveName.tsx';
 import { times } from '../words.ts';
 import { ADVICE, clockAdvice, lessonOf, openingAdvice, stageAdvice } from './advice.ts';
 import { GameByGame, StageChart, StepChart } from './charts.tsx';
@@ -42,6 +44,8 @@ export function YouPage() {
     );
   }
   const ready = gamesToRead(games).length;
+  // Most games in the queue may have been looked at before, and are only looked at once more.
+  const coming = games.filter((game) => !game.reviewed && queue.includes(game.id)).length;
   return (
     <div className="page narrow">
       <header className="page-head"><h1>Your chess</h1></header>
@@ -51,10 +55,10 @@ export function YouPage() {
         <>
           <p>
             This page shows what costs you the most in your own games, whether it gets better, and what to practise first.{' '}
-            {queue.length > 0 ? `Your games are being analysed. It appears once ${FEWEST} of them are done.` : `It needs at least ${FEWEST} games you have played, ${ready ? `and there ${ready === 1 ? 'is one' : `are ${ready}`} so far` : 'and there are none yet'}.`}
+            {ready + coming >= FEWEST ? `Your games are being analysed. It appears once ${FEWEST} of them are done.` : `It needs at least ${FEWEST} games you have played, ${ready + coming ? `and there ${ready + coming === 1 ? 'is one' : `are ${ready + coming}`} so far` : 'and there are none yet'}.`}
           </p>
-          {!queue.length && <ChessCom />}
-          <div className="row"><Link to="/games" className="button">Your games</Link></div>
+          {ready + coming < FEWEST && <ChessCom />}
+          {games.length ? <div className="row"><Link to="/games" className="button">Your games</Link></div> : <FirstGame />}
         </>
       )}
     </div>
@@ -63,7 +67,7 @@ export function YouPage() {
 
 function ReportPage({ report }: { report: Report }) {
   const { games, causes, focus, next, stages } = report;
-  const [picked, setPicked] = useState<CauseId | null>(null);
+  const [picked, setPicked] = useChoice<CauseId>('cause');
   const costs = useRef<HTMLDivElement>(null);
   const pick = (id: CauseId) => {
     setPicked(id);
@@ -185,7 +189,7 @@ function Detail({ cause, report }: { cause: Cause; report: Report }) {
       <header>
         <h3>{name}</h3>
         <p>
-          {about} {capital(times(slips.length))} in {report.games.length} games.
+          <Say said={about} /> {capital(times(slips.length))} in {report.games.length} games.
           {id === 'hang' && moved > 0 && moved < slips.length && ` ${capital(times(moved))} the piece had just moved there, ${times(slips.length - moved)} it already stood there.`}
         </p>
         {trend && <Trend {...trend} />}
@@ -234,7 +238,7 @@ function Openings({ openings }: { openings: Opening[] }) {
       <div className="two">
         {bySide.map(({ side, list }) => (
           <div key={side} className="sheet">
-            <h3><span className={`disc ${side}`} /> As {side === 'white' ? 'White' : 'Black'}</h3>
+            <h3><span className={`disc ${side}`} /> As {COLOR_NAME[side]}</h3>
             <ul className="own-openings">{(all ? list : list.slice(0, FEW)).map((opening) => <OpeningRow key={opening.name} opening={opening} />)}</ul>
           </div>
         ))}

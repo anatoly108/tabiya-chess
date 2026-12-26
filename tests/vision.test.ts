@@ -1,6 +1,6 @@
 import { makeSquare, parseSquare } from 'chessops/util';
 import { describe, expect, it } from 'vitest';
-import { INITIAL_FEN, legalMoves, opposite, positionFromFen, sanOf, turnOf } from '../src/chess/core.ts';
+import { INITIAL_FEN, legalMoves, opposite, positionFromFen, turnOf } from '../src/chess/core.ts';
 import { exchange } from '../src/chess/trades.ts';
 import { extend, newLine } from '../src/chess/game.ts';
 import { importPgn } from '../src/chess/pgn.ts';
@@ -10,8 +10,9 @@ import {
   type Random, type Round, type Source,
 } from '../src/practice/vision.ts';
 import type { Said } from '../src/ui/MoveName.tsx';
+import { wordsOf } from './helpers.ts';
 
-const words = (said: Said | null) => said && said.map((part) => (typeof part === 'string' ? part : 'uci' in part ? sanOf(part.fen, part.uci) : part.text)).join('');
+const words = (said: Said | null) => said && wordsOf(said);
 /** The same numbers every time. */
 const seeded = (seed: number): Random => () => {
   seed = (seed + 0x6d2b79f5) | 0;

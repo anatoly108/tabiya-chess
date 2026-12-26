@@ -8,7 +8,7 @@ export const KNOWN = 3;
 /** Days until a line comes back, by clean runs in a row. */
 const REST = [0, 1, 3, 7, 21, 60];
 /** A new day begins when everybody is asleep. */
-const NIGHT = 4 * 3_600_000;
+export const NIGHT = 4 * 3_600_000;
 
 /** When a line is worth going through again. 0 is right away. */
 export function comesBack({ clean, last }: OpeningProgress): number {
@@ -21,12 +21,14 @@ export function comesBack({ clean, last }: OpeningProgress): number {
 
 /**
  * What is known after another run. `clean` is whether every move came from memory, or null when
- * the line was only shown. Twice on one day does not mean that it is known any better.
+ * the line was only shown, which does not put off the day it is asked for. Twice on one day does
+ * not mean that it is known any better.
  */
 export function afterRun(old: OpeningProgress | undefined, clean: boolean | null, now: number): OpeningProgress {
   const before = old ?? { runs: 0, clean: 0, last: 0 };
   const early = before.clean > 0 && now < comesBack(before);
-  return { runs: before.runs + 1, clean: clean === null ? before.clean : clean ? before.clean + (early ? 0 : 1) : 0, last: now };
+  const runs = before.runs + 1;
+  return clean === null ? { ...before, runs } : { runs, clean: clean ? before.clean + (early ? 0 : 1) : 0, last: now };
 }
 
 /** "tomorrow", "in 3 days", as part of a sentence. */

@@ -9,8 +9,9 @@ import { navigate, useRoute } from '../state/router.ts';
 import { Dialog, Link, Segmented, dayOf, toast } from '../ui/bits.tsx';
 import { LABELS } from '../ui/labels.tsx';
 import { ChessCom } from './ChessCom.tsx';
+import { FirstGame } from './FirstGame.tsx';
 import { ImportBox } from './ImportBox.tsx';
-import { OUTCOME, outcome } from './outcome.ts';
+import { outcome, resultOf } from './outcome.ts';
 
 type Filter = 'all' | 'imported' | 'played';
 
@@ -24,7 +25,7 @@ export function GamesPage() {
     const wanted = new URLSearchParams({ ...(query.trim() && { q: query.trim() }), ...(filter !== 'all' && { show: filter }) });
     if (`?${wanted}` !== (location.search || '?')) navigate(`/games${wanted.size ? `?${wanted}` : ''}`, { replace: true });
   }, [query, filter]);
-  const saved = useSaved((s) => s.games.length);
+  const unfinished = useSaved((s) => s.games).filter(({ about }) => !about.end).length;
   const [allSaved, setAllSaved] = useState(false);
   const [deleting, setDeleting] = useState<GameSummary | null>(null);
   const visible = useMemo(() => {
@@ -44,17 +45,18 @@ export function GamesPage() {
         {games.some((g) => g.side) && <Link to="/you" className="button"><Target aria-hidden /> What they say about you</Link>}
       </header>
       <ChessCom />
+      {loaded && !games.length && !unfinished && <FirstGame />}
       <ImportBox compact={games.length > 0} />
-      {saved > 0 && (
+      {unfinished > 0 && (
         <section>
           <header className="section-head">
             <h2>Continue a game</h2>
-            {saved > 3 && <button className="text-link" onClick={() => setAllSaved(!allSaved)}>{allSaved ? 'Show fewer' : `All ${saved}`}</button>}
+            {unfinished > 3 && <button className="text-link" onClick={() => setAllSaved(!allSaved)}>{allSaved ? 'Show fewer' : `All ${unfinished}`}</button>}
           </header>
-          <SavedGames limit={allSaved ? undefined : 3} />
+          <SavedGames unfinished limit={allSaved ? undefined : 3} />
         </section>
       )}
-      {saved > 0 && games.length > 0 && <h2>Finished games</h2>}
+      {unfinished > 0 && games.length > 0 && <h2>Finished games</h2>}
       {games.length > 0 && (
         <div className="filters">
           <Segmented<Filter>
@@ -100,14 +102,13 @@ export function GamesPage() {
 
 function Row({ game, onDelete }: { game: GameSummary; onDelete: () => void }) {
   const { current, queue, failed } = useLibrary();
-  const result = outcome(game);
   const progress = current?.id === game.id ? Math.round((current.done / current.total) * 100) : null;
   const { counts } = game;
   const rival = opponentsIn([game])[0]?.name;
   return (
     <li className="game-row">
       <Link to={`/review/${game.id}`}>
-        <span className={`outcome ${result}`}>{OUTCOME[result] || game.result}</span>
+        <span className={`outcome ${outcome(game)}`}>{resultOf(game)}</span>
         <span className="game-names">
           <strong>
             <span className={game.side === 'white' ? 'me' : ''}>{game.white}</span> vs <span className={game.side === 'black' ? 'me' : ''}>{game.black}</span>

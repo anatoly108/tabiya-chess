@@ -16,7 +16,7 @@ export type ArrowKind = 'best' | 'played' | 'slip' | 'hint' | 'threat' | 'idea' 
 export type Shape = { from: string; to?: string; kind: ArrowKind; width?: number; label?: string };
 export type Badge = { square: string; glyph: string; tone: string };
 
-const COLORS: Record<ArrowKind, string> = {
+export const COLORS: Record<ArrowKind, string> = {
   best: '#3f9b5b',
   played: '#c9492f',
   slip: '#d9772b',
@@ -87,6 +87,8 @@ export function Board({
   const { coordinates: wanted, showMoves } = useSettings((s) => s.settings);
   const coordinates = atTheEdge ?? wanted;
   const spot = usePointed((s) => s.spot);
+  /** What there is to see once the move that is being pointed at has been played. */
+  const seen = usePointed((s) => (s.move?.after === fen && s.move.shapes.length ? s.move.shapes : null));
   // A picture belongs to one position. While another one is on the board, there is nothing to draw.
   const picture = useLook(({ pictures }) => (pictures.at(-1)?.fen === fen ? pictures.at(-1)! : null));
   const looking = useLook((s) => s.watching);
@@ -177,7 +179,7 @@ export function Board({
     ground.current!.set({ highlight: { custom: marks } });
   }, [picture, spot]);
 
-  const looks = spot ? (spot.shapes ?? []) : (picture?.shapes ?? []);
+  const looks = spot ? (spot.shapes ?? []) : (seen ?? picture?.shapes ?? []);
   const shapesKey = JSON.stringify([shapes, badge, looks]);
   useEffect(() => {
     const drawn: DrawShape[] = [...looks, ...shapes].map(({ from, to, kind, width, label }) => ({

@@ -4,7 +4,7 @@ import { castlingSide, type Position } from 'chessops/chess';
 import { SquareSet } from 'chessops/squareSet';
 import { isNormal, type Color, type Square } from 'chessops/types';
 import { makeSquare, parseSquare } from 'chessops/util';
-import { fenAfter, fenOf, legalMove, legalMoves, opposite, positionFromFen, turnOf } from '../chess/core.ts';
+import { COLOR_NAME, fenAfter, fenOf, legalMove, legalMoves, opposite, positionFromFen, turnOf } from '../chess/core.ts';
 import { answerTo, mateMoves, moveFacts, passMove, type Option } from '../chess/tactics.ts';
 import { MATED, VALUE, exchange, exchangeLater, pinOn, takers, worthOf, type Pin } from '../chess/trades.ts';
 import type { Shape } from '../ui/Board.tsx';
@@ -16,7 +16,7 @@ export type Mark =
   | 'go' | 'risk' | 'win' | 'trade'
   | 'danger' | 'chance' | 'bare'
   | 'mine1' | 'mine2' | 'mine3' | 'theirs1' | 'theirs2' | 'theirs3' | 'even'
-  | 'out' | 'covered' | 'blocked' | 'goal';
+  | 'out' | 'covered' | 'blocked' | 'goal' | 'spot';
 /** The colour next to a line of text: a mark, or the arrow it explains. */
 export type Tone = Mark | 'attack' | 'protect' | 'line' | 'mine' | 'theirs';
 export type Row = { tone?: Tone; said: Said };
@@ -25,9 +25,8 @@ export type Picture = { title: Said | null; rows: Row[]; squares: Record<string,
 /** Whose eyes the board is seen with. Null when the user is neither of the players. */
 export type Eyes = Color | null;
 
-const NAME: Record<Color, string> = { white: 'White', black: 'Black' };
-const whose = (color: Color, user: Eyes) => (user === null ? `${NAME[color]}’s` : color === user ? 'your' : 'their');
-const who = (color: Color, user: Eyes) => (user === null ? NAME[color] : color === user ? 'you' : 'they');
+const whose = (color: Color, user: Eyes) => (user === null ? `${COLOR_NAME[color]}’s` : color === user ? 'your' : 'their');
+const who = (color: Color, user: Eyes) => (user === null ? COLOR_NAME[color] : color === user ? 'you' : 'they');
 const capital = (text: string) => text[0]!.toUpperCase() + text.slice(1);
 const spot = (text: string, squares: Iterable<Square>, shapes?: Shape[]): SpotRef => ({
   text,
@@ -100,7 +99,7 @@ const worth = (pos: Position, square: Square) => VALUE[pos.board.getRole(square)
 export const cheapest = (pos: Position, squares: Square[]) => squares.reduce((a, b) => (worth(pos, b) < worth(pos, a) ? b : a));
 
 /** Why a piece can be won although something protects it. */
-export function whyLost(pos: Position, square: Square, { attackers, guards, kingOnly, sides }: Fight): Said {
+function whyLost(pos: Position, square: Square, { attackers, guards, kingOnly, sides }: Fight): Said {
   const by = cheapest(pos, attackers);
   if (kingOnly) return ['Only the king protects it, and a king may not step into check.'];
   if (!guards.length) return ['It can be taken for free.'];
@@ -257,11 +256,9 @@ function trap(pos: Position, square: Square, user: Eyes): { comes: number; said:
   const answer = { fen: after, uci: but.uci, kind: 'threat' as const };
   if (but.mate) return { comes, said: ['But ', taking, ' allows ', answer, ', checkmate.'] };
   const verb = user === null ? 's' : '';
-  const left = parseSquare(but.takes!.square)!;
-  return {
-    comes,
-    said: ['But after ', taking, `, ${who(opposite(pos.turn), user)} answer${verb} `, answer, ` and take${verb} `, spot(`${whose(pos.turn, user)} ${but.takes!.role} on ${but.takes!.square}`, [left]), '.'],
-  };
+  const reply: Said = ['But after ', taking, `, ${who(opposite(pos.turn), user)} answer${verb} `, answer];
+  if (!but.takes) return { comes, said: [...reply, ' and make', verb, ' a queen.'] };
+  return { comes, said: [...reply, ` and take${verb} `, spot(`${whose(pos.turn, user)} ${but.takes.role} on ${but.takes.square}`, [parseSquare(but.takes.square)!]), '.'] };
 }
 
 /** Pieces that can be won, and pieces nothing protects: most tactics start with one of those. */
@@ -291,7 +288,7 @@ export function loosePicture(fen: string, user: Eyes): Picture {
     picture.rows.push(
       lost.length
         ? { tone, said: [`${capital(who(color, user))} can lose `, ...all(lost.map(({ found }) => found)), '.'] }
-        : { said: [`Nothing of ${user === null ? `${NAME[color]}’s` : color === user ? 'yours' : 'theirs'} is there to be taken right now.`] },
+        : { said: [`Nothing of ${user === null ? `${COLOR_NAME[color]}’s` : color === user ? 'yours' : 'theirs'} is there to be taken right now.`] },
     );
     const view = pos.turn === enemy ? pos : passMove(pos);
     if (!view) continue;
@@ -317,21 +314,26 @@ export function loosePicture(fen: string, user: Eyes): Picture {
 export function comesTo(fen: string, { uci, piece: role, to, mate, stalemate, check, capture, promotes, gain, net, price, attacks: aims, threatensMate, but }: Option, user: Eyes): Said {
   const mover = turnOf(fen);
   const taken = capture === 'pawn' ? 'a pawn' : capture ? `the ${capture}` : '';
+  const [aim] = aims;
+  // The piece that moved may only have stepped out of the way of the one that attacks.
+  const attacks = aim && (aim.by === to ? 'attacks' : 'uncovers an attack on');
   if (mate) return ['is checkmate'];
   if (stalemate) return ['is stalemate, a draw'];
   if (but && (but.mate || net <= 0)) {
     const answer = { fen: fenAfter(fen, [uci]), uci: but.uci, kind: 'threat' as const };
-    const first = capture ? `takes ${taken}` : check ? 'gives check' : threatensMate ? 'threatens checkmate' : aims[0] ? `attacks the ${aims[0].role}` : 'is possible';
-    return but.mate ? [`${first}, but then `, answer, ' is checkmate'] : [`${first}, but then `, answer, ' takes ', spot(`${whose(mover, user)} ${but.takes!.role}`, [parseSquare(but.takes!.square)!])];
+    const first = capture ? `takes ${taken}` : check ? 'gives check' : threatensMate ? 'threatens checkmate' : aim ? `${attacks} the ${aim.role}` : 'is possible';
+    return but.mate ? [`${first}, but then `, answer, ' is checkmate']
+      : but.takes ? [`${first}, but then `, answer, ' takes ', spot(`${whose(mover, user)} ${but.takes.role}`, [parseSquare(but.takes.square)!])]
+      : [`${first}, but then `, answer, ' makes a queen'];
   }
   if (promotes && gain > 0) return [`makes a ${promotes}${capture ? ` and takes ${taken}` : ''}`];
   if (capture) {
     if (gain > 0 && net > 0) return [gain >= VALUE[capture] ? `wins ${taken}` : VALUE[capture] - gain === VALUE[role] ? `wins ${taken} for a ${role}` : 'comes out ahead'];
-    return [gain < 0 ? `gives up the ${role} for ${taken}` : 'is an even trade'];
+    return [gain < 0 ? `gives up the ${role} for ${taken}` : net < 0 ? `takes ${taken}, but it costs more in the end` : 'is an even trade'];
   }
   if (gain < 0) return [`gives up the ${role}`];
   if (threatensMate) return ['threatens ', { fen: afterPass(fen, uci), uci: mateMoves(positionFromFen(afterPass(fen, uci)))[0]!.uci, kind: 'hint' }];
-  if (aims[0] && price !== 0) return [`${check ? 'also ' : ''}attacks `, spot(`the ${aims[0].role} on ${aims[0].square}`, [parseSquare(aims[0].square)!], [arrow(parseSquare(to)!, parseSquare(aims[0].square)!, 'threat')])];
+  if (aim && price !== 0) return [`${check ? 'also ' : ''}${attacks} `, spot(`the ${aim.role} on ${aim.square}`, [parseSquare(aim.square)!], [arrow(parseSquare(aim.by)!, parseSquare(aim.square)!, 'threat')])];
   return [price === 0 ? 'can be traded off' : 'is safe'];
 }
 
@@ -381,7 +383,7 @@ export function changePicture(before: string, uci: string, user: Eyes): Picture 
   now.play(move);
   const to = parseSquare(uci.slice(2, 4))!;
   const { rows, squares, shapes } = picture;
-  picture.title = start([{ fen: before, uci }, `, ${user === null ? NAME[me] : me === user ? 'your' : 'their'}${user === null ? '’s' : ''} last move`]);
+  picture.title = start([{ fen: before, uci }, `, ${user === null ? COLOR_NAME[me] : me === user ? 'your' : 'their'}${user === null ? '’s' : ''} last move`]);
   shapes.push({ from: uci.slice(0, 2), to: uci.slice(2, 4), kind: 'quiet' });
   const castles = castlingSide(old, move) !== undefined;
   const victim = castles ? undefined : (old.board.getRole(move.to) ?? (old.board.getRole(move.from) === 'pawn' && move.to === old.epSquare ? 'pawn' : undefined));
@@ -429,6 +431,7 @@ export function changePicture(before: string, uci: string, user: Eyes): Picture 
 
   const saved: SpotRef[] = [];
   const left: SpotRef[] = [];
+  const still: SpotRef[] = [];
   const bare: SpotRef[] = [];
   for (const square of now.board[me]) {
     const role = now.board.getRole(square)!;
@@ -440,7 +443,8 @@ export function changePicture(before: string, uci: string, user: Eyes): Picture 
     if (risk > 0 && (before === 0 || square === to)) {
       squares[makeSquare(square)] = me === (user ?? 'white') ? 'danger' : 'chance';
       left.push(piece(now, square, 'the', [...looking(now, square, enemy)].map((from) => arrow(from, square, 'threat'))));
-    } else if (before > 0 && risk === 0) saved.push(piece(now, square));
+    } else if (risk > 0) still.push(piece(now, square, 'the', [...looking(now, square, enemy)].map((from) => arrow(from, square, 'threat'))));
+    else if (before > 0) saved.push(piece(now, square));
     else if (square !== to && role !== 'pawn' && looking(old, square, me).has(move.from) && looking(now, square, me).isEmpty()) {
       squares[makeSquare(square)] = 'bare';
       bare.push(piece(now, square));
@@ -448,6 +452,7 @@ export function changePicture(before: string, uci: string, user: Eyes): Picture 
   }
   if (saved.length) rows.push({ tone: 'protect', said: ['Gets ', ...all(saved), ' out of danger.'] });
   if (left.length) rows.push({ tone: me === (user ?? 'white') ? 'danger' : 'chance', said: ['Leaves ', ...all(left), now.isCheck() ? ' to be taken after the check.' : ' to be taken.'] });
+  if (still.length) rows.push({ tone: me === (user ?? 'white') ? 'danger' : 'chance', said: [...start(all(still)), ` could be taken before, and still can${now.isCheck() ? ', after the check' : ''}.`] });
   if (bare.length) rows.push({ tone: 'bare', said: ['No longer protects ', ...all(bare), '.'] });
   if (!rows.length) rows.push({ said: ['A quiet move: it attacks nothing new and leaves nothing behind.'] });
   return picture;

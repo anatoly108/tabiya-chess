@@ -41,6 +41,8 @@ export type Pause =
       mateIn?: number | null;
       /** What was better, the user's move first. */
       better?: string[];
+      /** How far ahead the user would be with that, and how far they are now, in pawns. */
+      leads?: { better: number; now: number };
     }
   /** The user is ahead, and the move leaves the other side without any. */
   | { kind: 'stalemate' };
@@ -369,5 +371,3 @@ export function sessionPgn(session: Session, game: LiveGame, opening: { eco: str
     .map((other) => ({ plies: other.line.plies, label: other.name }));
   return exportPgn(headersFor(session, game, opening), game.line, branches);
 }
-
-export const botSide = (session: Session) => opposite(session.user);

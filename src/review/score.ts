@@ -4,6 +4,9 @@ import type { Color } from '../../shared/types.ts';
 /** An evaluation from White's side. `mate: 0` never appears; finished games carry `over`. */
 export type Score = { cp: number } | { mate: number } | { over: Color | 'draw' };
 
+/** What the engine found out about a position or a move: its worth, and the play it expects from there on. */
+export type Worth = { score: Score; line: readonly string[] };
+
 export const toWhite = (score: EngineScore, turn: Color): Score => {
   const sign = turn === 'white' ? 1 : -1;
   return 'mate' in score ? { mate: score.mate * sign } : { cp: score.cp * sign };
@@ -19,6 +22,12 @@ export function winChance(score: Score, side: Color): number {
     white = 50 + 50 * (2 / (1 + Math.exp(-0.00368208 * cp)) - 1);
   }
   return side === 'white' ? white : 100 - white;
+}
+
+/** How far ahead `side` is, in pawns. A checkmate counts as a hundred. */
+export function leadOf(score: Score, side: Color): number {
+  const white = 'cp' in score ? score.cp / 100 : 'mate' in score ? Math.sign(score.mate) * 100 : score.over === 'draw' ? 0 : score.over === 'white' ? 100 : -100;
+  return side === 'white' ? white : -white;
 }
 
 /** Moves until `side` gives mate, or null when no mate is in sight for that side. */

@@ -102,7 +102,7 @@ export async function status(): Promise<CoachStatus> {
 
 const FALLBACK_EFFORTS = ['low', 'medium', 'high'];
 
-export function parseModels(body: unknown): CoachModel[] {
+function parseModels(body: unknown): CoachModel[] {
   const list = (body as { models?: unknown })?.models;
   if (!Array.isArray(list)) return [];
   return list.flatMap((entry: Record<string, unknown>) => {

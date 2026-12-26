@@ -1,6 +1,6 @@
 import { ArrowLeft, Eye, Grid3x3 } from 'lucide-react';
 import { useState, type ReactNode } from 'react';
-import { played, type FreeBoard } from '../board/lines.ts';
+import { walked, type FreeBoard } from '../board/lines.ts';
 import { TryOut } from '../board/TryOut.tsx';
 import type { Color } from '../chess/core.ts';
 import { extend, fenAt, newLine } from '../chess/game.ts';
@@ -64,6 +64,8 @@ export function ExerciseStage({
   const [looking, setLooking] = useState(false);
   /** Other moves that are being tried, once it is over. */
   const [trying, setTrying] = useState<FreeBoard | null>(null);
+  /** What was tried before, for when the user comes back to it. */
+  const [kept, setKept] = useState<{ id: string; board: FreeBoard } | null>(null);
   const preview = usePointed((s) => s.move);
   const over = state?.status === 'solved' || state?.status === 'revealed';
   useKeys((event) => {
@@ -71,7 +73,18 @@ export function ExerciseStage({
   });
   const drawn = state ? drawExercise(state) : null;
   const asked = asking !== null && asking === state?.exercise.id;
-  if (trying) return <TryOut from={trying} side={side} about={title} onBack={() => setTrying(null)} />;
+  const tryOut = (uci?: string) => {
+    const board = kept?.id === state!.exercise.id ? { ...kept.board, ply: 0 } : toTry(state!);
+    state!.settle();
+    setTrying(uci === undefined ? board : walked(board, [...state!.line.plies.map((p) => p.uci), uci]));
+  };
+  if (trying) {
+    const leave = (board: FreeBoard) => {
+      setKept({ id: state!.exercise.id, board });
+      setTrying(null);
+    };
+    return <TryOut from={trying} side={side} about={title} onBack={leave} />;
+  }
 
   return (
     <div className="stage">
@@ -82,7 +95,7 @@ export function ExerciseStage({
             orientation={side}
             lastMove={preview ? preview.uci : state ? state.lastMove : lastMove}
             movable={preview || !state ? null : over ? 'both' : state.status === 'your-turn' || state.status === 'wrong' ? side : null}
-            onMove={(uci) => (over ? setTrying(played({ line: state.line, ply: state.line.plies.length, others: [] }, uci)) : state?.move(uci))}
+            onMove={(uci) => (over ? tryOut(uci) : state?.move(uci))}
             shapes={preview ? [{ from: preview.uci.slice(0, 2), to: preview.uci.slice(2, 4), kind: preview.kind }] : (drawn?.shapes ?? [])}
             badge={drawn?.badge ?? null}
           />
@@ -104,7 +117,7 @@ export function ExerciseStage({
             over && state && <WhyMate key={state.fen} fen={state.fen} user={side} open={explain} />
           )}
           {over && extra}
-          {over && state && <button className="text-link" onClick={() => setTrying(toTry(state))}><Grid3x3 aria-hidden />Try other moves</button>}
+          {over && <button className="text-link" onClick={() => tryOut()}><Grid3x3 aria-hidden />Try other moves</button>}
           {asked && over && context && <CoachPanel key={contextKey(context)} threadKey={`practice|${contextKey(context)}`} context={context} autoAsk />}
         </div>
         {foot && <div className="panel-foot row between">{foot}</div>}

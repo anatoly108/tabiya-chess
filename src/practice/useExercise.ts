@@ -26,11 +26,18 @@ export type ExerciseState = {
   alternative: boolean;
   /** The move the solution wants now. */
   next: string | null;
+  /** The trick has just been played, and its lines are on the board. */
+  seen: boolean;
   move: (uci: string) => void;
   giveHint: () => void;
   reveal: () => void;
   retry: () => void;
+  /** Ends whatever is still being shown move by move, with all of it on the board. */
+  settle: () => void;
 };
+
+/** How long the reply waits after a right move, and after one that shows something worth looking at. */
+const [REPLY, LOOK] = [420, 1700];
 
 /**
  * Runs one exercise. `onDone` is called once, however often it is played again after that.
@@ -101,6 +108,9 @@ export function useExercise(exercise: Exercise | null, onDone?: (outcome: Outcom
   const played = line.plies.map((p) => p.uci);
   const next = played.every((uci, i) => uci === plan[i]) ? (plan[step] ?? null) : null;
   const alternative = !played.every((uci, i) => uci === exercise.solution[i]);
+  const { trick } = exercise;
+  const seen = !!trick && !alternative && step === trick.ply + 1 && (status === 'replying' || status === 'solved' || status === 'revealed');
+  const answer = extend(start!, exercise.solution.slice(0, answerLength(exercise)));
 
   const move = (uci: string) => {
     if (status !== 'your-turn' && status !== 'wrong') return;
@@ -144,7 +154,7 @@ export function useExercise(exercise: Exercise | null, onDone?: (outcome: Outcom
           play(soundFor(answered.plies.at(-1)!.san));
           setLine(answered);
           setStatus('your-turn');
-        }, 420);
+        }, trick?.ply === step && ply.uci === exercise.solution[step] ? LOOK : REPLY);
       })
       .catch(() => {
         if (signal.aborted) return;
@@ -166,6 +176,7 @@ export function useExercise(exercise: Exercise | null, onDone?: (outcome: Outcom
     clean,
     alternative,
     next,
+    seen,
     move,
     giveHint: () => {
       setClean(false);
@@ -180,16 +191,20 @@ export function useExercise(exercise: Exercise | null, onDone?: (outcome: Outcom
       // Show the whole idea, from the position it starts in, until the user takes over.
       abort.current.abort();
       abort.current = new AbortController();
-      const full = extend(start!, exercise.solution.slice(0, answerLength(exercise)));
       const { signal } = abort.current;
       const show = (n: number) => {
         if (signal.aborted) return;
-        setLine({ ...full, plies: full.plies.slice(0, n) });
-        if (n > 0) play(soundFor(full.plies[n - 1]!.san));
-        if (n < full.plies.length) setTimeout(() => show(n + 1), 800);
+        setLine({ ...answer, plies: answer.plies.slice(0, n) });
+        if (n > 0) play(soundFor(answer.plies[n - 1]!.san));
+        if (n < answer.plies.length) setTimeout(() => show(n + 1), n && trick?.ply === n - 1 ? LOOK : 800);
       };
       const shared = alternative ? 0 : line.plies.length;
-      show(Math.min(shared, full.plies.length - 1));
+      show(Math.min(shared, answer.plies.length - 1));
+    },
+    settle: () => {
+      if (status !== 'revealed') return;
+      abort.current.abort();
+      setLine(answer);
     },
     retry: () => {
       abort.current.abort();

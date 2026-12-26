@@ -1,9 +1,9 @@
 import { describe, expect, test } from 'vitest';
-import { positionFromFen } from '../src/chess/core.ts';
-import { fenAt, lastFen, sideAt } from '../src/chess/game.ts';
+import { fenAfter, positionFromFen } from '../src/chess/core.ts';
+import { fenAt, lastFen, moveLabel, sideAt } from '../src/chess/game.ts';
 import { moveReader } from '../src/coach/links.ts';
 import { CLASSICS } from '../src/data/classics.ts';
-import { classicLine, clueOf, guessPlies, labelOf, momentOf, nextToFind, plyOf } from '../src/learn/classics.ts';
+import { classicLine, clueOf, guessPlies, momentOf, nextToFind, plyOf } from '../src/learn/classics.ts';
 import { patternById } from '../src/practice/patterns.ts';
 
 const square = (name: string) => 'abcdefgh'.indexOf(name[0]!) + 8 * (Number(name[1]) - 1);
@@ -11,7 +11,6 @@ const square = (name: string) => 'abcdefgh'.indexOf(name[0]!) + 8 * (Number(name
 describe('famous games', () => {
   test('have a place for every label', () => {
     expect([plyOf('1.'), plyOf('1...'), plyOf('16.'), plyOf('17...')]).toEqual([0, 1, 30, 33]);
-    expect([0, 1, 30, 33].map(labelOf)).toEqual(['1.', '1...', '16.', '17...']);
     expect(new Set(CLASSICS.map((c) => c.id)).size).toBe(CLASSICS.length);
   });
 
@@ -20,7 +19,10 @@ describe('famous games', () => {
       const { line, key, fen, lead, rest } = momentOf(classic);
       expect(fen).toBe(fenAt(line, key));
       expect(lead?.uci).toBe(line.plies[key - 1]!.uci);
-      expect(rest).toHaveLength(line.plies.length - key);
+      expect(rest.slice(0, line.plies.length - key)).toEqual(line.plies.slice(key).map(({ uci }) => uci));
+      // A checkmate that is played out has to end in one.
+      const { mate = null } = classic;
+      if (mate) expect(positionFromFen(fenAfter(fen, rest.slice(0, 2 * mate - 1))).isCheckmate(), classic.id).toBe(true);
       expect(classic.notes[classic.key], classic.id).toBeTruthy();
       const { san, uci } = line.plies[key]!;
       const clue = clueOf(classic);
@@ -30,8 +32,9 @@ describe('famous games', () => {
     }
   });
 
-  test('are found one after the other, and those left out come last', () => {
-    const ids = (seen: string[], after?: string) => nextToFind(CLASSICS, ({ id }) => seen.includes(id), after)?.id;
+  test('are found one after the other, then the ones that were looked up', () => {
+    const ids = (found: string[], after?: string, shown: string[] = []) =>
+      nextToFind(CLASSICS, ({ id }) => (found.includes(id) ? { right: 1 } : shown.includes(id) ? { right: 0 } : undefined), after)?.id;
     expect(ids([])).toBe('legal');
     expect(ids([], 'legal')).toBe('reti');
     expect(ids(['reti'], 'legal')).toBe('opera');
@@ -40,6 +43,8 @@ describe('famous games', () => {
     const all = CLASSICS.map(({ id }) => id);
     expect(ids(all.slice(1), 'legal')).toBeUndefined();
     expect(ids(all)).toBeUndefined();
+    expect(ids([], 'legal', ['reti'])).toBe('opera');
+    expect(ids(all.slice(2), undefined, ['legal', 'reti'])).toBe('legal');
   });
 
   test.each(CLASSICS.map((c) => [c.id, c] as const))('%s can be played, guessed and read', (_, classic) => {
@@ -57,7 +62,7 @@ describe('famous games', () => {
 
     for (const [label, text] of Object.entries(classic.notes)) {
       const ply = plyOf(label);
-      expect(labelOf(ply)).toBe(label);
+      expect(moveLabel(line, ply)).toBe(label);
       expect(ply).toBeLessThan(line.plies.length);
       const [before, after] = [fenAt(line, ply), fenAt(line, ply + 1)];
       const pieces = moveReader([after, before])(text);

@@ -48,7 +48,7 @@ test('what can I take: clicks on the board, reasons, and the missed ones again',
     // Enter ends the round, and stays there for the reasons.
     if (round % 2) await page.keyboard.press('Enter');
     else await done(page).click();
-    await expect(heading(page)).toHaveText(round === 0 ? /^(That is|There was)/ : answer.length ? /^Right, that is/ : 'Right, there is nothing to take.');
+    await expect(heading(page)).toHaveText(round === 0 ? /^(You found|There was)/ : answer.length ? /^Right, that is/ : 'Right, there is nothing to take.');
     if (answer.length) await expect(page.locator('.look-rows li').first()).toContainText(' on ');
     const link = page.getByRole('link', { name: 'See it in the game' });
     if (await link.count()) {
@@ -127,7 +127,8 @@ test('every check: the pieces go back by themselves', async ({ page }) => {
     await expect(page.locator('.verdict')).toContainText(`${san} is one.`);
   }
   await page.getByRole('button', { name: 'That is all' }).click();
-  await expect(heading(page)).toHaveText(checks.length === 1 ? 'That is the only check.' : 'That is all of them.');
+  // The first try was not a check, and that is said too.
+  await expect(heading(page)).toHaveText(`You found ${checks.length === 1 ? 'it' : 'all of them'}, but not only checks.`);
   await expect(page.locator('.look-rows li')).toHaveCount(checks.length);
   await expect(page.locator('.look-rows li').first()).toContainText(sanOf(fen, checks[0]!.uci));
   // Pointing at a move in the text plays it on the board.

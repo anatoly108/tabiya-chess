@@ -5,6 +5,7 @@ import { moveFacts } from '../chess/tactics.ts';
 import { exchange } from '../chess/trades.ts';
 import type { EnginePool } from '../engine/pool.ts';
 import { parseSquare } from 'chessops/util';
+import { overlookedAt } from './explain.ts';
 import { mateFor, toWhite, winChance, type Score } from './score.ts';
 
 export type PositionEval = {
@@ -53,7 +54,7 @@ export const MATE_HORIZON = 5;
 const QUICK_MATE = 3;
 
 export type Depth = 'quick' | 'normal' | 'deep';
-export const NODES: Record<Depth, { scan: number; confirm: number }> = {
+const NODES: Record<Depth, { scan: number; confirm: number }> = {
   quick: { scan: 150_000, confirm: 500_000 },
   normal: { scan: 700_000, confirm: 3_000_000 },
   deep: { scan: 2_500_000, confirm: 10_000_000 },
@@ -130,13 +131,15 @@ function judge(
       if (useful && before - other >= 15 && !(facts?.capture && facts.gain > 0)) return 'great';
       return 'best';
     }
-    return loss < 2 ? 'excellent' : 'good';
+    // Far ahead or far behind, the numbers hardly notice a piece.
+    const more = overlookedAt(line, positions, ply);
+    return more ? (more.lost ? 'inaccuracy' : 'good') : loss < 2 ? 'excellent' : 'good';
   })();
   return { label, ...base };
 }
 
 /** Lichess's accuracy: per-move accuracy, weighted towards the tense parts of the game. */
-export function accuracyOf(chances: number[], startsWhite: boolean): { white: number; black: number } {
+function accuracyOf(chances: number[], startsWhite: boolean): { white: number; black: number } {
   const moveAccuracy = (before: number, after: number) =>
     after >= before
       ? 100

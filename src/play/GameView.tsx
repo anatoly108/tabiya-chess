@@ -5,17 +5,20 @@ import {
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { CoachPanel } from '../coach/CoachPanel.tsx';
 import { contextKey, type CoachContext } from '../coach/facts.ts';
-import { INITIAL_FEN, opposite, parseSanLine, positionFromFen, turnOf, type Color } from '../chess/core.ts';
+import { COLOR_NAME, INITIAL_FEN, fenAfter, opposite, parseSanLine, positionFromFen, turnOf, type Color } from '../chess/core.ts';
 import { epds, fenAt, lastFen, moveLabel, type GameEnd, type GameLine } from '../chess/game.ts';
-import { describe, type Previous } from '../chess/tactics.ts';
+import type { Previous } from '../chess/tactics.ts';
 import { THREADS, liveEngine } from '../engine/browser.ts';
 import { LookCard } from '../look/LookCard.tsx';
 import { WhyMate } from '../look/WhyMate.tsx';
-import { sentences, trouble } from '../review/explain.ts';
+import { lessonById } from '../data/repertoire.ts';
+import { goingOn } from '../practice/heart.ts';
+import { movesOf, sentences, tells, trouble } from '../review/explain.ts';
+import { leadOf, toWhite } from '../review/score.ts';
 import { navigate } from '../state/router.ts';
 import { Board, type Shape } from '../ui/Board.tsx';
 import { Switch, ask, copyText, letGo, pgnFileName, saveFile, toast, useKeys } from '../ui/bits.tsx';
-import { MoveName, Say, stopPointing, usePointed } from '../ui/MoveName.tsx';
+import { MoveName, Say, Term, stopPointing, usePointed, type Said } from '../ui/MoveName.tsx';
 import { MoveList, PlayerStrip, StepButtons } from '../ui/table.tsx';
 import { useClocks } from './clock.ts';
 import { SavedGames } from './SavedGames.tsx';
@@ -26,7 +29,7 @@ import { activeGame, botName, floorOf, opponentOf, sessionPgn, sharedMoves, useP
 
 type Tool = 'none' | 'look' | 'ask' | 'games';
 /** `line` is what the engine expects after the move. */
-type Hint = { fen: string; uci: string; line: string[]; step: 1 | 2 };
+type Hint = { fen: string; uci: string; line: string[]; /** How far ahead that leaves the user, in pawns. */ lead?: number; step: 1 | 2 };
 
 /** The move before `ply`, with the position it was played in. */
 const moveBefore = (line: GameLine, ply: number): Previous =>
@@ -63,10 +66,13 @@ export function GameView({ session }: { session: Session }) {
 
   const opening = useMemo(() => book?.nameOf(epds(line).slice(0, ply + 1)) ?? null, [book, line, ply]);
   const next = game.lesson === 'on' && live && !pause ? nextInLine(line, session.target) : null;
+  // As it is told now, and not as it was when the game began.
+  const lesson = session.target && lessonById(session.target.key);
   const usersTurn = !game.end && (game.both || turn === session.user);
   const lessonMove = next && usersTurn ? (parseSanLine(fen, [next.san])?.[0] ?? null) : null;
 
   const showing = lessonMove && session.setup.guide === 'show';
+  const what = hint && hint.fen === fen ? tells(fen, hint.line, moveBefore(line, ply), hint.lead) : [];
 
   const shapes: Shape[] = [];
   if (preview) shapes.push({ from: preview.uci.slice(0, 2), to: preview.uci.slice(2, 4), kind: preview.kind });
@@ -85,8 +91,9 @@ export function GameView({ session }: { session: Session }) {
     }
     try {
       const { best, lines } = await liveEngine.search({ fen, limit: { nodes: 400_000 * THREADS } });
-      const line = lines[0]?.pv[0] === best ? lines[0]!.pv : [best!];
-      if (best && fenAt(activeGame(usePlay.getState().session!).line, ply) === fen) setHint({ fen, uci: best, line, step: 1 });
+      const first = lines[0]?.pv[0] === best ? lines[0]! : null;
+      if (best && fenAt(activeGame(usePlay.getState().session!).line, ply) === fen)
+        setHint({ fen, uci: best, step: 1, ...(first ? { line: first.pv, lead: leadOf(toWhite(first.score, turnOf(fen)), turnOf(fen)) } : { line: [best] }) });
     } catch {
       toast('The engine could not find a hint. Try again.', true);
     }
@@ -174,7 +181,7 @@ export function GameView({ session }: { session: Session }) {
         <GameTabs session={session} />
         {game.parent && <ParallelBar session={session} game={game} />}
         <div className="opening-name">
-          <span>{opening?.name ?? (line.startFen !== INITIAL_FEN ? 'From a set position' : ply ? 'Out of the book' : 'Starting position')}</span>
+          <span>{opening?.name ?? (line.startFen !== INITIAL_FEN ? 'From a set position' : ply ? <Term id="book">Out of the book</Term> : 'Starting position')}</span>
           {session.target && <TargetNote session={session} />}
         </div>
 
@@ -213,10 +220,10 @@ export function GameView({ session }: { session: Session }) {
               {live && !pause && !game.end && game.lesson === 'done' && session.target && count >= session.target.moves.length && count < session.target.moves.length + 2 && (
                 <div className="card good">
                   <h3>That is the whole line.</h3>
-                  {session.target.lesson ? (
+                  {lesson ? (
                     <>
-                      <p>The idea to remember: <Say said={[session.target.lesson.yourPlan]} /></p>
-                      {session.target.lesson.watchOut && <p className="watch-out"><Say said={[session.target.lesson.watchOut]} /></p>}
+                      <p>How to go on: <Say said={goingOn(lesson)} /></p>
+                      {lesson.watchOut && <p className="watch-out"><Say said={lesson.watchOut} /></p>}
                     </>
                   ) : (
                     <p>From here you play on your own.</p>
@@ -228,7 +235,7 @@ export function GameView({ session }: { session: Session }) {
                   <p>
                     {hint.step === 1
                       ? `Look at your ${positionFromFen(fen).board.getRole(squareIndex(hint.uci))} on ${hint.uci.slice(0, 2)}.`
-                      : <><MoveName move={{ fen, uci: hint.uci, kind: 'hint' }} /> <Say said={[describe(fen, hint.line, moveBefore(line, ply)) ?? 'It improves your position more than anything else.']} /></>}
+                      : <><MoveName move={{ fen, uci: hint.uci, kind: 'hint' }} /> <Say said={what.length ? what : quietly(fen, hint.line)} /></>}
                   </p>
                   <div className="row">
                     {hint.step === 1 && <button className="button" onClick={() => void askHint()}>Show the move</button>}
@@ -254,7 +261,7 @@ export function GameView({ session }: { session: Session }) {
             <button onClick={takeBack} disabled={count <= floorOf(session, game) && !game.end}><Undo2 aria-hidden />Take back</button>
             <button onClick={() => void askHint()} disabled={!usersTurn || !live || !!pause || !!showing}><Lightbulb aria-hidden />Hint</button>
             <button aria-pressed={tool === 'look'} onClick={() => { setTool(tool === 'look' ? 'none' : 'look'); setHint(null); }}><Eye aria-hidden />Look</button>
-            <button aria-pressed={tool === 'ask'} onClick={() => setTool(tool === 'ask' ? 'none' : 'ask')}><MessageCircleQuestion aria-hidden />Ask</button>
+            <button aria-pressed={tool === 'ask'} onClick={() => setTool(tool === 'ask' ? 'none' : 'ask')}><MessageCircleQuestion aria-hidden />Coach</button>
             <button onClick={() => switchGame(usePlay.getState().split)} title="Copy this position and play it separately"><GitFork aria-hidden />Parallel</button>
             <MoreMenu
               game={game}
@@ -270,6 +277,10 @@ export function GameView({ session }: { session: Session }) {
     </div>
   );
 }
+
+/** For a good move that does nothing in particular. The next moves show what it is meant for. */
+const quietly = (fen: string, line: readonly string[]): Said =>
+  line.length > 2 ? ['A quiet move. It goes on with ', ...movesOf(fenAfter(fen, line.slice(0, 1)), line.slice(1), 4, 'idea'), '.'] : ['A quiet move that keeps everything together.'];
 
 const squareIndex = (uci: string) => 'abcdefgh'.indexOf(uci[0]!) + 8 * (Number(uci[1]) - 1);
 
@@ -436,8 +447,8 @@ function PauseCard({ session }: { session: Session }) {
         {choices('Take the draw')}
       </div>
     );
-  const { reply = [], mateIn = null, better = [] } = pause;
-  const danger = trouble(last.fen, last.uci, reply, mateIn);
+  const { reply = [], mateIn = null, better = [], leads } = pause;
+  const danger = trouble(last.fen, last.uci, reply, mateIn, leads && -leads.now);
   // The move itself does no harm, but it lets something big go.
   const chance = !danger.length && better[0] ? { fen: last.fen, uci: better[0], kind: 'best' as const } : null;
   return (
@@ -445,7 +456,7 @@ function PauseCard({ session }: { session: Session }) {
       <h3>{chance ? <>Wait. There is something much better than {played}.</> : <>Wait. Look at {played} again.</>}</h3>
       <p>
         {!revealed ? (chance ? 'Look at every check, capture and attack of your own.' : 'What are their checks, captures and attacks now?')
-          : chance ? <Say said={sentences([chance, '.'], describe(last.fen, better, moveBefore(line, line.plies.length - 1)))} />
+          : chance ? <Say said={sentences([chance, '.'], tells(last.fen, better, moveBefore(line, line.plies.length - 1), leads?.better))} />
           : danger.length ? <Say said={danger} />
           : 'It leaves you much worse off.'}
       </p>
@@ -495,7 +506,7 @@ function ResultCard({
     usePlay.getState().start(session.setup, target, { ...(user ? { user } : {}), line: session.origin });
   };
   const won = end.winner === session.user;
-  const title = end.winner === null ? 'Draw' : game.both ? `${end.winner === 'white' ? 'White' : 'Black'} wins` : won ? 'You won' : 'You lost';
+  const title = end.winner === null ? 'Draw' : game.both ? `${COLOR_NAME[end.winner]} wins` : won ? 'You won' : 'You lost';
   const review = async () => {
     setBusy(true);
     try {
@@ -561,7 +572,7 @@ function MoreMenu({
     action();
   };
   const draw = async () => {
-    if (!(await offerDraw())) toast(`${opponent} wants to play on.`);
+    if (!(await offerDraw())) toast(`${opponent} wants to play on.`, null);
   };
   const running = !game.end && !game.both;
   return (

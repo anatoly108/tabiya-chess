@@ -1,6 +1,5 @@
 import { ArrowLeft, ArrowRight, Hand, Lightbulb, Play, RotateCcw, Undo2 } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { sanOf } from '../chess/core.ts';
 import { extend, lastFen, newLine, type GameLine } from '../chess/game.ts';
 import { movesToWin } from '../chess/tables.ts';
 import { usePicture } from '../look/LookCard.tsx';
@@ -9,6 +8,7 @@ import { Board, type Badge, type Shape } from '../ui/Board.tsx';
 import { Link, Switch, useKeys } from '../ui/bits.tsx';
 import { LABELS } from '../ui/labels.tsx';
 import { MiniBoard } from '../ui/MiniBoard.tsx';
+import { MoveName, Say, usePointed } from '../ui/MoveName.tsx';
 import { play, soundFor } from '../ui/sound.ts';
 import { ENDINGS, adviceFor, finishAfter, finishAfterReply, replyTo, viewOf, type Advice, type Ending, type Finish } from './endgames.ts';
 import { WonPositions } from './WonPositions.tsx';
@@ -66,14 +66,16 @@ const placesIn = (line: GameLine) => [line.startFen, ...line.plies.map((p) => p.
 function Trainer({ lesson }: { lesson: Ending }) {
   const { side } = lesson;
   const recordLesson = useSettings((s) => s.recordLesson);
+  const before = useSettings((s) => s.lessons[`endgame:${lesson.id}`]?.right ?? 0);
   const [line, setLine] = useState(() => newLine(lesson.deal(Math.random)));
   const [waiting, setWaiting] = useState(false);
   const [finish, setFinish] = useState<Finish | null>(null);
   const [advice, setAdvice] = useState<Advice | null>(null);
   const [showing, setShowing] = useState(false);
   const [helped, setHelped] = useState(false);
-  const [streak, setStreak] = useState(0);
+  const [streak, setStreak] = useState(before);
   const [marked, setMarked] = useState(true);
+  const pointed = usePointed((s) => s.move);
   const timer = useRef<number>(undefined);
   useEffect(() => () => clearTimeout(timer.current), []);
   // The first question to the endgame table works it out, which takes a moment. Better now than in the middle of a move.
@@ -153,7 +155,7 @@ function Trainer({ lesson }: { lesson: Ending }) {
   }, [showing, waiting, finish, fen, lesson]);
 
   useKeys((event) => {
-    if (event.key === 'Enter' && finish && !(event.target as HTMLElement).closest('button, a')) deal();
+    if (event.key === 'Enter' && finish && !(event.target as HTMLElement).closest('button, a')) (finish.won ? deal : takeBack)();
   });
 
   const view = useMemo(() => viewOf(lesson, fen), [lesson, fen]);
@@ -170,24 +172,25 @@ function Trainer({ lesson }: { lesson: Ending }) {
       return null;
     }
   }, [finish, line, lesson, fen]);
-  const shapes: Shape[] = advice ? [{ from: advice.uci.slice(0, 2), to: advice.uci.slice(2, 4), kind: 'hint' }]
+  const shapes: Shape[] = pointed ? [{ from: pointed.uci.slice(0, 2), to: pointed.uci.slice(2, 4), kind: pointed.kind }]
+    : advice ? [{ from: advice.uci.slice(0, 2), to: advice.uci.slice(2, 4), kind: 'hint' }]
     : punished ? [{ from: punished.slice(0, 2), to: punished.slice(2, 4), kind: 'threat' }]
     : [];
   const badge: Badge | null = finish && last ? (finish.won ? { square: last.uci.slice(2, 4), glyph: '✓', tone: LABELS.best.tone } : { square: last.uci.slice(2, 4), glyph: '✕', tone: LABELS.blunder.tone }) : null;
-  const known = streak >= ENOUGH;
+  const known = streak === ENOUGH && !helped;
 
   return (
     <div className="stage">
       <section className="table">
         <div className="table-in alone">
           <Board
-            fen={fen}
+            fen={pointed ? pointed.after : fen}
             orientation={side}
-            lastMove={last?.uci ?? null}
-            movable={finish || waiting || showing ? null : side}
+            lastMove={pointed ? pointed.uci : (last?.uci ?? null)}
+            movable={pointed || finish || waiting || showing ? null : side}
             onMove={move}
             shapes={shapes}
-            badge={badge}
+            badge={pointed ? null : badge}
           />
         </div>
       </section>
@@ -205,19 +208,19 @@ function Trainer({ lesson }: { lesson: Ending }) {
               <>
                 <h3>{!finish.won ? 'Not this time.' : known ? 'Five in a row. This one is yours.' : helped ? 'That is how it goes.' : 'Well done.'}</h3>
                 <p>
-                  {finish.text}
+                  <Say said={finish.text} />
                   {finish.won && quickest !== null && moves > quickest && ` The quickest way takes ${quickest}.`}
                 </p>
-                {finish.won && !helped && !known && <p className="hint">{streak} of {ENOUGH} in a row.</p>}
+                {finish.won && !helped && streak < ENOUGH && <p className="hint">{streak} of {ENOUGH} in a row.</p>}
                 <div className="row">
-                  {!finish.won && <button className="button primary" onClick={takeBack}><Undo2 aria-hidden /> Take it back</button>}
+                  {!finish.won && <button className="button primary" onClick={takeBack} autoFocus><Undo2 aria-hidden /> Take it back</button>}
                   <button className={`button${finish.won ? ' primary' : ''}`} onClick={deal} autoFocus={finish.won}>{finish.won ? 'Next position' : 'New position'} <ArrowRight aria-hidden /></button>
                 </div>
               </>
             ) : (
               <>
                 <h3>{lesson.goal}</h3>
-                {advice ? <p className="verdict"><b>{sanOf(fen, advice.uci)}</b> {advice.text}</p> : marked && view.text && <p>{view.text}</p>}
+                {advice ? <p className="verdict"><MoveName move={{ fen, uci: advice.uci, kind: 'hint' }} /> <Say said={advice.text} /></p> : marked && view.text && <p><Say said={view.text} /></p>}
                 <div className="row">
                   {showing ? (
                     <button className="button primary" onClick={() => { setShowing(false); setAdvice(null); }}><Hand aria-hidden /> Let me go on</button>
@@ -237,7 +240,7 @@ function Trainer({ lesson }: { lesson: Ending }) {
           </Switch>
           <section>
             <h2>How it is done</h2>
-            <ol className="method">{lesson.steps.map((step) => <li key={step}>{step}</li>)}</ol>
+            <ol className="method">{lesson.steps.map((step) => <li key={step}><Say said={step} /></li>)}</ol>
           </section>
         </div>
       </aside>

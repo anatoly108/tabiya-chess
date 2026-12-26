@@ -5,10 +5,11 @@ import { Answer } from '../coach/CoachPanel.tsx';
 import type { Exercise } from '../practice/exercise.ts';
 import { ExerciseStage } from '../practice/ExerciseStage.tsx';
 import { useExercise } from '../practice/useExercise.ts';
+import { pointing } from '../review/explain.ts';
 import { useSettings } from '../state/settings.ts';
 import { Board } from '../ui/Board.tsx';
 import { Link, useKeys } from '../ui/bits.tsx';
-import { MoveButton, usePointed } from '../ui/MoveName.tsx';
+import { MoveButton, Say, usePointed } from '../ui/MoveName.tsx';
 import { play, soundFor } from '../ui/sound.ts';
 import { talkAbout } from '../ui/useWalk.ts';
 import { inShort, type Show } from './show.ts';
@@ -16,14 +17,35 @@ import { inShort, type Show } from './show.ts';
 /** The move of the game, another good one, or one that had to be looked for. */
 type Found = 'same' | 'good' | 'missed';
 
+/** Marks the address of a result, so that coming back to it does not start all over. */
+export const DONE = 'done';
+/** The last result of each game, for as long as the page is open. */
+const results = new Map<string, Found[]>();
+
 /** The user finds the moves of one side, one after the other, and hears about each. */
-export function Guess({ show: latest, back, onWatch, end }: { show: Show; back: string; onWatch: (ply?: number) => void; /** Where to go after the result. */ end?: ReactNode }) {
+export function Guess({
+  show: latest,
+  done = false,
+  onDone,
+  back,
+  onWatch,
+  end,
+}: {
+  show: Show;
+  /** The result has been reached before, and is to be seen again. */
+  done?: boolean;
+  onDone: () => void;
+  back: string;
+  onWatch: (ply?: number) => void;
+  /** Where to go after the result. */
+  end?: ReactNode;
+}) {
   // New moves of a game that is still being played wait until this is over.
   const [show] = useState(latest);
-  const { line, guess, hero, name, notes } = show;
+  const { line, guess, hero, name, notes, effect } = show;
   const recordLesson = useSettings((s) => s.recordLesson);
-  const [index, setIndex] = useState(0);
-  const [found, setFound] = useState<Found[]>([]);
+  const [found, setFound] = useState<Found[]>(() => (done && results.get(show.id)) || []);
+  const [index, setIndex] = useState(found.length);
   const ply = guess[index];
 
   // The moves before the next one to find go by quickly, so it is clear how it came about.
@@ -48,7 +70,7 @@ export function Guess({ show: latest, back, onWatch, end }: { show: Show; back: 
             id: `${show.id}:${ply}`,
             fen: fenAt(line, ply),
             lead: lastMoveAt(line, ply) ?? undefined,
-            solution: line.plies.slice(ply, ply + 9).map((p) => p.uci),
+            solution: [line.plies[ply]!.uci],
             rule: 'best',
             mateIn: null,
           }
@@ -59,7 +81,11 @@ export function Guess({ show: latest, back, onWatch, end }: { show: Show; back: 
 
   const right = found.filter((f) => f !== 'missed').length;
   const next = () => {
-    if (index + 1 === guess.length) recordLesson(show.id, right, guess.length);
+    if (index + 1 === guess.length) {
+      recordLesson(show.id, right, guess.length);
+      results.set(show.id, found);
+      onDone();
+    }
     setIndex(index + 1);
     setFrom(ply! + 1);
     setRun(ply! + 1);
@@ -77,6 +103,7 @@ export function Guess({ show: latest, back, onWatch, end }: { show: Show; back: 
 
   const note = notes[ply];
   const before = notes[ply - 1];
+  const does = note ? [] : pointing(fenAt(line, ply), line.plies[ply]!.uci, effect(ply));
   return (
     <ExerciseStage
       state={state}
@@ -104,7 +131,7 @@ export function Guess({ show: latest, back, onWatch, end }: { show: Show; back: 
         </>
       }
       by={name}
-      about={note && <Answer text={note} starts={[fenAt(line, ply + 1), fenAt(line, ply)]} />}
+      about={note ? <Answer text={note} starts={[fenAt(line, ply + 1), fenAt(line, ply)]} /> : does.length > 0 && <Say said={does} />}
       context={talkAbout(line, ply + 1, {
         user: hero,
         played: null,
@@ -169,7 +196,7 @@ function Result({
                 : `${same ? `${same === 1 ? 'One move' : `${same} moves`} as ${name} played ${same === 1 ? 'it' : 'them'}` : `None as ${name} played it`}${good ? `, ${good} more just as good` : ''}.`}
             </p>
           </div>
-          <p className="remember"><Lightbulb aria-hidden /><span>{show.lesson}</span></p>
+          <p className="remember"><Lightbulb aria-hidden /><span><Say said={show.lesson} /></span></p>
           {missed.length > 0 && (
             <section>
               <h2>Worth another look</h2>

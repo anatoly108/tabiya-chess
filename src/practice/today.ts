@@ -1,5 +1,6 @@
 // The ten exercises of a day. They are kept in the browser until they are done, so that leaving the
 // page loses nothing.
+import { NIGHT } from '../state/recall.ts';
 import type { Card } from './cards.ts';
 
 /** How far a session has come: whether each exercise was solved at the first try, once it is done. */
@@ -7,8 +8,8 @@ export type Progress = { index: number; results: (boolean | null)[] };
 export type Today = Progress & { cards: Card[] };
 
 const KEY = 'tabiya-today';
-/** Such as 2026-12-26, where the user is. */
-const day = () => new Date().toLocaleDateString('sv');
+/** Such as 2026-12-26, where the user is. Whoever is still up after midnight finishes the same day. */
+const day = () => new Date(Date.now() - NIGHT).toLocaleDateString('sv');
 
 export function readToday(): Today | null {
   try {

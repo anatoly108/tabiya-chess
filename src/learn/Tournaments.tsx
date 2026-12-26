@@ -10,7 +10,7 @@ import { navigate, useRoute } from '../state/router.ts';
 import { useSettings } from '../state/settings.ts';
 import { Link, Segmented } from '../ui/bits.tsx';
 import { MiniBoard } from '../ui/MiniBoard.tsx';
-import { Guess } from './Guess.tsx';
+import { DONE, Guess } from './Guess.tsx';
 import { inShort } from './show.ts';
 import { daysOf, momentCard, pickMoments, readRound, showGame, splitName, thinking, whenIs, winnerOf, type TournamentGame } from './tournaments.ts';
 import { Viewer } from './Viewer.tsx';
@@ -84,6 +84,17 @@ const Trouble = ({ error, retry }: { error: string; retry: () => void }) => (
   <div className="notice" role="alert">
     <p>{error}</p>
     <button className="button" onClick={retry}>Try again</button>
+  </div>
+);
+
+/** Lichess can take its time, and an empty page looks broken. */
+const Waiting = ({ children }: { children: ReactNode }) => (
+  <div className="page wide" aria-busy="true">
+    <header className="page-head">
+      <h1>Tournaments</h1>
+      <Link to={HOME} className="button">All tournaments</Link>
+    </header>
+    <p className="hint">{children}</p>
   </div>
 );
 
@@ -226,7 +237,7 @@ const roundToOpen = (rounds: TournamentRound[]) => rounds.find((r) => r.state ==
 /** "Round 5" is just "5" when all of them are rounds. */
 function shortNames(rounds: TournamentRound[]): string[] {
   const prefix = /^(Round|Game) (?=\d+$)/;
-  return rounds.every(({ name }) => prefix.test(name)) ? rounds.map(({ name }) => name.replace(prefix, '')) : rounds.map(({ name }) => name.replace(/\s*\|\s*/g, ', '));
+  return rounds.map(({ name }) => (rounds.every((r) => prefix.test(r.name)) ? name.replace(prefix, '') : name));
 }
 
 export function TournamentPage({ id }: { id: string }) {
@@ -244,16 +255,16 @@ export function TournamentPage({ id }: { id: string }) {
         <p>{error}</p>
         <div className="row"><button className="button primary" onClick={retry}>Try again</button><Link to={HOME} className="button">All tournaments</Link></div>
       </div>
-    ) : <div className="page" aria-busy="true" />;
+    ) : <Waiting>Asking Lichess about this tournament.</Waiting>;
 
   const { title, section } = splitName(event.name);
   const here = `${HOME}/${id}?round=${wanted?.id}`;
-  const about = wanted ? `${title}, ${wanted.name.replace(/\s*\|\s*/g, ', ').replace(/^(Round|Game)/, (word) => word.toLowerCase())}` : title;
+  const about = wanted ? `${title}, ${wanted.name.replace(/^(Round|Game)/, (word) => word.toLowerCase())}` : title;
   const game = search.get('game');
   if (game && wanted) {
     const at = round?.games.findIndex((g) => g.id === game) ?? -1;
     if (at >= 0) return <GamePage key={game} game={round!.games[at]!} next={round!.games[at + 1] ?? null} about={about} here={here} />;
-    if (!round && !roundError) return <div className="page" aria-busy="true" />;
+    if (!round && !roundError) return <Waiting>Asking Lichess for the game.</Waiting>;
   }
   if (search.has('solve') && round) return <Solve games={round.games} about={about} here={here} />;
 
@@ -267,7 +278,7 @@ export function TournamentPage({ id }: { id: string }) {
       <p className="hint">{[section, event.place, event.dates && daysOf(event.dates), event.format, event.tempo].filter(Boolean).join('. ')}.</p>
       {event.parts.length > 1 && (
         <nav className="chips" aria-label="Parts of the event">
-          {event.parts.map((part) => <Link key={part.id} to={`${HOME}/${part.id}`} className="chip" current={part.id === id}>{part.name.replace(/\s*\|\s*/g, ', ')}</Link>)}
+          {event.parts.map((part) => <Link key={part.id} to={`${HOME}/${part.id}`} className="chip" current={part.id === id}>{part.name}</Link>)}
         </nav>
       )}
       {event.rounds.length > 1 && (
@@ -348,7 +359,7 @@ const howItStands = (game: TournamentGame) => {
 };
 
 /** The position where there is something to find, or else how the game stands. */
-export function GameTile({ game, to }: { game: TournamentGame; to: string }) {
+function GameTile({ game, to }: { game: TournamentGame; to: string }) {
   const [pointed, setPointed] = useState(false);
   const found = useSettings((s) => s.lessons[`event:${game.id}`]);
   const { line, white, black } = game;
@@ -384,9 +395,23 @@ function GamePage({ game, next, about, here }: { game: TournamentGame; next: Tou
   const ply = search.get('ply');
   const end = next && <Link className="button primary" to={`${here}&game=${next.id}`}>Next game <ArrowRight aria-hidden /></Link>;
   return search.has('find') && show.guess.length ? (
-    <Guess show={show} back={path} onWatch={(to) => navigate(to === undefined ? path : `${path}&ply=${to}`)} end={end} />
+    <Guess
+      show={show}
+      done={search.get('find') === DONE}
+      onDone={() => navigate(`${path}&find=${DONE}`, { replace: true })}
+      back={path}
+      onWatch={(to) => navigate(to === undefined ? path : `${path}&ply=${to}&from=result`)}
+      end={end}
+    />
   ) : (
-    <Viewer key={ply} show={show} start={Number(ply) || (show.live ? show.line.plies.length : 0)} back={here} onFind={() => navigate(`${path}&find`)} end={end} />
+    <Viewer
+      key={ply}
+      show={show}
+      start={Number(ply) || (show.live ? show.line.plies.length : 0)}
+      back={search.get('from') === 'result' ? `${path}&find=${DONE}` : here}
+      onFind={() => navigate(`${path}&find`)}
+      end={end}
+    />
   );
 }
 

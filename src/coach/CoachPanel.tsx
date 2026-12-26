@@ -2,6 +2,7 @@ import { ArrowUp, Lightbulb, Square } from 'lucide-react';
 import { Fragment, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import type { CoachErrorCode } from '../../shared/types.ts';
 import { fenAfter, sanOf } from '../chess/core.ts';
+import { termsIn } from '../data/terms.ts';
 import { THREADS, liveEngine } from '../engine/browser.ts';
 import { Link } from '../ui/bits.tsx';
 import { MoveName, Say } from '../ui/MoveName.tsx';
@@ -56,7 +57,7 @@ export function CoachPanel({
       threadKey={threadKey}
       topic={topic}
       questions={[questionFor(context), ...suggestions]}
-      placeholder={`Why not ${context.played ? sanOf(context.fen, context.played) : 'another move'}?`}
+      placeholder={`Why not ${context.played && context.played !== context.best?.line[0] ? sanOf(context.fen, context.played) : 'another move'}?`}
       show={(answer) => <Answer text={answer} starts={starts} onPlay={onPlay} />}
       autoAsk={autoAsk}
     />
@@ -212,17 +213,18 @@ export function Answer({
   const read = moveReader(starts);
   return (
     <Paragraphs text={text}>
-      {(paragraph) =>
-        read(paragraph).map((piece, i) =>
+      {(paragraph) => {
+        const pieces = read(paragraph);
+        return pieces.map((piece, i) =>
           typeof piece === 'string' ? (
-            <Say key={i} said={piece} />
+            <Say key={i} said={piece} seen={pieces.slice(0, i).flatMap((earlier) => (typeof earlier === 'string' ? termsIn(earlier) : []))} />
           ) : (
             <MoveName key={i} move={{ fen: piece.before, uci: piece.uci }} onPlay={onPlay && (() => onPlay(piece))}>
               {piece.text}
             </MoveName>
           ),
-        )
-      }
+        );
+      }}
     </Paragraphs>
   );
 }

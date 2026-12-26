@@ -10,6 +10,7 @@ import { navigate } from '../state/router.ts';
 import { useSettings } from '../state/settings.ts';
 import { Link } from '../ui/bits.tsx';
 import { MiniBoard } from '../ui/MiniBoard.tsx';
+import { Say } from '../ui/MoveName.tsx';
 
 /** How many puzzles there are for each pattern. */
 function useCounts(): Record<string, number> {
@@ -91,8 +92,8 @@ export function MatePage({ id }: { id: string }) {
       title={mate.name}
       back="/learn/mates"
       place={null}
-      task={<><p>{mate.idea}</p><p>{mate.solution.length > 1 ? 'Checkmate in two moves.' : 'Checkmate in one move.'}</p></>}
-      about={<p>{mate.idea}</p>}
+      task={<><p><Say said={mate.idea} /></p><p>{mate.solution.length > 1 ? 'Checkmate in two moves.' : 'Checkmate in one move.'}</p></>}
+      about={<p><Say said={mate.idea} /></p>}
       context={{
         fen: mate.fen,
         history: [],
@@ -107,7 +108,7 @@ export function MatePage({ id }: { id: string }) {
       onNext={() => navigate(practise)}
       after={<Link className="button primary" to={practise}><Dumbbell aria-hidden /> Find it in real games</Link>}
       explain
-      extra={<p className="remember"><Lightbulb aria-hidden /><span>{mate.remember}</span></p>}
+      extra={<p className="remember"><Lightbulb aria-hidden /><span><Say said={mate.remember} /></span></p>}
       foot={<Link className="button" to={`/learn/mates/${next.id}`}>Next: {next.name} <ArrowRight aria-hidden /></Link>}
     />
   );

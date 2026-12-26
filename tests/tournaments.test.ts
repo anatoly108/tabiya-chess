@@ -62,6 +62,7 @@ describe('the story of a game', () => {
     expect(storyOf(givenUp)).toBe('Rui Silva won with Black in 2 moves. It was close until Novak played 2.g4.');
     expect(storyOf(draw)).toBe('A draw after 5 moves. Neither side was ever clearly better.');
     expect(storyOf(live)).toMatch(/^Elif Kaya and Sam Wood are playing this right now\./);
+    expect(storyOf(one('gameWalk', '1. e4', '1-0'))).toMatch(/ got the point after 1 move\. There was no real game\.$/);
   });
 
   test('tells a game that turned around, and a win that was let go', () => {

@@ -47,6 +47,19 @@ export function navigate(path: string, options: { replace?: boolean } = {}) {
   arrive();
 }
 
+/** A choice on a page. It is part of the address, so it is still there when the user comes back. */
+export function useChoice<T extends string>(name: string): [T | null, (value: T) => void] {
+  const { search } = useRoute();
+  return [
+    search.get(name) as T | null,
+    (value) => {
+      const next = new URLSearchParams(location.search);
+      next.set(name, value);
+      navigate(`${location.pathname}?${next}`, { replace: true });
+    },
+  ];
+}
+
 /** The parts of the address: /page/id/item. */
 export function useRoute(): { page: string; id: string | null; item: string | null; search: URLSearchParams } {
   const url = useSyncExternalStore((listener) => {

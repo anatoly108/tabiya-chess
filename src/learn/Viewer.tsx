@@ -9,13 +9,14 @@ import { LookCard } from '../look/LookCard.tsx';
 import { WhyMate } from '../look/WhyMate.tsx';
 import { finished } from '../review/analyse.ts';
 import { Choices } from '../review/Choices.tsx';
+import { pointing } from '../review/explain.ts';
 import { useLiveScore } from '../review/useLiveScore.ts';
 import { VariationCard } from '../review/VariationCard.tsx';
 import { PlayOn } from '../rivals/PlayOn.tsx';
 import { Board } from '../ui/Board.tsx';
 import { Link, Segmented, useKeys } from '../ui/bits.tsx';
 import { Glyph } from '../ui/labels.tsx';
-import { MoveName, Say, stopPointing, usePointed } from '../ui/MoveName.tsx';
+import { MoveName, Say, Term, stopPointing, usePointed } from '../ui/MoveName.tsx';
 import { EvalBar, MoveList, PlayerStrip, StepButtons } from '../ui/table.tsx';
 import { TRIED, talkAbout, useWalk } from '../ui/useWalk.ts';
 import type { Show } from './show.ts';
@@ -135,7 +136,7 @@ export function Viewer({ show, start, back, onFind, end }: { show: Show; start: 
 
   const boardFen = preview?.after ?? fen;
   const strip = (color: Color) => (
-    <PlayerStrip color={color} name={show[color]} detail={show.detail?.[color]} fen={boardFen} clock={clockAt(shown, ply, color)} active={turnOf(boardFen) === color} />
+    <PlayerStrip color={color} name={show[color]} detail={titled(show.detail?.[color])} fen={boardFen} clock={clockAt(shown, ply, color)} active={turnOf(boardFen) === color} />
   );
   const { base } = variation ?? { base: 0 };
 
@@ -179,7 +180,7 @@ export function Viewer({ show, start, back, onFind, end }: { show: Show; start: 
             </div>
           ) : (
             <MoveCard show={show} ply={ply} onPlay={follow(context)}>
-              {ply === last && <p className="remember"><Lightbulb aria-hidden /><span>{show.lesson}</span></p>}
+              {ply === last && <p className="remember"><Lightbulb aria-hidden /><span><Say said={show.lesson} /></span></p>}
               <div className="row">
                 {ply === last && show.ask && <button className="button" onClick={whyStop}><MessageCircleQuestion aria-hidden /> Why give up here?</button>}
                 {ply === last && show.ask && <button className="button" onClick={() => setPlayingOn(true)}><Swords aria-hidden /> Win it yourself</button>}
@@ -241,7 +242,7 @@ function MoveCard({ show, ply, onPlay, children }: { show: Show; ply: number; on
   const [before, after] = [fenAt(line, ply - 1), fenAt(line, ply)];
   const { uci, san } = line.plies[ply - 1]!;
   const note = notes[ply - 1];
-  const said = useMemo(() => (note ? null : effect(ply - 1)), [note, effect, ply]);
+  const said = useMemo(() => (note ? [] : pointing(before, uci, effect(ply - 1))), [note, effect, before, uci, ply]);
   return (
     <div className="card verdict-card">
       <h3>
@@ -249,8 +250,14 @@ function MoveCard({ show, ply, onPlay, children }: { show: Show; ply: number; on
         <MoveName move={{ fen: before, uci }}>{moveLabel(line, ply - 1)}{san}</MoveName>
         {key === ply - 1 && <span>{show.keyName}</span>}
       </h3>
-      {note ? <Answer text={note} starts={[after, before]} onPlay={onPlay} /> : said && <p><Say said={said} /></p>}
+      {note ? <Answer text={note} starts={[after, before]} onPlay={onPlay} /> : said.length > 0 && <p><Say said={said} /></p>}
       {children}
     </div>
   );
+}
+
+/** "GM 2650", with an explanation of the letters. */
+function titled(detail = ''): ReactNode {
+  const title = /^W?[A-Z]M\b/.exec(detail)?.[0];
+  return title ? <><Term id="titles">{title}</Term>{detail.slice(title.length)}</> : detail;
 }

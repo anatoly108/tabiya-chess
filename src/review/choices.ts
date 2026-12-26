@@ -1,13 +1,13 @@
 // The moves a position offers: how many people choose each of them, at any rating, and what they
 // are worth. People come from Maia, the worth from Stockfish.
-import { legalMoves, opposite, positionFromFen, type Color } from '../chess/core.ts';
-import { describe, type Previous } from '../chess/tactics.ts';
+import { legalMoves, opposite, positionFromFen, turnOf } from '../chess/core.ts';
+import type { Previous } from '../chess/tactics.ts';
 import type { HumanView } from '../engine/maia.ts';
 import type { ArrowKind, Shape } from '../ui/Board.tsx';
 import type { Said } from '../ui/MoveName.tsx';
 import { MATE_HORIZON, type Label } from './analyse.ts';
-import { trouble } from './explain.ts';
-import { mateFor, winChance, type Score } from './score.ts';
+import { betterWas, overlooked, tells, trouble } from './explain.ts';
+import { leadOf, mateFor, winChance, type Worth } from './score.ts';
 
 /** Ratings on chess.com that Maia is asked about. What lies between two of them is read off the line that joins them. */
 export const RATINGS = [400, 600, 800, 1000, 1200, 1400, 1600, 1800, 2000, 2200] as const;
@@ -40,34 +40,34 @@ export function choicesFrom(views: readonly HumanView[], rating: number, always:
   return [...wanted, ...liked.slice(0, Math.max(0, MOST - wanted.length))];
 }
 
-/** What Stockfish found out about a move: its worth, seen from White's side, and the play it expects from there on. */
-export type Worth = { score: Score; line: string[] };
-
-/** What a move is worth next to the best one, in the words of a review. */
-export function verdictOn(best: Score, score: Score, side: Color): Label {
-  if (JSON.stringify(best) === JSON.stringify(score)) return 'best';
+/** What a move is worth next to the best one, in the words of a review. The lines begin with the moves themselves. */
+export function verdictOn(fen: string, { score: best, line }: Worth, made: Worth, previous?: Previous): Label {
+  const { score } = made;
+  const side = turnOf(fen);
+  if (JSON.stringify(best) === JSON.stringify(score) || ('over' in score && score.over === side)) return 'best';
   const mate = mateFor(best, side);
   if (mate !== null && mate <= MATE_HORIZON && mateFor(score, side) === null) return 'missed-mate';
   const loss = winChance(best, side) - winChance(score, side);
   if (loss >= 20) return 'blunder';
   const faces = mateFor(score, opposite(side));
   if (loss >= 10 || (faces !== null && faces <= 3 && mateFor(best, opposite(side)) === null)) return 'mistake';
-  return loss >= 5 ? 'inaccuracy' : loss >= 2 ? 'good' : 'excellent';
+  if (loss >= 5) return 'inaccuracy';
+  const more = overlooked(fen, { score: best, line }, made, previous);
+  return more ? (more.lost ? 'inaccuracy' : 'good') : loss >= 2 ? 'good' : 'excellent';
 }
 
 export const isGood = (label: Label) => label === 'best' || label === 'excellent' || label === 'good';
 
-/** One or two sentences on what a move does, or what is wrong with it. */
-export function aboutMove(fen: string, uci: string, { score, line }: Worth, verdict: Label, side: Color, previous: Previous): Said {
+/** One or two sentences on what a move does, or what is wrong with it: the answer to it, or else the chance it lets go. */
+export function aboutMove(fen: string, uci: string, { score, line }: Worth, verdict: Label, best: Worth | null, previous: Previous): Said {
+  const side = turnOf(fen);
   const mate = mateFor(score, side);
   if (mate !== null && mate > 1) return [`Forces checkmate in ${mate}.`];
-  const does = () => {
-    const text = describe(fen, line, previous);
-    return text ? [text] : [];
-  };
-  if (isGood(verdict)) return does();
-  const why = trouble(fen, uci, line.slice(1), mateFor(score, opposite(side)));
-  return why.length ? why : does();
+  if (isGood(verdict)) return tells(fen, line, previous, leadOf(score, side));
+  const small = best && winChance(best.score, side) - winChance(score, side) < 5 ? overlooked(fen, best, { score, line }, previous) : null;
+  if (small) return small.said;
+  const why = trouble(fen, uci, line.slice(1), mateFor(score, opposite(side)), -leadOf(score, side));
+  return why.length ? why : best?.line[0] ? betterWas(fen, best.line, previous, leadOf(best.score, side)) : [];
 }
 
 const KINDS: Partial<Record<Label, ArrowKind>> = { best: 'best', excellent: 'best', good: 'best', inaccuracy: 'idea', mistake: 'slip' };

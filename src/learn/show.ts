@@ -2,7 +2,7 @@
 import type { Classic } from '../data/classics.ts';
 import type { Color } from '../chess/core.ts';
 import { fenAt, lastMoveAt, type GameLine } from '../chess/game.ts';
-import { describe } from '../chess/tactics.ts';
+import { describe } from '../chess/describe.ts';
 import type { Label } from '../review/analyse.ts';
 import { classicLine, guessPlies, plyOf } from './classics.ts';
 
@@ -61,7 +61,8 @@ export function showClassic(classic: Classic): Show {
     name: classic.name,
     guess: guessPlies(classic, line),
     notes: Object.fromEntries(Object.entries(classic.notes).map(([label, text]) => [plyOf(label), text])),
-    effect: (ply) => describe(fenAt(line, ply), line.plies.slice(ply, ply + 9).map((p) => p.uci), lastMoveAt(line, ply)),
+    // What happened later in the game was not forced, so it says nothing about the move.
+    effect: (ply) => describe(fenAt(line, ply), [line.plies[ply]!.uci], lastMoveAt(line, ply)),
     labels: line.plies.map((_, i) => (i === key ? 'brilliant' : undefined)),
     key,
     keyName: 'The famous move',

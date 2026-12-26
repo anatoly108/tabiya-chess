@@ -25,7 +25,7 @@ function stateOf({ end, user, fen, plies, opponent }: SavedGame['about']): strin
 }
 
 /** The games played here, the latest first. A click goes on with one. */
-export function SavedGames({ limit, onOpen }: { limit?: number | undefined; onOpen?: () => void }) {
+export function SavedGames({ unfinished = false, limit, onOpen }: { /** Only those that are still going on. */ unfinished?: boolean; limit?: number | undefined; onOpen?: () => void }) {
   const { games, remove } = useSaved();
   const current = usePlay((s) => (s.session ? idOf(s.session) : null));
   const open = async (id: string) => {
@@ -45,7 +45,7 @@ export function SavedGames({ limit, onOpen }: { limit?: number | undefined; onOp
   if (!games.length) return <p className="hint">Games you play here are kept, so you can go on with them whenever you like.</p>;
   return (
     <ul className="saved-games">
-      {games.slice(0, limit).map((game) => {
+      {games.filter(({ about }) => !unfinished || !about.end).slice(0, limit).map((game) => {
         const { id, savedAt, about } = game;
         const name = about.opening ?? 'Game from a set position';
         return (

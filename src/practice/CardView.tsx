@@ -75,7 +75,7 @@ export function CardView({
   }, [card]);
 
   const exercise = useMemo(
-    () => (lead === null ? null : card.from === 'game' ? mistakeExercise(card.mistake, longest, lead) : card.from === 'event' ? momentExercise(card.moment) : puzzleExercise(card.puzzle)),
+    () => (lead === null ? null : card.from === 'game' ? mistakeExercise(card.mistake, longest, lead) : card.from === 'event' ? momentExercise(card.moment) : puzzleExercise(card.puzzle, card.pattern)),
     [card, lead, longest],
   );
   const state = useExercise(exercise, (outcome) => {
@@ -138,7 +138,7 @@ export function CardView({
             </div>
           )}
           {moment && <Link className="text-link" to={moment.to}>See it in the game</Link>}
-          {pattern && <p className="pattern-idea"><Sparkles aria-hidden /><span><strong>{pattern.name}.</strong> {pattern.idea}</span></p>}
+          {pattern && <p className="pattern-idea"><Sparkles aria-hidden /><span><strong>{pattern.name}.</strong> <Say said={pattern.idea} /></span></p>}
         </>
       }
       foot={

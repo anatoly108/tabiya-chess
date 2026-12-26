@@ -66,7 +66,7 @@ test('imports many games at once and recognises ones it already has', async ({ p
   await add(page, two);
   await expect(page.getByText('2 games added')).toBeVisible();
   const outcome = (rival: string) => page.locator('.game-row', { hasText: rival }).locator('.outcome');
-  await expect(outcome('rival_a')).toHaveText('0-1');
+  await expect(outcome('rival_a')).toHaveText('Black won');
   // One answer is enough for both games.
   await page.locator('.game-row', { hasText: 'rival_a' }).getByRole('link').first().click();
   await page.getByRole('button', { name: 'learner_two' }).click();
@@ -172,9 +172,9 @@ test('corrects the side, and shows the result of a tried checkmate', async ({ pa
   await expect(page).toHaveURL(/\/review\/.+/);
   await page.getByRole('button', { name: 'wrong_way' }).click();
   await expect(page.locator('.graph')).toBeVisible({ timeout: 30_000 });
-  await expect(page.locator('.side-note')).toContainText('You are wrong_way, playing white.');
-  await page.getByRole('button', { name: 'I was black' }).click();
-  await expect(page.locator('.side-note')).toContainText('You are rival_c, playing black.');
+  await expect(page.locator('.side-note')).toContainText('You had White, as wrong_way.');
+  await page.getByRole('button', { name: 'I had Black' }).click();
+  await expect(page.locator('.side-note')).toContainText('You had Black, as rival_c.');
   await expect(page.getByRole('button', { name: 'I am always rival_c, never wrong_way' })).toBeVisible();
   await expect(page.locator('.moments button').first()).toContainText('Missed checkmate in 1');
 

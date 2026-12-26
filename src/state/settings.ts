@@ -102,7 +102,7 @@ type Store = Memory & {
 };
 
 const darkMode = matchMedia('(prefers-color-scheme: dark)');
-export function applyTheme(theme: Settings['theme']) {
+function applyTheme(theme: Settings['theme']) {
   if (theme === 'auto') localStorage.removeItem('theme');
   else localStorage.setItem('theme', theme);
   document.documentElement.dataset['theme'] =

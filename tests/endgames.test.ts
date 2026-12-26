@@ -47,6 +47,9 @@ describe('small endings, solved', () => {
     expect(boxOf('8/8/8/4k3/R7/1R6/8/6K1 w - - 0 1')).toHaveLength(24);
     expect(keySquares('8/8/8/8/4P3/8/8/4K2k w - - 0 1').map(makeSquare).sort()).toEqual(['d6', 'e6', 'f6']);
     expect(keySquares('8/8/8/4P3/8/8/8/4K2k w - - 0 1')).toHaveLength(6);
+    // From there the king would leave its pawn to the other one.
+    expect(keySquares('8/1K6/8/2P5/2k5/8/8/8 w - - 0 1').map(makeSquare).sort()).toEqual(['b6', 'c6', 'd6']);
+    expect(keySquares('8/8/7K/6P1/6k1/8/8/8 w - - 0 1').map(makeSquare).sort()).toEqual(['f6', 'g6', 'h6']);
   });
 });
 

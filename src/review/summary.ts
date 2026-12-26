@@ -3,6 +3,7 @@ import { INITIAL_FEN, turnOf } from '../chess/core.ts';
 import { fenAt, moveNumber, type GameLine } from '../chess/game.ts';
 import { leavesFree, losesPiece } from '../chess/tactics.ts';
 import { isSide, type Label, type MoveReview, type Review } from './analyse.ts';
+import { overlookedAt } from './explain.ts';
 
 export const kindOf = (move: MoveReview): MistakeKind | null =>
   move.missedMate !== null
@@ -65,6 +66,8 @@ export function labelCounts(line: GameLine, review: Review): Record<Color, Parti
 
 export type Habit = { id: string; good: boolean; text: string; ply: number | null };
 
+const WRONG: ReadonlySet<Label> = new Set<Label>(['inaccuracy', 'mistake', 'blunder', 'missed-chance', 'missed-mate']);
+
 const HOMES: Record<Color, string[]> = {
   white: ['b1', 'g1', 'c1', 'f1'],
   black: ['b8', 'g8', 'c8', 'f8'],
@@ -95,9 +98,9 @@ export function habitsFor(line: GameLine, review: Review, side: Color): Habit[] 
     habits.push({ id: 'develop', good: out >= 3, text: `${out} of 4 knights and bishops out by move 10`, ply: null });
   }
 
-  const costly = mine.filter((ply) => review.moves[ply]!.before - review.moves[ply]!.after >= 5);
+  const wrong = (ply: number) => WRONG.has(review.moves[ply]!.label);
   // A gift: the opponent's best answer simply takes a piece.
-  const gifts = costly.filter((ply) => losesPiece(fenAt(line, ply), line.plies[ply]!.uci, review.positions[ply + 1]?.line[0]));
+  const gifts = mine.filter((ply) => wrong(ply) && losesPiece(fenAt(line, ply), line.plies[ply]!.uci, review.positions[ply + 1]?.line[0]));
   habits.push({
     id: 'gifts',
     good: gifts.length === 0,
@@ -105,7 +108,7 @@ export function habitsFor(line: GameLine, review: Review, side: Color): Habit[] 
     ply: gifts[0] ?? null,
   });
 
-  const missed = costly.filter((ply) => leavesFree(fenAt(line, ply), line.plies[ply]!.uci, review.positions[ply]!.line[0]));
+  const missed = mine.filter((ply) => leavesFree(fenAt(line, ply), line.plies[ply]!.uci, review.positions[ply]!.line[0]) && (wrong(ply) || overlookedAt(line, review.positions, ply)));
   habits.push({
     id: 'free',
     good: missed.length === 0,

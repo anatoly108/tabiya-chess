@@ -37,11 +37,19 @@ test('tries moves for both sides, and keeps every line', async ({ page }) => {
   await others.getByRole('button', { name: 'Forget this line' }).click();
   await expect(others).toHaveCount(0);
 
-  // Starting over can be taken back.
+  // Starting over can be taken back, even later, and what came after it is not lost either.
   await page.getByRole('button', { name: 'Start over' }).click();
   await expect.poll(() => pieceOn(page, 'e2')).toBe('white pawn');
+  await clickMove(page, 'd2d4');
+  await page.reload();
+  await page.keyboard.press('Home');
   await page.getByRole('button', { name: 'What was here before' }).click();
   await expect.poll(() => pieceOn(page, 'g5')).toBe('black pawn');
+  await page.keyboard.press('Home');
+  await page.getByRole('button', { name: 'What was here before' }).click();
+  await expect.poll(() => pieceOn(page, 'g5')).toBeNull();
+  await page.keyboard.press('ArrowRight');
+  await expect.poll(() => pieceOn(page, 'd4')).toBe('white pawn');
 });
 
 test('sets up a position by hand and plays it out', async ({ page }) => {
@@ -101,4 +109,8 @@ test('puts what was pasted on the board', async ({ page }) => {
   await paste(page, '8/8/8/8/8/8/5PPP/3R2K1 w - - 0 1');
   await expect(page.getByRole('heading', { name: 'Set up a position' })).toBeVisible();
   await expect(problem(page)).toHaveText('Black has no king.');
+  // And one that is pasted while the pieces are being set up takes their place.
+  await paste(page, '6k1/5ppp/8/8/8/8/5PPP/R5K1 w - - 0 1');
+  await expect.poll(() => pieceOn(page, 'a1')).toBe('white rook');
+  await expect.poll(() => pieceOn(page, 'g8')).toBe('black king');
 });

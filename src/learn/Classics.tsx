@@ -9,7 +9,7 @@ import { Link } from '../ui/bits.tsx';
 import { MiniBoard } from '../ui/MiniBoard.tsx';
 import { BeautifulLink } from './Beautiful.tsx';
 import { classicLine, plyOf } from './classics.ts';
-import { Guess } from './Guess.tsx';
+import { DONE, Guess } from './Guess.tsx';
 import { showClassic } from './show.ts';
 import { useClassics } from './useClassics.ts';
 import { Viewer } from './Viewer.tsx';
@@ -32,10 +32,18 @@ export function ClassicPage({ id }: { id: string }) {
   const next = classics[index + 1] ?? classics[0]!;
   const path = `/learn/games/${id}`;
   const end = <Link className="button primary" to={`/learn/games/${next.id}`}>Next game <ArrowRight aria-hidden /></Link>;
+  const back = { moves: `/learn/moves/${id}`, result: `${path}?find=${DONE}` }[search.get('from') ?? ''] ?? '/learn/games';
   return search.has('find') ? (
-    <Guess show={show} back={path} onWatch={(ply) => navigate(ply === undefined ? path : `${path}?ply=${ply}`)} end={end} />
+    <Guess
+      show={show}
+      done={search.get('find') === DONE}
+      onDone={() => navigate(`${path}?find=${DONE}`, { replace: true })}
+      back={path}
+      onWatch={(ply) => navigate(ply === undefined ? path : `${path}?ply=${ply}&from=result`)}
+      end={end}
+    />
   ) : (
-    <Viewer key={search.get('ply')} show={show} start={Number(search.get('ply')) || 0} back="/learn/games" onFind={() => navigate(`${path}?find`)} end={end} />
+    <Viewer key={search.get('ply')} show={show} start={Number(search.get('ply')) || 0} back={back} onFind={() => navigate(`${path}?find`)} end={end} />
   );
 }
 

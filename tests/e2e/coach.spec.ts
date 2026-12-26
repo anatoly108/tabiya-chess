@@ -9,7 +9,7 @@ test('answers with facts from the engine and shows its moves on the board', asyn
   const asked: CoachRequest[] = [];
   await connect(page, 'Play Qxf7# at once. The bishop on c4 guards the queen.\nRemember: f7 is weak early on.', asked);
   await openPosition(page, SCHOLAR);
-  await page.getByRole('button', { name: 'Ask', exact: true }).click();
+  await page.getByRole('button', { name: 'Coach', exact: true }).click();
   await page.getByLabel('Your question').fill('What should I do?');
   await page.getByLabel('Your question').press('Enter');
   const link = page.getByRole('button', { name: 'Qxf7#' });
@@ -35,7 +35,7 @@ test('answers with facts from the engine and shows its moves on the board', asyn
 test('explains a used-up limit', async ({ page }) => {
   await connect(page, '', [], 'limit');
   await openPosition(page, SCHOLAR);
-  await page.getByRole('button', { name: 'Ask', exact: true }).click();
+  await page.getByRole('button', { name: 'Coach', exact: true }).click();
   await page.getByRole('button', { name: 'What is a good plan from here?' }).click();
   await expect(page.getByRole('alert')).toContainText('usage limit');
   await expect(page.getByRole('link', { name: 'Manage usage' })).toHaveAttribute('href', 'https://chatgpt.com/settings/usage');
@@ -67,7 +67,7 @@ test('keeps a question that got no answer, and asks the same one again', async (
   const asked: CoachRequest[] = [];
   await connect(page, '', asked, 'unavailable');
   await openPosition(page, SCHOLAR);
-  await page.getByRole('button', { name: 'Ask', exact: true }).click();
+  await page.getByRole('button', { name: 'Coach', exact: true }).click();
   await page.getByLabel('Your question').fill('Is my queen safe?');
   await page.getByLabel('Your question').press('Enter');
   await expect(page.locator('.asked')).toHaveText('Is my queen safe?');

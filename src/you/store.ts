@@ -28,7 +28,7 @@ type YouStore = {
   problem: string | null;
 };
 
-export const useYou = create<YouStore>(() => ({ report: null, games: [], read: false, progress: null, problem: null }));
+const useYou = create<YouStore>(() => ({ report: null, games: [], read: false, progress: null, problem: null }));
 
 /** What is known about each game, as long as neither its analysis nor its side changes. */
 const known = new Map<string, { key: string; facts: GameFacts | null }>();

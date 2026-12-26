@@ -20,13 +20,18 @@ export type Lesson = {
   /** What the user should aim for. */
   yourPlan: string;
   watchOut?: string;
+  /**
+   * What to do after the last move. Moves in braces can be seen on the board, with three dots in
+   * front when the other side makes them.
+   */
+  next: string;
   moves: string[];
 };
 
 type Draft = Omit<Lesson, 'moves'> & {
   line: string;
   /** The same line for somebody who plays this opening, rather than against it. */
-  own?: Pick<Lesson, 'about' | 'theirPlan' | 'yourPlan' | 'watchOut'> & { group?: string };
+  own?: Pick<Lesson, 'about' | 'theirPlan' | 'yourPlan' | 'watchOut' | 'next'> & { group?: string };
 };
 
 const AS_WHITE = 'Other openings to try as White';
@@ -43,7 +48,8 @@ const drafts: Draft[] = [
     about: 'The classic beginner battleground. Both sides aim a bishop at the other king.',
     theirPlan: 'Castle quickly and hold the e5 pawn.',
     yourPlan: 'Castle, support the centre with c3 and d3, then slowly push d4.',
-    watchOut: 'Look at f7 and f2. Those pawns are only guarded by the king.',
+    watchOut: 'Look at f7 and f2. Before castling, only the king protects those pawns.',
+    next: 'Bring the rest out: {Re1} protects e4 once more, {h3} keeps the black bishop away from g4, and {Nbd2} wakes the last knight. When all of that is done, {d4} opens the centre.',
     line: `e4 ~ Takes space in the centre and opens the way for the bishop and queen.
       | e5 ~ Takes an equal share of the centre.
       | Nf3 ~ Develops a knight and attacks the e5 pawn.
@@ -67,6 +73,7 @@ const drafts: Draft[] = [
     about: 'Black skips the bishop move and attacks e4 right away.',
     theirPlan: 'Put pressure on e4 and win time by attacking your pieces.',
     yourPlan: 'Protect e4 with d3, castle, and build up without rushing.',
+    next: 'Black would like to chase your bishop with {…Na5}. Play {c3} or {a3} first, so that it has a way back. Then {Nbd2} and {h3}, and {d4} when everything is ready.',
     line: `e4 | e5 | Nf3 | Nc6 | Bc4
       | Nf6 ~ Attacks e4 at once instead of copying the bishop move.
       | d3 ~ Protects e4. Simple and solid.
@@ -87,12 +94,14 @@ const drafts: Draft[] = [
     theirPlan: 'Trade the centre pawns and reach an equal, quiet game.',
     yourPlan: 'Take on e5, step back when chased, then gain space with d4.',
     watchOut: 'If Black takes on e4 too early (3...Nxe4), play Qe2 and the knight is in trouble.',
+    next: 'Press on the black knight in the middle: {Re1} attacks it, and {c4} attacks the pawn that holds it there. Then {Nc3} joins in.',
     own: {
       group: 'You answer 1.e4 with e5',
       about: 'Do not defend e5. Attack the pawn on e4 instead.',
       theirPlan: 'Take on e5, step back, then gain space with d4.',
       yourPlan: 'Kick the knight with d6 first, then take on e4 and hold your knight there with d5.',
       watchOut: 'Never take on e4 at once. After 3...Nxe4, Qe2 attacks your knight, and if it moves away, Nc6+ wins your queen.',
+      next: '{Be7} and castle, then {Bf5} or {Bg4}. When White attacks d5 with {…c4}, {Nb4} is a good answer: it hits the bishop on d3.',
     },
     line: `e4 | e5 | Nf3
       | Nf6 ~ Counter-attacks e4 instead of defending e5.
@@ -116,6 +125,7 @@ const drafts: Draft[] = [
     about: 'Black defends e5 with a pawn. Solid, but a little cramped.',
     theirPlan: 'Keep everything protected and wait for you to overreach.',
     yourPlan: 'Play d4 and use your extra space to develop faster.',
+    next: 'You have more room than Black. {f4} takes even more of it, {Be3} brings the last piece out, and {h3} keeps everything away from g4.',
     line: `e4 | e5 | Nf3
       | d6 ~ Defends e5 with a pawn, but shuts in the dark-squared bishop.
       | d4 ~ Challenges the centre while Black is passive.
@@ -139,6 +149,7 @@ const drafts: Draft[] = [
     theirPlan: 'Hold on to e5, without noticing the king is now exposed.',
     yourPlan: 'Sacrifice the knight on e5 and hunt the king with your queen and bishop.',
     watchOut: 'This only works because f6 weakened the diagonal from h5 to e8.',
+    next: 'You have four pawns for the knight, and the black king stands in the open. Look at every check: {Qf7+} is a strong threat, {h4} chases the queen that protects him, and the bishop on c8 is attacked too.',
     line: `e4 | e5 | Nf3
       | f6 ~ Looks natural but opens a path to the king.
       | Nxe5 ~ A real sacrifice. If Black takes, the queen comes in with check.
@@ -148,7 +159,7 @@ const drafts: Draft[] = [
       | Qxe5+ ~ Wins a pawn with another check.
       | Kf7 ~ The only square to run to.
       | Bc4+ ~ Another piece joins with check. Black never gets time to breathe.
-      | d5 ~ Gives a pawn back to open lines for defence.
+      | d5 ~ Gives a pawn to open lines for the defence.
       | Bxd5+ ~ Keeps checking and keeps the king in the open.
       | Kg6 ~ The king is far from home.
       | Qg3+ ~ Steps back with yet another check.
@@ -165,6 +176,7 @@ const drafts: Draft[] = [
     about: 'The most popular reply to 1.e4. Black fights for the centre from the side.',
     theirPlan: 'Trade a side pawn for your centre pawn and attack on the queenside.',
     yourPlan: 'Open the centre with d4, develop fast and castle.',
+    next: 'No black pawn can attack d5 any more, so that is the place for your knight: {Nd5} comes when the time is right. First {Be3} and {f3}, which make e4 solid.',
     line: `e4
       | c5 ~ Controls d4 from the side, so the game is not symmetrical.
       | Nf3 ~ Develops and prepares d4.
@@ -192,6 +204,7 @@ const drafts: Draft[] = [
     theirPlan: 'Use the g7 bishop and the c-file against your queenside.',
     yourPlan: 'Line up queen and bishop, castle queenside, then push the h-pawn at the king.',
     watchOut: 'The g7 bishop is the strongest black piece. Trade it with Bh6 when you can.',
+    next: '{O-O-O} comes next. After that the attack runs almost by itself: {h4} to open the h-file, and {Bh6} to trade the bishop that guards the black king. If the bishop on c4 is attacked, {Bb3}.',
     line: `e4 | c5 | Nf3 | d6 | d4 | cxd4 | Nxd4 | Nf6 | Nc3
       | g6 ~ Makes room for the bishop on g7.
       | Be3 ~ Supports the knight on d4 and points at the kingside.
@@ -213,6 +226,7 @@ const drafts: Draft[] = [
     theirPlan: 'Attack your d4 pawn with c5, Nc6 and Qb6.',
     yourPlan: 'Push e5 for space and protect d4 with everything you have.',
     watchOut: "Black's light-squared bishop is stuck behind its own pawns. Keep it that way.",
+    next: '{g4} chases the knight from f5, the piece that presses on d4. Then {Nc3} and {Bd3} finish your development. The black bishop on c8 is still locked in.',
     line: `e4
       | e6 ~ Prepares d5, but blocks the light-squared bishop.
       | d4 ~ Takes the full centre.
@@ -241,6 +255,7 @@ const drafts: Draft[] = [
     about: 'Like the French, but Black keeps the light-squared bishop free.',
     theirPlan: 'Get the bishop out, stay solid, then hit back with c5.',
     yourPlan: 'Push e5, develop calmly, and use your extra space.',
+    next: 'If Black lets you, {dxc5} wins a pawn that is hard to win back. Otherwise {O-O}, and {c4} opens the game while the black king is still in the middle.',
     line: `e4
       | c6 ~ Prepares d5 without blocking the bishop.
       | d4 ~ Takes the full centre.
@@ -263,12 +278,14 @@ const drafts: Draft[] = [
     about: 'Black attacks e4 on move one and brings the queen out early.',
     theirPlan: 'Get active pieces quickly, with the queen on a5.',
     yourPlan: 'Attack the queen while you develop. Every tempo counts.',
+    next: 'The threat is {Nd5}: the knight steps out of the way, and the bishop on d2 attacks the queen. {Qe2} comes next. After that you can castle on either side.',
     own: {
       group: 'You answer 1.e4 with something else',
       about: 'Take on the centre at once and bring your queen out. Easy to learn, because White has little choice.',
       theirPlan: 'Gain time by attacking your queen while developing.',
       yourPlan: 'Queen to a5, then Nf6, Bf5 and e6. Your bishop is outside the pawns, and your position is hard to break.',
       watchOut: 'When White plays Bd2, the knight on c3 is about to jump away and let the bishop attack your queen. Answer with c6, and she can go back.',
+      next: 'White threatens {…Nd5}, which opens an attack on your queen. {c6} gives her the way back to d8. Then {Nbd7} and {Bb4}, and castle.',
     },
     line: `e4
       | d5 ~ Attacks e4 at once.
@@ -294,6 +311,7 @@ const drafts: Draft[] = [
     about: 'Black lets you have the centre and plans to attack it later.',
     theirPlan: 'Castle quickly, then strike with e5 or c5.',
     yourPlan: 'Take the centre, develop simply and castle.',
+    next: '{Re1} and {Be3} hold the centre, and {h3} keeps the black bishop away from g4. Then look for {e5}: it chases the knight from f6.',
     line: `e4
       | d6 ~ Quiet. Black waits to see your centre first.
       | d4 ~ Takes the full centre since Black allows it.
@@ -316,6 +334,7 @@ const drafts: Draft[] = [
     about: 'Black teases your pawns forward with a knight.',
     theirPlan: 'Make you push too many pawns, then attack them.',
     yourPlan: 'Take the space, but stop pushing and develop pieces.',
+    next: '{c4} chases the knight from d5, and {h3} asks the bishop on g4 what it wants. Then {Nc3}, and you have more room everywhere.',
     line: `e4
       | Nf6 ~ Attacks e4 and invites the pawn forward.
       | e5 ~ Accepts and chases the knight.
@@ -338,6 +357,7 @@ const drafts: Draft[] = [
     about: 'You offer a pawn on c4. Black refuses it and stays solid.',
     theirPlan: 'Hold d5 firmly and free the position later.',
     yourPlan: 'Pin the knight, develop everything and press on d5.',
+    next: '{Rc1} puts the rook where the board will open. Then {Bd3}, castle, and keep up the pressure on d5.',
     line: `d4 ~ Takes the centre with a pawn the queen already protects.
       | d5 ~ Takes an equal share of the centre.
       | c4 ~ Offers a side pawn to pull Black's centre pawn away.
@@ -362,6 +382,7 @@ const drafts: Draft[] = [
     theirPlan: 'Give the pawn back, but gain time to develop.',
     yourPlan: 'Take back on c4 with the bishop and enjoy the better centre.',
     watchOut: 'If Black defends the pawn with b5, attack it with a4. The defence falls apart.',
+    next: 'Black wants to play {…b5} and chase your bishop. {a4} stops that. Then {Nc3} and {Qe2}, and you are ready for {e4}.',
     line: `d4 | d5 | c4
       | dxc4 ~ Takes the pawn but gives up the centre.
       | e3 ~ Opens the bishop so it can take back on c4.
@@ -383,11 +404,13 @@ const drafts: Draft[] = [
     about: 'Black guards d5 with the c-pawn, so the bishop on c8 stays free.',
     theirPlan: 'Take on c4 at the right time and bring the bishop out.',
     yourPlan: 'Win the c4 pawn back and play for e4.',
+    next: '{O-O}, then {Qe2} and {e4}: that is the whole plan. When the pawn arrives, the bishop on f5 has to go back.',
     own: {
       group: 'White starts with 1.d4',
       about: 'Protect d5 with the c-pawn, so that your bishop on c8 is not shut in.',
       theirPlan: 'Win the pawn back on c4 and take the centre with e4.',
       yourPlan: 'Take on c4 when White has played Nc3, bring the bishop to f5, then e6 and castle.',
+      next: '{Nbd7} and {Bb4}, then castle. White wants to push {…e4}. When the pawn comes, {Bg6}, and your bishop is still outside the pawns.',
     },
     line: `d4 | d5 | c4
       | c6 ~ Protects d5 without blocking the bishop.
@@ -411,12 +434,14 @@ const drafts: Draft[] = [
     about: 'Black gives you the centre, castles, then attacks your king.',
     theirPlan: 'Push e5, then roll the f-pawn at your king.',
     yourPlan: 'Take the big centre and play on the queenside.',
+    next: 'If Black attacks d4 with {…Nc6}, push past the knight with {d5}. It has to move, and you have more room. From then on you play on the queenside, beginning with {b4}.',
     own: {
       group: 'White starts with 1.d4',
       about: 'Let White have the centre, castle behind the bishop on g7, and strike back.',
       theirPlan: 'Use the big centre and push on the queenside.',
       yourPlan: 'Nf6, g6, Bg7, d6 and castle against almost anything. Then hit the centre with e5.',
       watchOut: 'Do not wait too long with e5. Without it, White’s pawns slowly squeeze you.',
+      next: '{Nc6} asks White what to do with the centre. When White pushes past it to d5, the knight goes to e7. Then move the other knight out of the way and push the f-pawn at the white king.',
     },
     line: `d4
       | Nf6 ~ Stops e4 for now and stays flexible.
@@ -442,6 +467,7 @@ const drafts: Draft[] = [
     about: 'Black pins your knight so you cannot play e4.',
     theirPlan: 'Control e4 and give you doubled pawns.',
     yourPlan: 'Develop with e3 and Bd3, castle, and use the centre.',
+    next: '{a3} asks the bishop on b4 what it wants: to take on c3, or to go back. {cxd5} opens the game for your own bishops. Then {Qe2} and a rook to d1.',
     line: `d4 | Nf6 | c4
       | e6 ~ Opens the bishop.
       | Nc3 ~ Prepares e4.
@@ -464,6 +490,7 @@ const drafts: Draft[] = [
     about: 'Black lets you build a huge centre, only to attack it.',
     theirPlan: 'Hit d4 with the g7 bishop, c5 and the knight.',
     yourPlan: 'Take the centre and protect d4 with care.',
+    next: 'Your centre is big, and Black attacks it with everything: {…Qa5} and {…Nc6} are next. {Qd2} and {Rc1} hold it together. Then {Be2} and castle.',
     line: `d4 | Nf6 | c4 | g6 | Nc3
       | d5 ~ Challenges the centre at once.
       | cxd5 ~ Takes the pawn.
@@ -486,6 +513,7 @@ const drafts: Draft[] = [
     about: 'Black grabs the e4 square with the f-pawn and plans a kingside attack.',
     theirPlan: 'Control e4 and attack your king.',
     yourPlan: 'Put your bishop on g2, castle, and play in the centre.',
+    next: '{Nc3} and {Qc2} prepare the move you are working for: {e4}. It opens the middle, and there Black is weaker, because the f-pawn has moved.',
     line: `d4
       | f5 ~ Controls e4, but loosens the king a little.
       | g3 ~ Prepares a bishop on the long diagonal.
@@ -508,6 +536,7 @@ const drafts: Draft[] = [
     about: 'A sharp fight: you get space, Black gets open lines.',
     theirPlan: 'Use the open e-file and the g7 bishop, and push queenside pawns.',
     yourPlan: 'Keep the d5 pawn strong and play for e5.',
+    next: '{Be2} and castle. Then the knight goes to c4, by way of {Nd2}, and attacks the pawn on d6. The big plan is {e5}.',
     line: `d4 | Nf6 | c4
       | c5 ~ Attacks d4 from the side.
       | d5 ~ Gains space instead of trading.
@@ -531,6 +560,7 @@ const drafts: Draft[] = [
     theirPlan: 'Trick you into losing a rook with a queen check on b4.',
     yourPlan: 'Take the pawn, develop, and do not cling to it.',
     watchOut: 'After ...Qe7, avoid Bf4. It walks into ...Qb4+, which attacks the king, b2 and the bishop.',
+    next: 'The black queen stands in the way of her own bishop, and you are ahead in development. {Nd5} is the threat: it attacks the queen and the pawn on c7. Then {Be3} and castle.',
     line: `d4
       | e5 ~ Gives away a pawn to set a trap.
       | dxe5 ~ Takes the free pawn.
@@ -554,6 +584,7 @@ const drafts: Draft[] = [
     theirPlan: 'Castle, build a centre with c3 and d4, and attack f7.',
     yourPlan: 'Copy the healthy moves: knights, bishop, castle, then d6.',
     watchOut: 'Watch f7. A knight on g5 together with the c4 bishop is a real threat.',
+    next: '{h6} keeps knights and bishops away from g5. {a6} gives your own bishop a hiding place on a7. Then {Be6} offers to trade the white bishop that looks at f7.',
     line: 'e4 | e5 | Nf3 | Nc6 | Bc4 | Bc5 | c3 | Nf6 | d3 | d6 | O-O | O-O',
   },
   {
@@ -567,11 +598,13 @@ const drafts: Draft[] = [
     theirPlan: 'Win the f7 pawn, or sacrifice a knight there to drag your king out.',
     yourPlan: 'Block with d5, give up a pawn, and chase the white pieces around.',
     watchOut: 'After 5.exd5, taking back with the knight allows Nxf7 and a dangerous attack. Play Na5 instead.',
+    next: 'The white knight has to move once more, and {…Ne5} is the usual way. Then {Bc5} or {Bd6} brings a piece out, and you castle. You are a pawn down, but White has hardly anything in the game.',
     own: {
       about: 'Jump to g5 on move four and attack f7 twice. Many beginners do not know the answer.',
       theirPlan: 'Block with d5, give up a pawn, and chase your pieces around.',
       yourPlan: 'If Black takes back on d5 with the knight, sacrifice on f7: Nxf7, then Qf3+ hunts the king.',
       watchOut: 'Against the best answer, Na5, there is no quick win. You are a pawn up: bring your pieces home and castle.',
+      next: 'Your knight is attacked, and {Ne5} is its best square. Then {d4} gives it support. Castle, bring the queenside pieces out, and you are simply a pawn ahead.',
     },
     line: `e4 | e5 | Nf3 | Nc6 | Bc4 | Nf6
       | Ng5 ~ Attacks f7 with both the knight and the bishop.
@@ -598,6 +631,7 @@ const drafts: Draft[] = [
     theirPlan: 'Checkmate on f7 with queen and bishop.',
     yourPlan: 'Defend calmly, then develop while attacking the queen.',
     watchOut: 'Never play 2...g6 at once. Qxe5+ would win your rook.',
+    next: '{O-O}, and {d6} opens the way for your last bishop. {Na5} goes after the bishop on c4. White has moved the queen twice and got nothing for it.',
     line: `e4 | e5
       | Qh5 ~ Attacks e5 and looks at f7. Too early for the queen, but tricky.
       | Nc6 ~ Defends e5 and develops.
@@ -618,11 +652,13 @@ const drafts: Draft[] = [
     about: 'White attacks the knight that defends your e5 pawn.',
     theirPlan: 'Slowly build pressure on e5 and in the centre.',
     yourPlan: 'Chase the bishop with a6 and b5, then castle.',
+    next: '{Na5} attacks the strong bishop on b3. When it goes back, push the c-pawn two squares, and you have room on the queenside. After {…d4}, {Bg4} pins the knight that helps to hold that pawn.',
     own: {
       about: 'Put pressure on the knight that protects e5. World champions have played it for more than a century.',
       theirPlan: 'Chase your bishop with a6 and b5, then castle.',
       yourPlan: 'Castle early, protect e4 with the rook, then build the centre with c3 and d4.',
       watchOut: 'After 3...a6, taking the knight and then the pawn on e5 wins nothing: Qd4 attacks your knight and e4 at once.',
+      next: 'First {h3}, so that no bishop comes to g4. Then {d4}: that is the centre you have prepared with c3. The knight on b1 goes to d2 afterwards, and on towards the king.',
     },
     line: `e4 | e5 | Nf3 | Nc6
       | Bb5 ~ Attacks the knight that protects e5.
@@ -648,11 +684,13 @@ const drafts: Draft[] = [
     about: 'White opens the centre on move three.',
     theirPlan: 'Get open lines and quick development.',
     yourPlan: 'Attack e4 with your knight and bishop, then strike with d5.',
+    next: '{c6} makes d5 solid. Then {Bg4} attacks the queen, and {Rb8} takes the open file. All your pieces have work to do.',
     own: {
       about: 'Open the centre on move three, and get your pieces out along open lines.',
       theirPlan: 'Attack e4 with the knight and the bishop on b4, then strike with d5.',
       yourPlan: 'Take back on d4 with the knight, protect e4, and castle early.',
       watchOut: 'If Black trades knights on d4, take back with your queen. No knight is left on c6 to chase her away.',
+      next: '{Bg5} pins the knight on f6 to the queen, and {Qf3} attacks it once more. If you want to keep the black bishop off g4, start with {h3}.',
     },
     line: `e4 | e5 | Nf3 | Nc6
       | d4 ~ Opens the centre right away.
@@ -681,11 +719,13 @@ const drafts: Draft[] = [
     theirPlan: 'Push f4 and attack down the f-file.',
     yourPlan: 'Answer f4 with d5, hitting back in the centre.',
     watchOut: 'After f4, taking the pawn lets White push e5 and chase your knight home. Play d5.',
+    next: '{f5} holds the knight on e4. If White takes that pawn in passing, take back with the bishop. {c5} attacks the white centre from the other side.',
     own: {
       about: 'Protect e4 with the queen’s knight first, so that the f-pawn can attack.',
       theirPlan: 'Hit back in the centre with d5.',
       yourPlan: 'Push f4, open the f-file for your rook, then Nf3, d4 and castle.',
       watchOut: 'If Black takes on f4, push the pawn to e5. The knight has to go home, and you own the centre.',
+      next: '{Bd3} attacks the knight on e4, and you can castle next. Then the f-file is open for your rook.',
     },
     line: `e4 | e5
       | Nc3 ~ Protects e4 and keeps f4 possible.
@@ -709,6 +749,7 @@ const drafts: Draft[] = [
     about: 'White gives a pawn on move two to attack your king.',
     theirPlan: 'Open the f-file and attack f7.',
     yourPlan: 'Take the pawn, then give it back with d5 for easy development.',
+    next: 'The black pawn on f4 is an extra one. {O-O}, and {Be6} supports the knight on d5. Do not cling to the pawn: with one more, every fair trade is good for you.',
     line: `e4 | e5
       | f4 ~ Offers a pawn to pull e5 out of the centre.
       | exf4 ~ Takes the pawn.
@@ -716,9 +757,9 @@ const drafts: Draft[] = [
       | d5 ~ Gives a pawn back to free the pieces.
       | exd5 ~ Takes the pawn.
       | Nf6 ~ Develops and attacks d5.
-      | Bc4 ~ Protects d5 and looks at f7.
+      | Bc4 ~ Protects the pawn on d5.
       | Nxd5 ~ Wins the pawn back.
-      | O-O ~ The king is safe and the rook sits on the open file.
+      | O-O ~ The king is safe, and the rook stands on the f-file.
       | Be7 ~ Gets ready to castle.`,
   },
   {
@@ -731,10 +772,12 @@ const drafts: Draft[] = [
     about: 'All four knights come out. Calm and symmetrical.',
     theirPlan: 'Develop simply and wait for a mistake.',
     yourPlan: 'Mirror the good moves and castle.',
+    next: 'If White pins your knight with {…Bg5}, take on c3 first: {Bxc3}. Otherwise the white knight jumps to d5. After that {h6} asks the bishop to leave.',
     own: {
       about: 'All four knights come out. Calm, sound, and hard to go wrong with.',
       theirPlan: 'Mirror your moves and castle.',
       yourPlan: 'Bishop to b5, castle, then d3 and bring the other bishop out.',
+      next: '{Bg5} pins the knight on f6, and {Nd5} is the threat that follows. Or go round the other way: {Ne2}, and from there to g3, close to the black king.',
     },
     line: `e4 | e5 | Nf3 | Nc6
       | Nc3 ~ Protects e4 and develops.
@@ -756,6 +799,7 @@ const drafts: Draft[] = [
     about: 'White offers one, two, even three pawns for fast development.',
     theirPlan: 'Get both bishops pointed at your king.',
     yourPlan: 'Do not be greedy. Strike with d5 and develop.',
+    next: 'White wants to castle, and then the knight on c3 really attacks your queen. This is the way to stop it: {Bxf3 Bxf3 Qc4}. From c4 the queen looks at f1, so White cannot castle.',
     line: `e4 | e5
       | d4 ~ Opens the centre at once.
       | exd4 ~ Takes the pawn.
@@ -769,7 +813,7 @@ const drafts: Draft[] = [
       | Bg4 ~ Pins the knight that protects d4.
       | Be2 ~ Breaks the pin.
       | Bb4+ ~ Develops with check.
-      | Nc3 ~ Blocks the check and attacks the queen.`,
+      | Nc3 ~ Blocks the check. As soon as White has castled, this knight attacks the queen.`,
   },
   {
     id: 'open-sicilian',
@@ -781,6 +825,7 @@ const drafts: Draft[] = [
     about: "The main test of your Sicilian. White opens the centre with d4.",
     theirPlan: 'Develop fast and attack your king.',
     yourPlan: 'Trade the c-pawn for the d-pawn and use the c-file.',
+    next: '{Be6} watches d5, the square White wants for a knight. Then {Nbd7}, and a rook on the open c-file. The move to dream of is {d5}, but count first: as long as White can take there more often than you, it only loses a pawn.',
     line: 'e4 | c5 | Nf3 | d6 | d4 | cxd4 | Nxd4 | Nf6 | Nc3 | a6 | Be2 | e5 | Nb3 | Be7 | O-O | O-O ~ The king is safe and the rook joins the game.',
   },
   {
@@ -793,10 +838,12 @@ const drafts: Draft[] = [
     about: 'White prepares d4 with c3 to keep a pawn centre.',
     theirPlan: 'Build pawns on e4 and d4.',
     yourPlan: 'Attack e4 with your knight before the centre is ready.',
+    next: '{Bg4} pins the knight that protects e5 and d4, and {e6} holds your own knight on d5. If White attacks it with {…Bc4}, {Nb6} hits back at the bishop.',
     own: {
       about: 'A simple way to meet the Sicilian: a pawn centre, and very little to learn by heart.',
       theirPlan: 'Attack e4 with the knight before your centre stands.',
       yourPlan: 'Play c3 and d4, take back on d4 with the pawn, and develop behind your centre.',
+      next: '{Bc4} attacks the knight on d5. After {…Nb6} the bishop goes on to b5, where it pins the other knight. Then castle, and your centre still stands.',
     },
     line: `e4 | c5
       | c3 ~ Prepares d4, but takes c3 from the knight.
@@ -806,7 +853,7 @@ const drafts: Draft[] = [
       | d4 ~ Builds the centre.
       | cxd4 ~ Trades a pawn.
       | Nf3 ~ Develops before taking back.
-      | Nc6 ~ Develops and attacks e5 and d4.
+      | Nc6 ~ Develops, attacks e5 and protects d4.
       | cxd4 ~ Recaptures and keeps the centre.
       | d6 ~ Attacks the e5 pawn.`,
   },
@@ -821,6 +868,7 @@ const drafts: Draft[] = [
     theirPlan: 'Put rooks on the open c- and d-files and attack.',
     yourPlan: 'Take the pawn, then develop carefully and castle.',
     watchOut: 'Your queen can get trapped on the open files. Give her a safe square early.',
+    next: '{O-O} comes next. White will play {…Rd1}, opposite your queen: answer with {e5}, which stops the white pawn from coming. You are a pawn ahead, so every fair trade helps you.',
     line: `e4 | c5
       | d4 ~ Opens the centre at once.
       | cxd4 ~ Takes the pawn.
@@ -847,6 +895,7 @@ const drafts: Draft[] = [
     about: 'White pushes past your pawn and grabs space.',
     theirPlan: 'Cramp you and attack on the kingside.',
     yourPlan: 'Attack the d4 pawn with c5, Nc6 and Qb6.',
+    next: 'Two knights and the queen attack d4. If White forgets about it, take it. If not, {Bd7} and {Be7} finish your development.',
     line: 'e4 | e6 | d4 | d5 | e5 | c5 | c3 | Nc6 | Nf3 | Qb6 | a3 | Nh6 | b4 | cxd4 | cxd4 | Nf5',
   },
   {
@@ -859,6 +908,7 @@ const drafts: Draft[] = [
     about: 'White trades pawns early. The position is equal and open.',
     theirPlan: 'Keep it simple.',
     yourPlan: 'Your blocked bishop is free now. Develop and castle.',
+    next: '{Bg4} pins the knight on f3, {c6} makes d5 solid, and {Re8} takes the only open file. The game is even, and you have a good place for every piece.',
     line: `e4 | e6 | d4 | d5
       | exd5 ~ Trades the centre pawns.
       | exd5 ~ Recaptures and frees the light-squared bishop.
@@ -879,6 +929,7 @@ const drafts: Draft[] = [
     about: 'White gains space, and your bishop gets out in time.',
     theirPlan: 'Use the space to attack your bishop and king.',
     yourPlan: 'Play Bf5, e6 and c5. Your position is hard to break.',
+    next: 'Take now, before White does: {cxd4 Nxd4 Ne7}. The other knight comes to c6, and your bishop on f5 stays outside the pawns.',
     line: 'e4 | c6 | d4 | d5 | e5 | Bf5 | Nf3 | e6 | Be2 | c5 | Be3',
   },
   {
@@ -891,6 +942,7 @@ const drafts: Draft[] = [
     about: 'White trades on d5 and develops the bishop to d3.',
     theirPlan: 'Develop comfortably and attack your king.',
     yourPlan: 'Develop with tempo and pin or trade the light-squared bishop.',
+    next: '{e6}, and the bishop goes to d6, where it trades off White’s best one. Then castle. If White attacks your bishop with {…h3}, {Bh5} keeps it in the game.',
     line: `e4 | c6 | d4 | d5
       | exd5 ~ Trades the centre pawns.
       | cxd5 ~ Recaptures with the side pawn. Good for the centre.
@@ -913,11 +965,13 @@ const drafts: Draft[] = [
     about: 'White plays the same setup against everything. You will see it a lot.',
     theirPlan: 'Build a pawn triangle, then attack with Ne5 and the bishop on d3.',
     yourPlan: 'Hit d4 with c5, develop, and trade the f4 bishop with Bd6.',
+    next: '{b6} lets your last bishop out: it goes to b7. When it stands there, {Re8} and {e5} free your whole game.',
     own: {
       about: 'The same setup against almost everything Black plays. Little to remember.',
       theirPlan: 'Hit d4 with c5, and trade off your bishop on f4.',
       yourPlan: 'Bishop to f4, pawns on e3 and c3, knights to d2 and f3, bishop to d3, castle. Then a knight goes to e5.',
       watchOut: 'Your bishop has left c1, so nothing guards b2. If the black queen comes to b6, protect that pawn.',
+      next: '{Bd3} and castle. Then {Ne5}: the knight stands in the middle of the board, and all your pieces look at the black king.',
     },
     line: `d4 | d5
       | Bf4 ~ Brings the bishop out before the pawns lock it in.
@@ -944,6 +998,7 @@ const drafts: Draft[] = [
     theirPlan: 'Remove your d5 pawn and take over the centre.',
     yourPlan: 'Protect d5 with e6, develop and castle.',
     watchOut: 'If you take on c4, do not try to keep the pawn with b5.',
+    next: '{c6} makes d5 rock solid. When White has played {…Bd3}, take with {dxc4}: that bishop then has to move twice. After that {c5} opens the centre.',
     line: 'd4 | d5 | c4 | e6 | Nc3 | Nf6 | Bg5 | Be7 | e3 | O-O | Nf3 | Nbd7',
   },
   {
@@ -956,10 +1011,11 @@ const drafts: Draft[] = [
     about: "A Queen's Gambit with White's bishop on g2.",
     theirPlan: 'Press on d5 and b7 along the long diagonal.',
     yourPlan: 'Castle, take on c4 and gain time while White wins the pawn back.',
+    next: 'White takes back with {…Qxc4}. Then {b5} attacks the queen, and your bishop goes to b7, opposite the white one. If White stops that with {…a4}, go {Bd7}, and from there to c6.',
     line: `d4 | Nf6 | c4 | e6
       | g3 ~ Prepares a bishop on the long diagonal.
       | d5 ~ Takes a share of the centre.
-      | Bg2 ~ Points at d5 and b7.
+      | Bg2 ~ Points at d5, and at b7 behind it.
       | Be7 ~ Gets ready to castle.
       | Nf3 ~ Develops and prepares castling.
       | O-O ~ The king is safe.
@@ -978,6 +1034,7 @@ const drafts: Draft[] = [
     about: 'White starts from the side with the c-pawn.',
     theirPlan: 'Control d5 with pawn, knight and the g2 bishop.',
     yourPlan: 'Take the centre with e5 and d5, and develop.',
+    next: '{O-O} and {Be6}, and all your pieces stand well behind the pawn on e5. {a5} stops White from gaining room with {…b4}.',
     line: `c4 ~ Controls d5 from the side.
       | e5 ~ Takes the centre White left open.
       | Nc3 ~ Controls d5 again.
@@ -988,8 +1045,8 @@ const drafts: Draft[] = [
       | d5 ~ Opens the centre while White is still setting up.
       | cxd5 ~ Takes the pawn.
       | Nxd5 ~ Recaptures.
-      | Bg2 ~ The bishop looks at d5 and b7.
-      | Nb6 ~ Steps away from the bishop's line.
+      | Bg2 ~ The bishop takes the long diagonal. As soon as the knight on f3 moves, it attacks d5.
+      | Nb6 ~ Steps out of that line in good time.
       | O-O ~ The king is safe.
       | Be7 ~ Gets ready to castle.`,
   },
@@ -1003,13 +1060,14 @@ const drafts: Draft[] = [
     about: 'White holds the centre pawns back and attacks yours with pieces.',
     theirPlan: 'Undermine d5 with c4 and the g2 bishop.',
     yourPlan: 'Hold d5 firmly, develop and castle.',
+    next: '{c5} and {Nc6} take your share of the centre. If White answers slowly with {…b3}, {d4} gains room and shuts in the white pieces.',
     line: `Nf3 ~ Develops and stops e5.
       | d5 ~ Takes the centre.
       | c4 ~ Attacks d5 from the side.
       | e6 ~ Protects d5.
       | g3 ~ Prepares the bishop for the long diagonal.
       | Nf6 ~ Develops and protects d5.
-      | Bg2 ~ Adds pressure on d5.
+      | Bg2 ~ Gets ready to castle. As soon as the knight on f3 moves, the bishop looks at d5.
       | Be7 ~ Gets ready to castle.
       | O-O ~ The king is safe.
       | O-O ~ The king is safe.`,

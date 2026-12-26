@@ -9,7 +9,7 @@ import type { Label, Review } from '../review/analyse.ts';
 import { formatScore, winChance, describeScore, type Score } from '../review/score.ts';
 import { PieceIcon } from './Board.tsx';
 import { Glyph, LABELS, isError } from './labels.tsx';
-import { MoveButton } from './MoveName.tsx';
+import { MoveButton, Term } from './MoveName.tsx';
 
 const FULL: [Role, number][] = [['queen', 1], ['rook', 2], ['bishop', 2], ['knight', 2], ['pawn', 8]];
 
@@ -57,7 +57,7 @@ export function PlayerStrip({
             <PieceIcon role={role} color={enemy} />
           </span>
         ))}
-        {lead > 0 && <b>+{lead}</b>}
+        {lead > 0 && <b><Term id="points">+{lead}</Term></b>}
       </div>
       {children}
       {clock != null && <ClockFace ms={clock} running={!!active} />}

@@ -1,4 +1,5 @@
-import { Chess, castlingSide, type Position } from 'chessops/chess';
+import { Chess, IllegalSetup, castlingSide, type Position } from 'chessops/chess';
+import type { Setup } from 'chessops/setup';
 import { INITIAL_FEN, makeFen, parseFen } from 'chessops/fen';
 import { makeSan, makeSanAndPlay, parseSan } from 'chessops/san';
 import { isNormal, type Color, type Move, type Role } from 'chessops/types';
@@ -9,11 +10,51 @@ export type { Color, Role };
 
 export const opposite = (color: Color): Color => (color === 'white' ? 'black' : 'white');
 
+export const COLOR_NAME: Record<Color, string> = { white: 'White', black: 'Black' };
+
 export function positionFromFen(fen: string): Chess {
   return Chess.fromSetup(parseFen(fen).unwrap()).unwrap();
 }
 
 export const fenOf = (pos: Position) => makeFen(pos.toSetup());
+
+/** What a side begins with. Every piece beyond that was a pawn before. */
+const AT_HOME: [Role, number][] = [['queen', 1], ['rook', 2], ['bishop', 2], ['knight', 2]];
+
+/** More than there can be of something. Stockfish gives up for good when it is asked about that. */
+function tooMany({ board }: Setup): string | null {
+  for (const color of ['white', 'black'] as const) {
+    const count = (role: Role) => board.pieces(color, role).size();
+    if (count('pawn') > 8) return `${COLOR_NAME[color]} has more than eight pawns.`;
+    if (AT_HOME.reduce((sum, [role, n]) => sum + Math.max(0, count(role) - n), count('pawn')) > 8)
+      return `${COLOR_NAME[color]} has more pieces than there can be. Every extra one was a pawn before.`;
+  }
+  return null;
+}
+
+/** Why no game can go on from a position, in words, or null when one can. */
+export function problemWith(fen: string): string | null {
+  const setup = parseFen(fen);
+  if (setup.isErr) return 'This is not a position I can read.';
+  const { board, turn } = setup.value;
+  const kings = (color: Color) => board.pieces(color, 'king').size();
+  switch (Chess.fromSetup(setup.value).unwrap(() => null, (error) => error.message)) {
+    case null:
+      return tooMany(setup.value);
+    case IllegalSetup.Empty:
+      return 'The board is empty.';
+    case IllegalSetup.Kings: {
+      const color = kings('white') === 1 ? 'black' : 'white';
+      return `${COLOR_NAME[color]} ${kings(color) ? 'has more than one king' : 'has no king'}.`;
+    }
+    case IllegalSetup.PawnsOnBackrank:
+      return 'A pawn cannot stand on the first or the last row.';
+    case IllegalSetup.OppositeCheck:
+      return `${COLOR_NAME[opposite(turn)]} is in check, so it cannot be ${COLOR_NAME[turn]}’s move.`;
+    default:
+      return 'This position cannot come up in a game.';
+  }
+}
 
 /** Position identity: board, side to move, castling and en passant, without the counters. */
 export const epdOf = (pos: Position) => makeFen(pos.toSetup(), { epd: true });

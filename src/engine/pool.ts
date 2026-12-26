@@ -32,15 +32,15 @@ export class EnginePool {
   async search(request: SearchRequest): Promise<SearchResult> {
     request.signal?.throwIfAborted();
     const engine = await this.take();
-    let broken = false;
+    let failed = false;
     try {
       return await engine.search(request);
     } catch (error) {
-      broken = !request.signal?.aborted;
+      failed = !request.signal?.aborted;
       throw error;
     } finally {
       // A crashed engine is thrown away; its place is filled by a new one.
-      const next = broken ? (engine.dispose(), this.create()) : engine;
+      const next = failed || engine.broken ? (engine.dispose(), this.create()) : engine;
       const waiter = this.waiting.shift();
       if (waiter) waiter(next);
       else this.idle.push(next);

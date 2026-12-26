@@ -9,7 +9,7 @@ import { exportPgn } from '../chess/pgn.ts';
 import { material } from '../chess/trades.ts';
 import { THREADS, botEngine, liveEngine } from '../engine/browser.ts';
 import { askPeople } from '../engine/people.ts';
-import { mateFor, toWhite, winChance } from '../review/score.ts';
+import { leadOf, mateFor, toWhite, winChance } from '../review/score.ts';
 import { leanOf } from '../rivals/report.ts';
 import { myRating, studyOf } from '../rivals/store.ts';
 import { useLibrary } from '../state/library.ts';
@@ -116,13 +116,13 @@ async function findBlunder(line: GameLine, signal: AbortSignal): Promise<Pause |
     });
     const { pv, score } = lines[0]!;
     const white = toWhite(score, turnOf(fenAt(line, ply)));
-    return { chance: winChance(white, side), mateIn: mateFor(white, opposite(side)), pv };
+    return { chance: winChance(white, side), lead: leadOf(white, side), mateIn: mateFor(white, opposite(side)), pv };
   };
   const before = await evaluate(count - 1);
   if (before.pv[0] === ucis.at(-1)) return null;
   const after = await evaluate(count);
   return before.chance - after.chance >= 18 && before.chance > 12
-    ? { kind: 'blunder', reply: after.pv.slice(0, 12), mateIn: after.mateIn, better: before.pv.slice(0, 12) }
+    ? { kind: 'blunder', reply: after.pv.slice(0, 12), mateIn: after.mateIn, better: before.pv.slice(0, 12), leads: { better: before.lead, now: after.lead } }
     : null;
 }
 

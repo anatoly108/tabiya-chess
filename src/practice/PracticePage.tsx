@@ -123,12 +123,14 @@ function Decks() {
         )}
         {loaded && !found.length && (
           <p className="hint">
-            {queue.length ? (
+            {games.some((game) => !game.reviewed && queue.includes(game.id)) ? (
               'Your games are being analysed. Positions to practise appear here as they are found.'
+            ) : games.some((game) => game.side && game.reviewed) ? (
+              'There was no big mistake of yours to practise so far.'
             ) : games.length ? (
-              <>Nothing yet. Games need to be analysed, and Tabiya needs to know which player was you. <Link to="/games">Check your games</Link></>
+              <>Nothing yet. Tabiya needs to know which player was you. <Link to="/games">Open one of your games</Link> and tell it.</>
             ) : (
-              <><Link to="/games">Import your chess.com games</Link> and your own mistakes turn into exercises.</>
+              <><Link to="/">Play a game</Link> or <Link to="/games">bring in your games from chess.com</Link>, and your own mistakes turn into exercises.</>
             )}
           </p>
         )}

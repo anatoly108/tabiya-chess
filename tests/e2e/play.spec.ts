@@ -248,8 +248,12 @@ test('keeps a finished game too, and never an empty one', async ({ page }) => {
   await dragMove(page, 'a1a8');
   await expect(page.getByRole('heading', { name: 'You won' })).toBeVisible();
   await expect.poll(mates).toBe(before + 1);
+  // Only games that are still going on are offered at once. The finished ones are behind the button.
   await page.locator('.game-bar').getByRole('button', { name: 'New game' }).click();
-  await page.locator('.continue .saved-game').click();
+  await expect(page.getByRole('heading', { name: 'New game' })).toBeVisible();
+  await expect(page.locator('.continue', { hasText: 'You won' })).toHaveCount(0);
+  await page.getByRole('button', { name: /^(All \d+ games|Your games)$/ }).click();
+  await page.locator('.saved-game').first().click();
   await expect(page.getByRole('heading', { name: 'You won' })).toBeVisible();
 });
 
@@ -313,5 +317,9 @@ test.describe('on a phone', () => {
     await page.touchscreen.tap(from.x, from.y);
     await page.touchscreen.tap(to.x, to.y);
     await expect.poll(async () => (await moves(page))[0]).toBe('Nf3');
+
+    // Near the end almost everything has been taken, and still nothing is pushed out.
+    await openPosition(page, '6k1/5ppp/8/8/8/8/5PPP/R5K1 w - - 0 1', { clock: { initial: 600, increment: 5 } });
+    expect(await fits()).toBe(true);
   });
 });

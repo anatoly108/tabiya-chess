@@ -1,8 +1,8 @@
 import { ArrowLeftRight, MessageCircleQuestion, X } from 'lucide-react';
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
-import { INITIAL_FEN, opposite, turnOf, type Color } from '../chess/core.ts';
+import { COLOR_NAME, INITIAL_FEN, opposite, turnOf, type Color } from '../chess/core.ts';
 import { epds, fenAt, lastMoveAt, moveLabel, sideAt, type Ply } from '../chess/game.ts';
-import { describe } from '../chess/tactics.ts';
+import type { Previous } from '../chess/tactics.ts';
 import { CoachPanel } from '../coach/CoachPanel.tsx';
 import { contextKey, type CoachContext } from '../coach/facts.ts';
 import { noteFor } from '../data/repertoire.ts';
@@ -10,14 +10,15 @@ import { LookCard } from '../look/LookCard.tsx';
 import { WhyMate } from '../look/WhyMate.tsx';
 import { useBook } from '../play/SetupView.tsx';
 import { Choices } from '../review/Choices.tsx';
-import { isGood, verdictOn } from '../review/choices.ts';
-import { movesOf, sentences, trouble } from '../review/explain.ts';
-import { describeScore, mateFor, type Score } from '../review/score.ts';
+import type { Label } from '../review/analyse.ts';
+import { aboutMove, isGood, verdictOn } from '../review/choices.ts';
+import { movesOf, tells } from '../review/explain.ts';
+import { describeScore, leadOf } from '../review/score.ts';
 import { useLiveScore, type LiveScore } from '../review/useLiveScore.ts';
 import { Board } from '../ui/Board.tsx';
 import { Segmented, useKeys } from '../ui/bits.tsx';
 import { Glyph, LABELS } from '../ui/labels.tsx';
-import { MoveButton, MoveName, Say, stopPointing, usePointed, type Said } from '../ui/MoveName.tsx';
+import { MoveButton, MoveName, Say, Term, stopPointing, usePointed, type Said } from '../ui/MoveName.tsx';
 import { play, soundFor } from '../ui/sound.ts';
 import { EvalBar, MoveList, PlayerStrip, StepButtons } from '../ui/table.tsx';
 import { talkAbout } from '../ui/useWalk.ts';
@@ -26,10 +27,17 @@ import { branchesAt, played, switched, type FreeBoard } from './lines.ts';
 type Tab = 'moves' | 'choices' | 'look' | 'ask';
 
 /** What Stockfish thought of the positions seen so far, to compare a move with what was possible. */
-const seen = new Map<string, Score>();
+const seen = new Map<string, LiveScore>();
 /** Before it has looked this far, its opinion changes too often to tell somebody about a mistake. */
 const SURE = 13;
 const sure = (live: LiveScore | null): live is LiveScore => live !== null && (live.done || live.depth >= SURE);
+
+/** What a move is worth next to the best one. Null until Stockfish has looked about as far as it did before the move. */
+function verdictFor(was: LiveScore | undefined, { fen, uci }: { fen: string; uci: string }, live: LiveScore | null, previous: Previous): Label | null {
+  if (!was || !sure(live)) return null;
+  if (was.line[0] === uci) return 'best';
+  return live.done || live.depth >= was.depth - 2 ? verdictOn(fen, was, { score: live.score, line: [uci, ...live.line] }, previous) : null;
+}
 
 /** A board on which both sides can be moved, with everything there is to look at beside it. */
 export function FreeStage({
@@ -74,7 +82,7 @@ export function FreeStage({
   const preview = usePointed((s) => s.move);
   const live = useLiveScore(fen, tab === 'choices');
   useEffect(() => {
-    if (sure(live)) seen.set(fen, live.score);
+    if (sure(live)) seen.set(fen, live);
   }, [fen, live]);
 
   const show = (next: FreeBoard) => {
@@ -116,7 +124,7 @@ export function FreeStage({
   }, [line, ply, note, opening]);
   const next = line.plies[ply];
   const boardFen = preview?.after ?? fen;
-  const strip = (color: Color) => <PlayerStrip color={color} name={color === 'white' ? 'White' : 'Black'} fen={boardFen} active={turnOf(boardFen) === color} />;
+  const strip = (color: Color) => <PlayerStrip color={color} name={COLOR_NAME[color]} fen={boardFen} active={turnOf(boardFen) === color} />;
 
   return (
     <div className="stage review">
@@ -206,22 +214,22 @@ function LastMove({ board: { line, ply }, live, onAsk, looking }: { board: FreeB
   const { uci, san } = line.plies[ply - 1]!;
   const side = sideAt(line, ply - 1);
   const was = seen.get(before);
-  const label = was && sure(live) ? verdictOn(was, live.score, side) : null;
+  const label = useMemo(() => verdictFor(was, { fen: before, uci }, live, lastMoveAt(line, ply - 1)), [was, before, uci, live, line, ply]);
   const wrong = label !== null && !isGood(label);
   const said = useMemo((): Said => {
-    const why = wrong && live ? trouble(before, uci, live.line, mateFor(live.score, opposite(side))) : [];
-    if (why.length) return why;
+    const previous = lastMoveAt(line, ply - 1);
+    if (wrong) return aboutMove(before, uci, { score: live!.score, line: [uci, ...live!.line] }, label, was!, previous);
     const note = line.startFen === INITIAL_FEN ? noteFor(line.plies.slice(0, ply).map((p) => p.san)) : null;
-    return sentences(note ?? describe(before, [uci], lastMoveAt(line, ply - 1)));
+    return note ? [note] : tells(before, [uci], previous, live ? leadOf(live.score, side) : undefined);
     // A longer look at the same move changes its score all the time, and the text only with the verdict.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [line, ply, wrong, live?.line[0]]);
+  }, [line, ply, label, live?.line[0]]);
   return (
     <div className={`card verdict-card${wrong ? ' error' : ''}`} style={label ? ({ '--tone': LABELS[label].tone } as React.CSSProperties) : undefined}>
       <h3>
         {label && wrong && <Glyph label={label} />}
         <MoveName move={{ fen: before, uci, kind: wrong ? 'played' : 'best' }}>{moveLabel(line, ply - 1)}{san}</MoveName>
-        {label && wrong && <span>{LABELS[label].name}</span>}
+        {label && wrong && <span><Term id={`label-${label}`}>{LABELS[label].name}</Term></span>}
       </h3>
       {said.length > 0 && <p><Say said={said} /></p>}
       {live && (

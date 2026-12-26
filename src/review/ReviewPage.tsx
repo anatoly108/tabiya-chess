@@ -3,14 +3,16 @@ import {
 } from 'lucide-react';
 import { useEffect, useMemo, useState } from 'react';
 import type { Color, Mistake, StoredGame } from '../../shared/types.ts';
-import { inWords, opposite, turnOf } from '../chess/core.ts';
+import { COLOR_NAME, inWords, opposite, turnOf } from '../chess/core.ts';
 import { clockAt, epds, fenAt, lastMoveAt, moveLabel, type GameLine } from '../chess/game.ts';
 import { importPgn } from '../chess/pgn.ts';
 import { CoachPanel } from '../coach/CoachPanel.tsx';
 import { contextKey, type CoachContext } from '../coach/facts.ts';
 import type { LinkedMove } from '../coach/links.ts';
 import { ChessCom } from '../games/ChessCom.tsx';
+import { FirstGame } from '../games/FirstGame.tsx';
 import { ImportBox } from '../games/ImportBox.tsx';
+import { outcome, resultOf } from '../games/outcome.ts';
 import { LookCard } from '../look/LookCard.tsx';
 import { WhyMate } from '../look/WhyMate.tsx';
 import { useBook } from '../play/SetupView.tsx';
@@ -25,9 +27,9 @@ import { useLibrary } from '../state/library.ts';
 import { navigate, useRoute } from '../state/router.ts';
 import { useSettings } from '../state/settings.ts';
 import { Board, type Badge, type Shape } from '../ui/Board.tsx';
-import { Link, Segmented, copyText, pgnFileName, saveFile, toast, useKeys } from '../ui/bits.tsx';
+import { Link, Segmented, copyText, dayOf, dayWithin, pgnFileName, saveFile, toast, useKeys } from '../ui/bits.tsx';
 import { Glyph, LABELS, isError } from '../ui/labels.tsx';
-import { MoveButton, MoveName, Say, stopPointing, usePointed } from '../ui/MoveName.tsx';
+import { MoveButton, MoveName, Say, Term, stopPointing, usePointed } from '../ui/MoveName.tsx';
 import { EvalBar, EvalGraph, MoveList, PlayerStrip, StepButtons } from '../ui/table.tsx';
 import { TRIED, talkAbout, useWalk } from '../ui/useWalk.ts';
 import { count } from '../words.ts';
@@ -74,14 +76,14 @@ export function ReviewPage({ id }: { id: string | null }) {
 }
 
 function ReviewStart() {
-  const games = useLibrary((s) => s.games);
+  const { games, loaded } = useLibrary();
   return (
     <div className="page narrow">
       <header className="page-head">
         <h1>Review a game</h1>
       </header>
       <ChessCom />
-      <ImportBox />
+      {loaded && !games.length && <FirstGame />}
       {games.length > 0 && (
         <section>
           <h2>Recent</h2>
@@ -90,14 +92,15 @@ function ReviewStart() {
               <li key={game.id}>
                 <Link to={`/review/${game.id}`}>
                   <strong>{game.white} vs {game.black}</strong>
-                  <small>{[game.playedOn, game.opening].filter(Boolean).join(', ')}</small>
-                  <span>{game.result}</span>
+                  <small>{[dayOf(game.playedOn), game.opening].filter(Boolean).join(', ')}</small>
+                  <span className={`outcome ${outcome(game)}`}>{resultOf(game)}</span>
                 </Link>
               </li>
             ))}
           </ul>
         </section>
       )}
+      <ImportBox compact={games.length > 0} />
     </div>
   );
 }
@@ -325,7 +328,7 @@ function ReviewBoard({ game, line }: { game: StoredGame; line: GameLine }) {
     <PlayerStrip
       color={color}
       name={game[color]}
-      detail={review ? `${Math.round(review.accuracy[color])}% accuracy` : null}
+      detail={review && <Term id="accuracy">{Math.round(review.accuracy[color])}% accuracy</Term>}
       fen={boardFen}
       active={!attempt && turnOf(boardFen) === color}
       clock={clockAt(shownLine, seenPly, color)}
@@ -357,7 +360,7 @@ function ReviewBoard({ game, line }: { game: StoredGame; line: GameLine }) {
           <Link to="/games" className="icon-button"><ArrowLeft aria-label="All games" /></Link>
           <div>
             <h1>{game.white} vs {game.black}</h1>
-            <small>{[game.result, game.playedOn, opening?.name].filter(Boolean).join(', ')}</small>
+            <small>{[resultOf({ ...game, side }), dayWithin(game.playedOn), opening?.name].filter(Boolean).join(', ')}</small>
           </div>
           <button className="icon-button" title="Copy PGN" aria-label="Copy PGN" onClick={() => void copyText(game.pgn, 'PGN copied')}><Copy /></button>
           <button className="icon-button" title="Save PGN file" aria-label="Save PGN file" onClick={() => saveFile(pgnFileName(game.white, game.black, game.playedOn), game.pgn)}><Download /></button>
@@ -380,7 +383,7 @@ function ReviewBoard({ game, line }: { game: StoredGame; line: GameLine }) {
           <VariationCard walk={walk} live={live} onBack={() => goMain(variation.base)} onPlayOn={() => setPlayingOn(true)} />
         ) : move && lastPly ? (
           <div className={`card verdict-card${isError(move.label) ? ' error' : ''}`} style={{ '--tone': LABELS[move.label].tone } as React.CSSProperties}>
-            <h3><Glyph label={move.label} /> <MoveName move={{ fen: fenAt(line, ply - 1), uci: lastPly.uci, kind: isError(move.label) ? 'played' : 'best' }}>{moveLabel(line, ply - 1)}{lastPly.san}</MoveName> <span>{LABELS[move.label].name}</span></h3>
+            <h3><Glyph label={move.label} /> <MoveName move={{ fen: fenAt(line, ply - 1), uci: lastPly.uci, kind: isError(move.label) ? 'played' : 'best' }}>{moveLabel(line, ply - 1)}{lastPly.san}</MoveName> <span><Term id={`label-${move.label}`}>{LABELS[move.label].name}</Term></span></h3>
             {said.length > 0 && <p><Say said={said} /></p>}
             <div className="row">
               {isError(move.label) && (
@@ -503,7 +506,7 @@ function Progress({ id }: { id: string }) {
   );
 }
 
-const isName = (name: string) => !/^(white|black|\?|unknown)$/i.test(name);
+const isName = (name: string) => !/^(white|black|you|\?|unknown)$/i.test(name);
 
 /** The way out when the app, or the user, picked the wrong player: first for this game only. */
 function SideNote({ game, side }: { game: StoredGame; side: Color }) {
@@ -521,7 +524,7 @@ function SideNote({ game, side }: { game: StoredGame; side: Color }) {
   };
   return (
     <p className="hint side-note">
-      You are {game[side]}, playing {side}. <button className="text-link" onClick={() => void setSide(game.id, other).catch(fail)}>I was {other}</button>
+      You had {COLOR_NAME[side]}{isName(game[side]) && `, as ${game[side]}`}. <button className="text-link" onClick={() => void setSide(game.id, other).catch(fail)}>I had {COLOR_NAME[other]}</button>
       {wrong && <> <button className="text-link" onClick={rename}>I am always {game[side]}, never {wrong}</button></>}
     </p>
   );

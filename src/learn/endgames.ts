@@ -196,14 +196,26 @@ export function boxOf(fen: string): Square[] {
   return [...box];
 }
 
-/** Squares that win the game for the king with the pawn, as soon as it stands on one of them. */
+/** Squares in front of the pawn that win the game for the king with it, as soon as it stands on one of them. */
 export function keySquares(fen: string): Square[] {
   const { board } = positionFromFen(fen);
   const pawn = board.pawn.first();
   if (pawn === undefined) return [];
   const [file, rank] = [squareFile(pawn), squareRank(pawn)];
   const ahead = rank < 4 ? [rank + 2] : [rank + 1, rank + 2];
-  return ahead.flatMap((to) => (to > 7 ? [] : [file - 1, file, file + 1].flatMap((f) => (f < 0 || f > 7 ? [] : [to * 8 + f]))));
+  return ahead
+    .flatMap((to) => (to > 7 ? [] : [file - 1, file, file + 1].flatMap((f) => (f < 0 || f > 7 ? [] : [to * 8 + f]))))
+    .filter((square) => holds(board, square));
+}
+
+/** Whether the pawn is safe and gets through with the king on `square` and the other side to move. */
+function holds(from: Board, square: Square): boolean {
+  const board = from.clone();
+  board.take(board.kingOf('white')!);
+  // The other king stands there, or right next to it. It counts for when that one has to leave.
+  if (board.has(square) || kingAttacks(square).has(board.kingOf('black')!)) return true;
+  board.set(square, { role: 'king', color: 'white' });
+  return stillWon(`${placement(board)} b - - 0 1`);
 }
 
 /** What to mark on the board, and what it means. */

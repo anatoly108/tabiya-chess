@@ -8,7 +8,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { EngineFile, MAIA } from '../server/engines.ts';
 import { INITIAL_FEN, positionFromFen } from '../src/chess/core.ts';
 import { PLANES, decode, encode } from '../src/engine/maia.ts';
-import { toChessCom, toLichess } from '../src/engine/ratings.ts';
+import { toLichess } from '../src/engine/ratings.ts';
 
 const at = (square: string) => 'abcdefgh'.indexOf(square[0]!) + 8 * (Number(square[1]) - 1);
 
@@ -32,11 +32,10 @@ describe('what Maia sees', () => {
     expect(view!.chance).toBeGreaterThan(0.95);
   });
 
-  it('translates between the rating scales in both directions', () => {
+  it('translates a rating from chess.com', () => {
     expect(toLichess(550)).toBe(800);
     expect(toLichess(50)).toBe(450);
     expect(toLichess(3500)).toBe(2800);
-    for (const rating of [150, 640, 1111, 1750, 2300]) expect(toChessCom(toLichess(rating))).toBeCloseTo(rating, -1);
     for (let rating = 100; rating < 3000; rating += 100) expect(toLichess(rating + 100)).toBeGreaterThan(toLichess(rating));
   });
 });

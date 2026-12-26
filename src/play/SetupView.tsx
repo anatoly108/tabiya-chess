@@ -1,13 +1,14 @@
 import { ArrowLeft, BookOpen, Check, ChevronRight, Search, Shuffle, Swords } from 'lucide-react';
 import { useEffect, useMemo, useState } from 'react';
 import { FULL_STRENGTH, MIN_ELO, levelFor } from '../bot/bot.ts';
-import { INITIAL_FEN, opposite, parseSanLine, type Color } from '../chess/core.ts';
+import { COLOR_NAME, INITIAL_FEN, opposite, parseSanLine, type Color } from '../chess/core.ts';
 import type { Book, OpeningName } from '../chess/book.ts';
 import { extend, newLine } from '../chess/game.ts';
 import { lessonById, type Lesson } from '../data/repertoire.ts';
 import { useSettings, type Clock, type Guide, type Setup } from '../state/settings.ts';
 import { MaiaProgress, useMaiaFor } from '../rivals/MaiaProgress.tsx';
 import { useLibrary } from '../state/library.ts';
+import { CleanRuns } from '../practice/CleanRuns.tsx';
 import { opponentsIn } from '../rivals/met.ts';
 import { PieceIcon } from '../ui/Board.tsx';
 import { Link, Segmented, Switch } from '../ui/bits.tsx';
@@ -58,7 +59,9 @@ export function SetupView() {
   const book = useBook();
   const [picking, setPicking] = useState(false);
   const [browsing, setBrowsing] = useState(false);
-  const saved = useSaved((s) => s.games.length);
+  const played = useSaved((s) => s.games);
+  const saved = played.length;
+  const unfinished = played.some(({ about }) => !about.end);
   const [hovered, setHovered] = useState<string | null>(null);
 
   const only = setup.openings.length === 1 ? setup.openings[0]! : null;
@@ -107,16 +110,19 @@ export function SetupView() {
         ) : (
           <>
             <div className="panel-scroll setup">
-              {saved > 0 && (
+              {unfinished && (
                 <section className="continue">
                   <header className="section-head">
                     <h2>Continue</h2>
                     {saved > 1 && <button className="text-link" onClick={() => setBrowsing(true)}>All {saved} games</button>}
                   </header>
-                  <SavedGames limit={1} />
+                  <SavedGames unfinished limit={1} />
                 </section>
               )}
-              <h1>New game</h1>
+              <header className="section-head">
+                <h1>New game</h1>
+                {!unfinished && saved > 0 && <button className="text-link" onClick={() => setBrowsing(true)}>Your games</button>}
+              </header>
 
               <fieldset>
                 <legend>You play</legend>
@@ -125,7 +131,7 @@ export function SetupView() {
                     <label key={color} className={setup.color === color ? 'on' : ''}>
                       <input type="radio" name="side" checked={setup.color === color} onChange={() => chooseColor(color)} />
                       {color === 'random' ? <Shuffle aria-hidden /> : <PieceIcon role="king" color={color} />}
-                      <span>{color === 'random' ? 'Either' : color === 'white' ? 'White' : 'Black'}</span>
+                      <span>{color === 'random' ? 'Either' : COLOR_NAME[color]}</span>
                     </label>
                   ))}
                 </div>
@@ -261,19 +267,16 @@ export function TimeChoice() {
         onChange={(value) => changeSetup({ clock: CLOCKS.find((c) => c.value === value)!.clock })}
         options={CLOCKS.map(({ value, label }) => ({ value, label }))}
       />
+      <p className="hint">
+        {!clock ? 'Think as long as you like.' : `${clock.initial / 60} minutes each for the whole game${clock.increment ? `, and ${clock.increment} seconds more after every move` : ''}.`}
+      </p>
     </fieldset>
   );
 }
 
 function Known({ id }: { id: string }) {
   const progress = useSettings((s) => s.openings[id]);
-  if (!progress) return null;
-  const clean = Math.min(3, progress.clean);
-  return (
-    <span className="pips" title={clean === 3 ? 'You know this one' : `${clean} of 3 clean runs from memory`}>
-      {[0, 1, 2].map((i) => <i key={i} className={i < clean ? 'on' : ''} />)}
-    </span>
-  );
+  return progress && <CleanRuns clean={progress.clean} />;
 }
 
 function OpeningPicker({

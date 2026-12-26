@@ -5,6 +5,7 @@ import { fenAfter, opposite, positionFromFen, turnOf } from '../chess/core.ts';
 import { makePly } from '../chess/game.ts';
 import type { EnginePool } from '../engine/pool.ts';
 import { mateFor, toWhite, winChance, type Score } from '../review/score.ts';
+import type { Trick } from './trick.ts';
 
 export type Exercise = {
   id: string;
@@ -23,6 +24,8 @@ export type Exercise = {
   mateIn: number | null;
   /** What the user played in the game, which is never the answer. */
   played?: string;
+  /** What there is to see on the board once the right move has been found. */
+  trick?: Trick | null;
 };
 
 export type Verdict = {
@@ -49,7 +52,7 @@ const YES: Verdict = { ...NO, ok: true, done: true };
  * How many moves longer than the quickest checkmate another one may take. Far ahead, almost any
  * move mates in the end, so without a limit there would be nothing to find.
  */
-export const DETOUR = 2;
+const DETOUR = 2;
 
 /** Judges the user's move after `played`, the moves of the exercise so far. */
 export async function judgeMove(

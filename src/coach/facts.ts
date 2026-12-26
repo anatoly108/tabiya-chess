@@ -4,10 +4,11 @@ import type { Position } from 'chessops/chess';
 import { makeSquare } from 'chessops/util';
 import type { Color, Role } from 'chessops/types';
 import { legalMoves, numberedLine, opposite, positionFromFen, sanLine, sanOf, turnOf } from '../chess/core.ts';
-import { describe, loosePieces, materialSwing, moveFacts, passMove, scan, type Previous } from '../chess/tactics.ts';
+import { describe } from '../chess/describe.ts';
+import { loosePieces, materialSwing, moveFacts, passMove, scan, type Previous } from '../chess/tactics.ts';
 import { balance } from '../chess/trades.ts';
 import type { EnginePool } from '../engine/pool.ts';
-import { describeScore, formatScore, toWhite, winChance, type Score } from '../review/score.ts';
+import { describeScore, formatScore, leadOf, toWhite, winChance, type Score } from '../review/score.ts';
 
 export type CoachContext = {
   /** The position being discussed, before the move in question. */
@@ -73,13 +74,13 @@ function threats(pos: Position, by: Color): string {
 
 const chance = (score: Score, side: Color) => `${Math.round(winChance(score, side))}%`;
 
-function moveEffects(fen: string, line: string[], previous: Previous): string {
+function moveEffects(fen: string, line: string[], previous: Previous, score: Score): string {
   const uci = line[0]!;
   const pos = positionFromFen(fen);
   const facts = moveFacts(pos, uci);
   if (!facts) return '';
   const notes: string[] = [];
-  const said = describe(fen, line, previous);
+  const said = describe(fen, line, previous, leadOf(score, pos.turn));
   if (said) notes.push(said);
   if (facts.attacks.length)
     notes.push(`After it, these enemy pieces can be won: ${facts.attacks.map((p) => `${p.role} ${p.square}`).join(', ')}.`);
@@ -128,7 +129,7 @@ export async function gatherFacts(
       ? { pv: known.line, score: known.score ?? ranked.find((r) => r.pv[0] === known.line[0])?.score ?? ranked[0]!.score }
       : ranked[0];
     if (best) {
-      const effects = moveEffects(fen, best.pv, context.previous);
+      const effects = moveEffects(fen, best.pv, context.previous, best.score);
       const swing = materialSwing(fen, best.pv.slice(0, 9));
       lines.push('');
       lines.push(`Best move: ${sanOf(fen, best.pv[0]!)}. Evaluation ${formatScore(best.score)} (${describeScore(best.score)}; ${cap(side)} wins about ${chance(best.score, side)}).`);
@@ -153,7 +154,7 @@ export async function gatherFacts(
         lines.push('');
         lines.push(`Move played instead: ${after[0]}. Evaluation after it ${formatScore(score)} (${describeScore(score)}; ${cap(side)} wins about ${chance(score, side)}).`);
         lines.push(`How the game would go on: ${numberedLine(fen, sanLine(fen, pv, 8))}`);
-        const effects = moveEffects(fen, pv, context.previous);
+        const effects = moveEffects(fen, pv, context.previous, score);
         if (effects) lines.push(`What the played move does: ${effects}`);
         const swing = materialSwing(fen, pv.slice(0, 8));
         if (swing) lines.push(`Material change for ${cap(side)} by the end of that line: ${swing > 0 ? '+' : ''}${swing}.`);

@@ -2,7 +2,9 @@ import { describe, expect, it } from 'vitest';
 import { epdOfFen, inWords, legalMoves, parseSanLine, numberedLine, positionFromFen, INITIAL_FEN } from '../src/chess/core.ts';
 import { endOf, epds, extend, lastFen, newLine } from '../src/chess/game.ts';
 import { detectSide, exportPgn, importPgn, toNewGame } from '../src/chess/pgn.ts';
-import { describe as sentence, describeMove, describePlan, loosePieces, materialSwing, moveFacts, scan } from '../src/chess/tactics.ts';
+import { describe as sentence, describeLine } from '../src/chess/describe.ts';
+import { describePlan } from '../src/chess/plans.ts';
+import { loosePieces, materialSwing, moveFacts, scan } from '../src/chess/tactics.ts';
 import { bestTake, exchange } from '../src/chess/trades.ts';
 import { LESSONS } from '../src/data/repertoire.ts';
 import { lineFromSan, loadBook } from './helpers.ts';
@@ -155,39 +157,39 @@ describe('tactics', () => {
   });
 
   it('describes mates, forks and pins in words', () => {
-    expect(describeMove('6k1/5ppp/8/8/8/8/8/3R2K1 w - - 0 1', 'd1d8')).toBe('It is checkmate.');
-    expect(describeMove('r3k3/8/8/3N4/8/8/8/4K3 w - - 0 1', 'd5c7')).toBe('A fork: check, and it attacks the rook on a8 at the same time.');
-    expect(describeMove(lastFen(lineFromSan('e4 e5 Qh5 Nc6')), 'f1c4')).toBe('Threatens checkmate with Qxf7#.');
+    expect(describeLine('6k1/5ppp/8/8/8/8/8/3R2K1 w - - 0 1', ['d1d8'])).toBe('It is checkmate.');
+    expect(describeLine('r3k3/8/8/3N4/8/8/8/4K3 w - - 0 1', ['d5c7'])).toBe('A fork: check, and it attacks the rook on a8 at the same time.');
+    expect(describeLine(lastFen(lineFromSan('e4 e5 Qh5 Nc6')), ['f1c4'])).toBe('Threatens checkmate with Qxf7#.');
   });
 
   it('does not call a king that steps out of check a fork, or a check a rescue', () => {
     // The rook gives check; the knight and bishop were loose all along.
     const inCheck = '4k3/8/8/2n1b3/3K4/8/8/3r4 w - - 0 1';
-    expect(describeMove(inCheck, 'd4c5')).toBe('Wins the knight on c5.');
-    expect(describeMove('4k3/8/8/2n1b3/8/3K4/8/3r4 w - - 0 1', 'd3c2') ?? '').not.toContain('fork');
+    expect(describeLine(inCheck, ['d4c5'])).toBe('Wins the knight on c5.');
+    expect(describeLine('4k3/8/8/2n1b3/8/3K4/8/3r4 w - - 0 1', ['d3c2']) ?? '').not.toContain('fork');
     // White's bishop on c4 hangs before and after the check.
-    expect(describeMove('4k3/8/8/1p6/2B5/8/8/R3K3 w - - 0 1', 'a1a8')).toBe('Gives check.');
+    expect(describeLine('4k3/8/8/1p6/2B5/8/8/R3K3 w - - 0 1', ['a1a8'])).toBe('Gives check.');
   });
 
   it('only calls it a fork when the piece can stay and attacks both itself', () => {
     // The knight lands where the c-pawn takes it.
-    expect(describeMove('r3k3/2p5/1p6/8/2N5/8/8/4K3 w - - 0 1', 'c4b6') ?? '').not.toContain('fork');
-    expect(describeMove('r3k2r/8/8/3N4/8/8/8/4K3 w - - 0 1', 'd5c7')).toContain('A fork: check');
+    expect(describeLine('r3k3/2p5/1p6/8/2N5/8/8/4K3 w - - 0 1', ['c4b6']) ?? '').not.toContain('fork');
+    expect(describeLine('r3k2r/8/8/3N4/8/8/8/4K3 w - - 0 1', ['d5c7'])).toContain('A fork: check');
   });
 
   it('tells a recapture from a win', () => {
     const before = lastFen(lineFromSan('e4 e5 Nf3 Nc6 d4 exd4'));
     const taken = { fen: lastFen(lineFromSan('e4 e5 Nf3 Nc6 d4')), uci: 'e5d4' };
-    expect(describeMove(before, 'f3d4', taken)).toBe('Takes back on d4.');
+    expect(describeLine(before, ['f3d4'], taken)).toBe('Takes back on d4.');
     const line = lineFromSan('e4 d5 exd5 Qxd5');
-    expect(describeMove(lastFen(lineFromSan('e4 d5 exd5')), 'd8d5', { fen: lastFen(lineFromSan('e4 d5')), uci: 'e4d5' })).toBe('Takes back on d5.');
+    expect(describeLine(lastFen(lineFromSan('e4 d5 exd5')), ['d8d5'], { fen: lastFen(lineFromSan('e4 d5')), uci: 'e4d5' })).toBe('Takes back on d5.');
     expect(line.plies).toHaveLength(4);
   });
 
   it('names what was won and what it cost', () => {
     const fen = '3qk3/8/8/8/8/8/8/3RK3 w - - 0 1';
-    expect(describeMove(fen, 'd1d8')).toBe('Wins the queen on d8 for a rook.');
-    expect(describeMove('1r2k3/P7/8/8/8/8/8/4K3 w - - 0 1', 'a7b8q')).toBe('Turns the pawn into a queen and takes the rook with check.');
+    expect(describeLine(fen, ['d1d8'])).toBe('Wins the queen on d8 for a rook.');
+    expect(describeLine('1r2k3/P7/8/8/8/8/8/4K3 w - - 0 1', ['a7b8q'])).toBe('Turns the pawn into a queen and takes the rook with check.');
     // Taken back at once: a rook and a queen for a pawn and that queen is still a rook for a pawn.
     expect(moveFacts(positionFromFen('1r1r2k1/P7/8/8/8/8/8/4K3 w - - 0 1'), 'a7b8q')?.gain).toBe(4);
   });
@@ -202,20 +204,20 @@ describe('tactics', () => {
   it('only says a capture wins something when the line keeps it', () => {
     // 4.dxe5 in the Philidor: Black takes on f3 first and has the pawn back.
     const fen = lastFen(lineFromSan('e4 e5 Nf3 d6 d4 Bg4'));
-    expect(describeMove(fen, 'd4e5')).toBe('Takes the pawn on e5.');
+    expect(describeLine(fen, ['d4e5'])).toBe('Takes the pawn on e5.');
     expect(sentence(fen, ['d4e5', 'g4f3', 'd1f3', 'd6e5'])).toBe('Takes the pawn on e5.');
   });
 
   it('says what a line wins when its first move does not show it', () => {
     // From a real game: the queen checks, the knight takes on g3, and the rook on h1 falls.
     const fen = 'r2qkb1r/ppp2ppp/2n1p1b1/1P1pP2n/3P4/P1N2P2/1BP3PP/R2QKBNR b KQkq - 0 9';
-    expect(describeMove(fen, 'd8h4')).toBe('Gives check.');
+    expect(describeLine(fen, ['d8h4'])).toBe('Gives check.');
     expect(sentence(fen, ['d8h4', 'g2g3', 'h5g3', 'h2g3', 'h4h1'])).toBe('The check wins material worth a knight within a few moves.');
   });
 
   it('explains quiet moves by the rules of thumb', () => {
     expect(describePlan(INITIAL_FEN, 'g1f3')).toBe('Brings the knight into the game.');
-    expect(describePlan(INITIAL_FEN, 'e2e4')).toBe('Takes space in the centre.');
+    expect(describePlan(INITIAL_FEN, 'e2e4')).toBe('Takes space in the centre and opens the way for the queen on d1 and the bishop on f1.');
     expect(describePlan(INITIAL_FEN, 'a2a3')).toBeNull();
     expect(describePlan('4k3/8/8/2P5/8/8/8/4K3 w - - 0 40', 'c5c6')).toContain('passed pawn');
   });

@@ -1,7 +1,7 @@
 import { ArrowLeft, RefreshCw, Search, Shuffle } from 'lucide-react';
 import { useEffect, useMemo, useState } from 'react';
 import type { Color, GameSummary } from '../../shared/types.ts';
-import { opposite } from '../chess/core.ts';
+import { COLOR_NAME, opposite } from '../chess/core.ts';
 import { epds, extend, newLine } from '../chess/game.ts';
 import { ChessCom } from '../games/ChessCom.tsx';
 import { OUTCOME, outcome } from '../games/outcome.ts';
@@ -274,7 +274,7 @@ function Report({
               <label key={side} className={color === side ? 'on' : ''}>
                 <input type="radio" name="side" checked={color === side} onChange={() => { setColor(side); setShown(null); }} />
                 {side === 'random' ? <Shuffle aria-hidden /> : <PieceIcon role="king" color={side} />}
-                <span>{side === 'random' ? 'Either' : side === 'white' ? 'White' : 'Black'}</span>
+                <span>{side === 'random' ? 'Either' : COLOR_NAME[side]}</span>
               </label>
             ))}
           </div>
@@ -302,7 +302,7 @@ function Met({ games }: { games: GameSummary[] }) {
         return (
           <li key={game.id}>
             <Link to={`/review/${game.id}`} className="text-link">
-              {{ won: 'You won', lost: 'You lost', drawn: 'You drew', open: 'Not finished,' }[result]} with {game.side === 'white' ? 'White' : 'Black'}
+              {{ won: 'You won', lost: 'You lost', drawn: 'You drew', open: 'Not finished,' }[result]} with {COLOR_NAME[game.side!]}
             </Link>{' '}
             <small>{dayOf(game.playedOn)}</small>
           </li>

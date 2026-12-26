@@ -3,6 +3,7 @@ import type { ReactNode } from 'react';
 import { VIDEO_GROUPS, lengthOf, urlOf, type Video } from '../data/videos.ts';
 import { useSettings } from '../state/settings.ts';
 import { Link, dayName } from '../ui/bits.tsx';
+import { Say } from '../ui/MoveName.tsx';
 
 export function VideosPage() {
   return (
@@ -46,7 +47,7 @@ export function VideoTile({ video }: { video: Video }) {
           <small>{video.by}, {lengthOf(video)}</small>
         </span>
       </VideoLink>
-      <p>{video.about}</p>
+      <p><Say said={video.about} /></p>
       <footer>
         {opened && <small className="tile-done"><Check aria-hidden /> Opened {dayName(opened.last).replace(/^[TY]/, (letter) => letter.toLowerCase())}</small>}
         {video.then.map(({ to, name }) => <Link key={to} to={to}>{name} <ArrowRight aria-hidden /></Link>)}

@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { INITIAL_FEN } from '../src/chess/core.ts';
+import { EnginePool } from '../src/engine/pool.ts';
 import { UciEngine, type Transport } from '../src/engine/uci.ts';
 
 /** An engine that says what it is told to say, and remembers what it was asked. */
@@ -12,6 +13,7 @@ function pretend() {
       if (command === 'uci') queueMicrotask(() => hear('uciok'));
       // Getting ready takes a moment, as it does with a real one.
       if (command === 'isready') setTimeout(() => hear('readyok'), 5);
+      if (command.includes('PPPPPPPPP')) setTimeout(() => hear(`info string CRITICAL ERROR: Command \`${command}\` failed. Reason: Invalid FEN.`));
       if (command === 'stop' || command.includes('nodes 1')) queueMicrotask(() => hear('bestmove e2e4'));
     },
     onLine: (listener) => (hear = listener),
@@ -45,5 +47,19 @@ describe('the engine', () => {
     abort.abort();
     await expect(search).rejects.toThrow();
     expect(sent.at(-1)).toBe('stop');
+  });
+
+  it('says so when it cannot read a position, and another one takes its place', async () => {
+    const made: string[][] = [];
+    const pool = new EnginePool(() => {
+      const { engine, sent } = pretend();
+      made.push(sent);
+      return engine;
+    }, 1);
+    const refused = pool.search({ fen: 'PPPPPPPPP/8/8/8/8/8/8/8 w - - 0 1', limit: { depth: 5 } });
+    const next = pool.search({ fen: INITIAL_FEN, limit: { nodes: 1 } });
+    await expect(refused).rejects.toThrow('Invalid FEN');
+    expect(await next).toMatchObject({ best: 'e2e4' });
+    expect(made).toHaveLength(2);
   });
 });
