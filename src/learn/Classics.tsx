@@ -7,6 +7,7 @@ import { navigate, useRoute } from '../state/router.ts';
 import { useSettings } from '../state/settings.ts';
 import { Link } from '../ui/bits.tsx';
 import { MiniBoard } from '../ui/MiniBoard.tsx';
+import { TOUCH } from '../ui/touch.ts';
 import { BeautifulLink } from './Beautiful.tsx';
 import { classicLine, plyOf } from './classics.ts';
 import { DONE, Guess } from './Guess.tsx';
@@ -61,7 +62,7 @@ export function ClassicsPage() {
         <h1>Famous games</h1>
         <Link to="/learn" className="button">All lessons</Link>
       </header>
-      <p className="hint">Point at a board to see its famous move. Then play through the game, or find the moves yourself.</p>
+      <p className="hint">{TOUCH ? 'Play through a game, or find the famous moves yourself.' : 'Point at a board to see its famous move. Then play through the game, or find the moves yourself.'}</p>
       <BeautifulLink />
       {GROUPS.map(({ name, about, to }, i) => (
         <section key={name}>

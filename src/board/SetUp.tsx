@@ -3,6 +3,7 @@ import { useRef, useState } from 'react';
 import { INITIAL_FEN, problemWith, turnOf, type Color, type Role } from '../chess/core.ts';
 import { PieceIcon } from '../ui/Board.tsx';
 import { Segmented } from '../ui/bits.tsx';
+import { TOUCH } from '../ui/touch.ts';
 import { EditBoard, type EditHandle, type Tool } from './EditBoard.tsx';
 import { fenOfSetup, wholeFen } from './lines.ts';
 
@@ -48,7 +49,11 @@ export function SetUp({ fen, orientation, onDone, onCancel }: { fen: string; ori
           <h1>Set up a position</h1>
         </header>
         <div className="panel-scroll set-up">
-          <p>Drag the pieces where they belong, and off the board to take them away. Or choose a piece and click on every square it stands on.</p>
+          <p>
+            {TOUCH
+              ? 'Tap a piece here, then every square it stands on. With Move you can drag the pieces on the board, and off it to take them away.'
+              : 'Drag the pieces where they belong, and off the board to take them away. Or choose a piece and click on every square it stands on.'}
+          </p>
           <div className="tray" role="radiogroup" aria-label="What a click on the board does">
             <div>
               <button role="radio" aria-checked={tool === null} onClick={() => setTool(null)}><Hand aria-hidden /><span>Move</span></button>

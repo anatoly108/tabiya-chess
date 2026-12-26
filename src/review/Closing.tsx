@@ -5,6 +5,7 @@ import { fenAt, type GameLine } from '../chess/game.ts';
 import { Link } from '../ui/bits.tsx';
 import { MiniBoard } from '../ui/MiniBoard.tsx';
 import { MoveButton, Say, usePointed } from '../ui/MoveName.tsx';
+import { TOUCH } from '../ui/touch.ts';
 import { ADVICE } from '../you/advice.ts';
 import type { Review } from './analyse.ts';
 import { costliest, picturesOf } from './summary.ts';
@@ -31,7 +32,6 @@ export function Closing({ line, review, side, moments, rival, onOpen, onClose }:
   useEffect(() => {
     card.current!.scrollIntoView({ block: 'nearest' });
   }, []);
-  const finger = matchMedia('(hover: none)').matches;
   const one = shown.length === 1;
   return (
     <div className="card closing" ref={card}>
@@ -43,7 +43,7 @@ export function Closing({ line, review, side, moments, rival, onOpen, onClose }:
         <>
           <p>
             {one ? 'One moment to take with you.' : 'The moments to take with you.'}{' '}
-            {finger ? <>Tap {one ? 'it' : 'one'} to see the better move, and once more to try it yourself.</> : <>Point at {one ? 'it' : 'one'} to play the better move, or open it to try again.</>}
+            {TOUCH ? <>Tap {one ? 'it' : 'one'} to see the better move, and once more to try it yourself.</> : <>Point at {one ? 'it' : 'one'} to play the better move, or open it to try again.</>}
           </p>
           <div className="small-boards">
             {shown.map((ply) => <Moment key={ply} fen={fenAt(line, ply)} better={review.positions[ply]!.line[0]!} played={line.plies[ply]!.uci} orientation={side ?? 'white'} onOpen={() => onOpen(ply)} />)}

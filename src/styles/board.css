@@ -75,7 +75,7 @@ cg-container { border-radius: inherit; }
 
 .promotion { position: absolute; inset: 0; z-index: 20; background: rgb(18 30 28 / 0.45); border-radius: 0.375rem; }
 .promotion-choices { position: absolute; width: 12.5%; display: grid; background: #f3ecdb; border-radius: 0.375rem; box-shadow: 0 0.75rem 1.5rem rgb(0 0 0 / 0.4); overflow: hidden; animation: rise 0.14s ease-out; }
-.promotion-choices button { aspect-ratio: 1; padding: 6%; }
+.promotion-choices .piece-icon { display: block; height: auto; aspect-ratio: 1; padding: 6%; }
 .promotion-choices button:hover, .promotion-choices button:focus-visible { background: #d9a93f; outline: 0; }
 
 /* The losing king falls over. */

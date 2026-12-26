@@ -1,6 +1,8 @@
 import { create } from 'zustand';
+import { differences } from '../../shared/changes.ts';
 import type { Style } from '../bot/bot.ts';
 import type { Lens } from '../look/LookCard.tsx';
+import { catchUpToday } from '../practice/today.ts';
 import type { Depth } from '../review/analyse.ts';
 import { api } from './api.ts';
 import { afterRun, type OpeningProgress } from './recall.ts';
@@ -107,11 +109,13 @@ const darkMode = matchMedia('(prefers-color-scheme: dark)');
 function applyTheme(theme: Settings['theme']) {
   if (theme === 'auto') localStorage.removeItem('theme');
   else localStorage.setItem('theme', theme);
-  document.documentElement.dataset['theme'] =
-    theme === 'auto' ? (darkMode.matches ? 'dark' : 'light') : theme;
+  const now = theme === 'auto' ? (darkMode.matches ? 'dark' : 'light') : theme;
+  document.documentElement.dataset['theme'] = now;
+  // The bar with the time, above the app on a phone.
+  document.querySelector('meta[name="theme-color"]')?.setAttribute('content', now === 'dark' ? '#0f1f1f' : '#dbe6e1');
 }
 
-async function stored(): Promise<Memory> {
+async function stored(): Promise<Memory & { today: unknown }> {
   const memory = await api.memory();
   const saved = (memory['settings'] ?? {}) as Partial<Settings>;
   return {
@@ -119,11 +123,9 @@ async function stored(): Promise<Memory> {
     openings: (memory['openings'] ?? {}) as Memory['openings'],
     patterns: (memory['patterns'] ?? {}) as Memory['patterns'],
     lessons: (memory['lessons'] ?? {}) as Memory['lessons'],
+    today: memory['today'],
   };
 }
-
-const KEYS = ['settings', 'openings', 'patterns', 'lessons'] as const;
-const differs = (key: (typeof KEYS)[number], a: Memory, b: Memory) => JSON.stringify(a[key]) !== JSON.stringify(b[key]);
 
 type Change = (memory: Memory) => Partial<Memory>;
 const apply = (memory: Memory, changes: readonly Change[]) =>
@@ -148,9 +150,9 @@ export const useSettings = create<Store>((set, get) => {
     const changes = waiting;
     waiting = [];
     try {
-      const before = await stored();
+      const { today: _, ...before } = await stored();
       const after = apply(before, changes);
-      for (const key of KEYS) if (differs(key, after, before)) await api.remember(key, after[key]);
+      for (const change of differences(before, after, Date.now())) await api.changeMemory(change);
       disk = after;
       set(apply(after, waiting));
       applyTheme(get().settings.theme);
@@ -162,8 +164,7 @@ export const useSettings = create<Store>((set, get) => {
 
   // Closing the page cuts a save short, so what may not be on disk yet is sent on the way out.
   addEventListener('pagehide', () => {
-    for (const key of KEYS)
-      if (disk && differs(key, get(), disk)) void api.remember(key, get()[key], true).catch(() => undefined);
+    for (const change of disk ? differences(disk, get(), Date.now()) : []) void api.changeMemory(change, true).catch(() => undefined);
   });
 
   const make = (change: Change) => {
@@ -181,9 +182,11 @@ export const useSettings = create<Store>((set, get) => {
 
     load: () =>
       inTurn(async () => {
-        disk = await stored();
+        const { today, ...memory } = await stored();
+        disk = memory;
         set(apply(disk, waiting));
         applyTheme(get().settings.theme);
+        catchUpToday(today);
       }),
 
     change(patch) {

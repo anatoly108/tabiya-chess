@@ -47,6 +47,9 @@ export function navigate(path: string, options: { replace?: boolean } = {}) {
   arrive();
 }
 
+/** The page before this one, or null for whoever came straight here. */
+export const cameFrom = () => trail.findLast(({ url }) => new URL(url, location.origin).pathname !== location.pathname)?.url ?? null;
+
 /** A choice on a page. It is part of the address, so it is still there when the user comes back. */
 export function useChoice<T extends string>(name: string): [T | null, (value: T) => void] {
   const { search } = useRoute();

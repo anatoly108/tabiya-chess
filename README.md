@@ -15,7 +15,8 @@ npm install
 npm start
 ```
 
-The app opens at <http://127.0.0.1:4640>. Another port: `PORT=5000 npm start`.
+The app opens at <http://127.0.0.1:4640>. Another port: `PORT=5000 npm start`. If Tabiya is running
+already, `npm start` only opens it, and lets it begin again first when its files have changed.
 
 ## What it does
 
@@ -85,7 +86,33 @@ The app opens at <http://127.0.0.1:4640>. Another port: `PORT=5000 npm start`.
   with GPT-6.2 Sol at high effort where the account has it; change both in Settings. Stockfish
   works out the facts, the model explains them.
 
+- **On your iPhone.** Blunders, checkmates, patterns, openings by heart, *See the board*, the
+  lessons and your reviewed games, on the way and without the internet. The phone has its own copy
+  of everything and a small Stockfish; whenever you open the app at home, what you did comes back
+  here, and what is new goes there. See below.
+
 PGN export (copy or file) is on every game. Parallel games are saved in it as variations.
+
+## On your iPhone
+
+No App Store and no hosting: the phone gets the app from your Mac. In Tabiya on the Mac, open
+Settings, *On your iPhone*, *Set it up*, and point the camera of the phone at the code. Each step is
+shown on the phone, and ticked off on the Mac:
+
+1. The phone gets to know your Mac: download a certificate, install it, and switch it on under
+   General, About, Certificate Trust Settings. Safari only keeps an app that comes over a connection
+   it trusts. The certificate is made on your Mac, is good for the name `tabiya.local` only, and can
+   be removed at any time under General, VPN & Device Management.
+2. Add Tabiya to the Home Screen, and open it there once while you are still at home.
+
+They sync when you open the app on the phone while the Mac is awake, runs Tabiya and is in the same
+Wi-Fi. An iPhone does not let web apps sync in the background. *Start Tabiya when I log in to this
+Mac* saves you from thinking about it. macOS may ask once whether `node` may find devices on your
+network; that is how the phone finds the Mac. If you use the firewall of macOS, let `node` accept
+incoming connections when it asks.
+
+Playing against the bot, analysing, importing games and the coach stay on the Mac. Needs iOS 17.4 or
+newer.
 
 ## Where things are kept
 
@@ -97,11 +124,17 @@ Everything is in `~/.tabiya` (or `TABIYA_DATA_DIR`):
 - `chatgpt.json`: the ChatGPT sign-in, readable only by you. Settings, Disconnect removes it.
 - `engines/maia3.onnx`: Maia, downloaded once (46 MB) when you first play against a person or look
   at the choices in a position.
+- `phone/`: the certificate your iPhone trusts, and its keys, readable only by you.
 
-The server listens on this computer only. What leaves it: what you ask the coach (your question and
-the position it is about, or on *Your chess* the numbers on that page and the moments shown there,
-sent to OpenAI), usernames when it looks for games on chess.com, yours and those of the opponents
-you ask for a rematch, and the tournaments you open or search for on Lichess.
+The server listens on this computer only. If you turn on *On your iPhone*, a second one answers on
+your home network, on port 4641. It hands out the app and the copy for phones that you connected with
+a code, and nothing else: the coach and your ChatGPT sign-in are out of its reach. While you set up a
+phone, port 4642 shows it what to do.
+
+What leaves your home: what you ask the coach (your question and the position it is about, or on
+*Your chess* the numbers on that page and the moments shown there, sent to OpenAI), usernames when it
+looks for games on chess.com, yours and those of the opponents you ask for a rematch, and the
+tournaments you open or search for on Lichess.
 
 ## Development
 
@@ -115,6 +148,7 @@ npm run test:e2e    # plays in Chrome with a temporary data folder
 | Folder | What is in it |
 | --- | --- |
 | `server/` | Local server (Hono): database, chess.com games, Lichess tournaments, ChatGPT sign-in and streaming |
+| `server/phone/`, `src/phone/`, `shared/changes.ts` | The app on the phone: certificate, pairing, its own copy, and what both sides count with |
 | `src/chess/`, `src/engine/`, `src/review/`, `src/bot/` | Rules, Stockfish and Maia, analysis, the bot |
 | `src/look/` | Ways to look at a position |
 | `src/rivals/` | Studying an opponent, and the rematch |
@@ -143,6 +177,7 @@ picks the puzzles out of the Lichess collection.
 - Games come from chess.com's
   [public data service](https://www.chess.com/news/view/published-data-api). Tabiya is not affiliated
   with chess.com.
+- [uqr](https://github.com/unjs/uqr) draws the code for the camera, MIT
 - Pieces: Classic by Colin M.L. Burnett and Merida by Armando Hernandez Marroquin, GPLv2+
 - The training ideas follow what popular teachers repeat: *checks, captures, attacks* before each
   move (Levy Rozman, *How to Win at Chess*) and the basic habits from chessbrah's *Building

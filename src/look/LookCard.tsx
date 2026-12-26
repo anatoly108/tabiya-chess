@@ -1,5 +1,5 @@
 import { Crown, Eye, Grid2x2, ShieldOff, Siren, StepForward } from 'lucide-react';
-import { useEffect, useId, useMemo, useState, type ReactNode } from 'react';
+import { useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'react';
 import { COLOR_NAME, fenOf, opposite, positionFromFen, turnOf } from '../chess/core.ts';
 import { describeLine } from '../chess/describe.ts';
 import { passMove, scan, type Previous, type Scan } from '../chess/tactics.ts';
@@ -11,6 +11,7 @@ import { useSettings } from '../state/settings.ts';
 import type { Shape } from '../ui/Board.tsx';
 import { letGo } from '../ui/letGo.ts';
 import { MoveName, Say, usePointed, type Said } from '../ui/MoveName.tsx';
+import { TOUCH, showBoard, showInPanel } from '../ui/touch.ts';
 import { changePicture, comesTo, controlPicture, kingPicture, loosePicture, pointAt, type Eyes, type Picture, type Row } from './pictures.ts';
 import { useLook } from './store.ts';
 
@@ -88,13 +89,22 @@ export function LookCard({ fen, user, last, quiet = false }: { fen: string; user
     [piece, whole, arrows, shown, fen, lens, user],
   );
   usePicture(shown, drawn);
-  // On a phone the page may be scrolled down to the button that opened it.
+  // On a phone the page may be scrolled down to the button that opened it, which stays in its place first.
+  const card = useRef<HTMLDivElement>(null);
+  const text = useRef<HTMLDivElement>(null);
   useEffect(() => {
-    document.querySelector('.board')?.scrollIntoView({ block: 'nearest' });
+    const drawn = requestAnimationFrame(() => {
+      showBoard();
+      showInPanel(card.current);
+    });
+    return () => cancelAnimationFrame(drawn);
   }, []);
+  useEffect(() => {
+    if (piece) showInPanel(text.current);
+  }, [piece]);
 
   return (
-    <div className="card look">
+    <div className="card look" ref={card}>
       <div className="lenses" role="radiogroup" aria-label="Ways to look">
         {lenses.map(({ id, name, about, icon: Icon }) => (
           <label key={id} className={lens === id ? 'on' : ''} title={about}>
@@ -104,7 +114,7 @@ export function LookCard({ fen, user, last, quiet = false }: { fen: string; user
           </label>
         ))}
       </div>
-      <div className="look-text">
+      <div className="look-text" ref={text}>
         {piece ? (
           <Rows picture={piece} />
         ) : lens === 'scan' ? (
@@ -115,7 +125,7 @@ export function LookCard({ fen, user, last, quiet = false }: { fen: string; user
           <Rows picture={whole} />
         )}
       </div>
-      <p className="hint">Point at any piece or square on the board. A click keeps it here, so that you can point at the words.</p>
+      <p className="hint">{TOUCH ? 'Tap any piece or square on the board, or a word here.' : 'Point at any piece or square on the board. A click keeps it here, so that you can point at the words.'}</p>
     </div>
   );
 }

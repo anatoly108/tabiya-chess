@@ -11,6 +11,7 @@ import { navigate, useRoute } from '../state/router.ts';
 import { useSettings } from '../state/settings.ts';
 import { Link, Segmented } from '../ui/bits.tsx';
 import { MiniBoard } from '../ui/MiniBoard.tsx';
+import { TOUCH } from '../ui/touch.ts';
 import { DONE, Guess } from './Guess.tsx';
 import { inShort } from './show.ts';
 import { daysOf, momentCard, pickMoments, readRound, showGame, splitName, thinking, whenIs, winnerOf, type TournamentGame } from './tournaments.ts';
@@ -131,7 +132,7 @@ function BigOnes() {
       <header className="section-head">
         <div>
           <h2>The big ones</h2>
-          <small>Point at a board to see one move from each of them.</small>
+          {!TOUCH && <small>Point at a board to see one move from each of them.</small>}
         </div>
         <button className="button" onClick={() => setAll(!all)}>{all ? 'Only one row' : `All ${BIG_EVENTS.length}`}</button>
       </header>
@@ -418,14 +419,18 @@ function GamePage({ game, next, about, here }: { game: TournamentGame; next: Tou
 
 function Solve({ games, about, here }: { games: TournamentGame[]; about: string; here: string }) {
   // A round that is still on must not deal new cards in the middle of the exercises.
-  const [{ cards, progress }] = useState<Dealt>(
+  const [{ cards, progress }, setDealt] = useState<Dealt>(
     () => leftDeck(here) ?? { cards: pickMoments(games).map((moment) => momentCard(moment, about, `${here}&game=${moment.game.id}`)), progress: START, again: 0 },
   );
   return (
     <CardSession
       cards={cards}
-      begin={progress}
-      onProgress={(progress) => keepDeck(here, { cards, progress, again: 0 })}
+      progress={progress}
+      onProgress={(progress) => {
+        const now = { cards, progress, again: 0 };
+        keepDeck(here, now);
+        setDealt(now);
+      }}
       title="Make it pay"
       back={here}
       finish={(right) => (

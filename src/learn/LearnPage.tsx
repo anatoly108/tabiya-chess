@@ -1,7 +1,9 @@
 import { ArrowRight } from 'lucide-react';
 import type { ReactNode } from 'react';
+import { PHONE } from '../phone/here.ts';
 import { useSettings } from '../state/settings.ts';
 import { Link } from '../ui/bits.tsx';
+import { TOUCH } from '../ui/touch.ts';
 import { MATES } from '../data/mates.ts';
 import { BeautifulLink, BeautifulMove, BeautifulPage } from './Beautiful.tsx';
 import { ClassicPage, ClassicTile, ClassicsPage } from './Classics.tsx';
@@ -25,7 +27,7 @@ export function LearnPage({ section, item }: { section: string | null; item: str
     case 'endgames':
       return item ? <EndingPage key={item} id={item} /> : <EndgamesPage />;
     case 'tournaments':
-      return item ? <TournamentPage key={item} id={item} /> : <TournamentsPage />;
+      return PHONE ? <Hub /> : item ? <TournamentPage key={item} id={item} /> : <TournamentsPage />;
     case 'videos':
       return <VideosPage />;
     case 'words':
@@ -40,7 +42,6 @@ function Hub() {
   const classics = useClassics();
   const lessons = useSettings((s) => s.lessons);
   const fresh = classics?.filter(({ id }) => !lessons[`game:${id}`]) ?? [];
-  const whatIsOn = useWhatIsOn();
   const newMates = MATES.filter(({ id }) => !lessons[`mate:${id}`]);
   const newVideos = VIDEOS.filter(({ id }) => !lessons[`video:${id}`]);
   return (
@@ -62,16 +63,23 @@ function Hub() {
       <Part title="Endgames" about="Win what is won, against a defender who makes no mistakes." to="/learn/endgames" all={`All ${ENDINGS.length}`}>
         <div className="tiles first-row">{ENDINGS.map((lesson) => <EndingTile key={lesson.id} lesson={lesson} />)}</div>
       </Part>
-      <Part title="Tournaments" about={whatIsOn} to="/learn/tournaments" all="All tournaments">
-        <FreshGames />
-      </Part>
+      {!PHONE && <Tournaments />}
       <Part title="Worth watching" about="Videos by good teachers, and where to practise each of them." to="/learn/videos" all={`All ${VIDEOS.length}`}>
         <div className="tiles videos first-row">{(newVideos.length ? newVideos : VIDEOS).slice(0, 4).map((video) => <VideoTile key={video.id} video={video} />)}</div>
       </Part>
-      <Part title="Chess words" about="What they mean and what they look like. Wherever you meet one, point at it and it explains itself." to="/learn/words" all="All words">
+      <Part title="Chess words" about={`What they mean and what they look like. Wherever you meet one, ${TOUCH ? 'tap' : 'point at'} it and it explains itself.`} to="/learn/words" all="All words">
         <div className="tiles first-row">{WORDS_WITH_PICTURES.slice(0, 6).map((word) => <WordTile key={word.id} word={word} />)}</div>
       </Part>
     </div>
+  );
+}
+
+/** What is on comes from the internet, by way of the Mac. */
+function Tournaments() {
+  return (
+    <Part title="Tournaments" about={useWhatIsOn()} to="/learn/tournaments" all="All tournaments">
+      <FreshGames />
+    </Part>
   );
 }
 

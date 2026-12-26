@@ -1,51 +1,103 @@
-// The ten exercises of a day. They are kept in the browser until they are done, so that leaving the
-// page loses nothing.
+// The ten exercises of a day. They are kept until they are done, so that leaving the page loses nothing,
+// and are the same on the Mac and on the phone: begun here, they go on there.
+import { useMemo, useSyncExternalStore } from 'react';
+import { further, type DayOfTen } from '../../shared/changes.ts';
+import { api } from '../state/api.ts';
 import { NIGHT } from '../state/recall.ts';
 import type { Card } from './cards.ts';
+import { leftovers } from './leftovers.ts';
 import type { Ended } from './useExercise.ts';
 
 /** How far a session has come: whether each exercise was solved at the first try, once it is done, and how it ended. */
-export type Progress = { index: number; results: (boolean | null)[]; ended?: (Ended | null)[] };
+export type Progress = { index: number; results: (boolean | null)[]; ended?: (Ended | null)[]; /** Something went wrong already with the one on the board. */ slipped?: boolean };
 export const START: Progress = { index: 0, results: [] };
+/** Which ten they are: the first of a day, or ten more after those. */
+type Ten = { day: string; round: number };
 export type Today = Progress & { cards: Card[] };
+type Kept = Today & Partial<Ten> & Pick<Ten, 'day'>;
+/** The cards of a deck, and how far the user has come with them. `again` counts how often the ones that were missed came up once more. */
+export type Dealt = { cards: Card[]; progress: Progress; again: number; ten?: Ten };
 
 const KEY = 'tabiya-today';
 /** Such as 2026-12-26, where the user is. Whoever is still up after midnight finishes the same day. */
 const day = () => new Date(Date.now() - NIGHT).toLocaleDateString('sv');
 
-export function readToday(): Today | null {
+const listeners = new Set<() => void>();
+
+function kept(): Kept | null {
   try {
-    const kept = JSON.parse(localStorage.getItem(KEY) ?? 'null') as (Today & { day: string }) | null;
-    return kept?.day === day() && kept.cards.length ? kept : null;
+    return JSON.parse(localStorage.getItem(KEY) ?? 'null') as Kept | null;
   } catch {
     return null;
   }
 }
 
-export function keepToday(today: Today) {
+function keep(today: Kept) {
   try {
-    localStorage.setItem(KEY, JSON.stringify({ ...today, day: day() }));
+    localStorage.setItem(KEY, JSON.stringify(today));
   } catch {
     // Without room to store it, the session just starts again next time.
   }
+  for (const listener of listeners) listener();
 }
 
-/** The cards of a deck, and how far the user has come with them. `again` counts how often the ones that were missed came up once more. */
-export type Dealt = { cards: Card[]; progress: Progress; again: number };
-
-/**
- * Other decks are kept while the tab is open, so that a look at the game an exercise comes from does
- * not deal new ones. After some hours nobody expects to find them again.
- */
-const decks = new Map<string, Dealt & { at: number }>();
-const FRESH = 3 * 3_600_000;
-
-export function keepDeck(name: string, dealt: Dealt) {
-  if (dealt.progress.index < dealt.cards.length) decks.set(name, { ...dealt, at: Date.now() });
-  else decks.delete(name);
+export function readToday(): Today | null {
+  const today = kept();
+  return today?.day === day() && today.cards.length ? today : null;
 }
 
-export function leftDeck(name: string): Dealt | null {
-  const left = decks.get(name);
-  return left && Date.now() - left.at < FRESH ? left : null;
+const listen = (listener: () => void) => {
+  listeners.add(listener);
+  return () => listeners.delete(listener);
+};
+/** The same for a page, which follows when they go on somewhere else. */
+export function useToday(): Today | null {
+  const text = useSyncExternalStore(listen, () => localStorage.getItem(KEY));
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- what is read is what the text says
+  return useMemo(readToday, [text]);
 }
+
+const dealtOf = ({ cards, day, round = 0, ...progress }: Kept): Dealt => ({ cards, progress, again: 0, ten: { day, round } });
+const keptOf = ({ cards, progress, ten }: Dealt): Kept => ({ ...progress, cards, ...ten! });
+
+/** The ten that go on. Null when there are none yet today, or when they are through. */
+export function leftToday(): Dealt | null {
+  const today = readToday() as Kept | null;
+  return today && today.index < today.cards.length ? dealtOf(today) : null;
+}
+
+export function newToday(cards: Card[]): Dealt {
+  const before = kept();
+  return { cards, progress: START, again: 0, ten: { day: day(), round: before?.day === day() ? (before.round ?? 0) + 1 : 0 } };
+}
+
+/** Writes down how far the ten have come. Gives back how they stand now, as more of them may have been done elsewhere. */
+export function keepToday(dealt: Dealt): Dealt {
+  const before = kept();
+  const own = keptOf(dealt);
+  // A page from yesterday goes on as the ten of today, unless there are some already.
+  const mine = before?.day === day() || own.day === day() ? own : { ...own, day: day(), round: 0 };
+  const now = further(before, mine) as Kept;
+  keep(now);
+  void api.remember('today', now).catch(() => undefined);
+  return dealtOf(now);
+}
+
+/** How the ten on a page that is open stand by now, or null when it knows all there is. */
+export function moreToday(dealt: Dealt): Dealt | null {
+  const own = keptOf(dealt);
+  const now = further(kept(), own) as Kept;
+  return now === own ? null : dealtOf(now);
+}
+
+/** Takes over what was done of them elsewhere. */
+export function catchUpToday(elsewhere: unknown) {
+  const mine = kept();
+  const now = further(elsewhere as DayOfTen | null | undefined, mine);
+  if (now && now !== mine) keep(now as Kept);
+}
+
+/** The other decks, for when the user comes back to one of them. */
+const decks = leftovers<Dealt>('tabiya-decks');
+export const keepDeck = (name: string, dealt: Dealt) => decks.keep(name, dealt.progress.index < dealt.cards.length ? dealt : null);
+export const leftDeck = decks.left;

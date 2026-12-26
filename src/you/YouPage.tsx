@@ -8,6 +8,7 @@ import { ChessCom } from '../games/ChessCom.tsx';
 import { FirstGame } from '../games/FirstGame.tsx';
 import { VideoLink } from '../learn/Videos.tsx';
 import { WonPositions } from '../learn/WonPositions.tsx';
+import { PHONE } from '../phone/here.ts';
 import { leaveGame } from '../play/controller.ts';
 import { bookKey, targetFor } from '../play/openings.ts';
 import { deal, useBook } from '../play/SetupView.tsx';
@@ -58,8 +59,8 @@ export function YouPage() {
             This page shows what costs you the most in your own games, whether it gets better, and what to practise first.{' '}
             {ready + coming >= FEWEST ? `Your games are being analysed. It appears once ${FEWEST} of them are done.` : `It needs at least ${FEWEST} games you have played, ${ready + coming ? `and there ${ready + coming === 1 ? 'is one' : `are ${ready + coming}`} so far` : 'and there are none yet'}.`}
           </p>
-          {ready + coming < FEWEST && <ChessCom />}
-          {games.length ? <div className="row"><Link to="/games" className="button">Your games</Link></div> : <FirstGame then={`After ${FEWEST} games you see here what costs you the most.`} />}
+          {ready + coming < FEWEST && !PHONE && <ChessCom />}
+          {PHONE ? null : games.length ? <div className="row"><Link to="/games" className="button">Your games</Link></div> : <FirstGame then={`After ${FEWEST} games you see here what costs you the most.`} />}
         </>
       )}
     </div>
@@ -110,7 +111,7 @@ function ReportPage({ report }: { report: Report }) {
         </section>
       )}
 
-      <AskCoach report={report} />
+      {!PHONE && <AskCoach report={report} />}
 
       <div className="two">
         {next.steps.length > 0 && (
@@ -274,7 +275,7 @@ function OpeningRow({ opening }: { opening: Opening }) {
         </small>
         {advice && <small className="own-advice">{advice}</small>}
       </span>
-      {known && <button className="button" onClick={() => void practise()}>Practise</button>}
+      {known && !PHONE && <button className="button" onClick={() => void practise()}>Practise</button>}
     </li>
   );
 }

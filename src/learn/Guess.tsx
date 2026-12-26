@@ -11,6 +11,7 @@ import { Board } from '../ui/Board.tsx';
 import { Link, useKeys } from '../ui/bits.tsx';
 import { MoveButton, Say, usePointed } from '../ui/MoveName.tsx';
 import { play, soundFor } from '../ui/sound.ts';
+import { byFinger } from '../ui/touch.ts';
 import { talkAbout } from '../ui/useWalk.ts';
 import { inShort, type Show } from './show.ts';
 
@@ -140,7 +141,7 @@ export function Guess({
         question: `Why did ${name} play ${line.plies[ply]!.san}?`,
       })}
       onNext={next}
-      after={<button className="button primary" onClick={next} autoFocus>{index + 1 === guess.length ? 'Finish' : 'Next move'} <ArrowRight aria-hidden /></button>}
+      after={<button className="button primary" onClick={next} autoFocus={!byFinger()}>{index + 1 === guess.length ? 'Finish' : 'Next move'} <ArrowRight aria-hidden /></button>}
     />
   );
 }

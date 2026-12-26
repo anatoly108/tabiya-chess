@@ -10,6 +10,7 @@ import { LABELS } from '../ui/labels.tsx';
 import { MiniBoard } from '../ui/MiniBoard.tsx';
 import { MoveName, Say, usePointed } from '../ui/MoveName.tsx';
 import { play, soundFor } from '../ui/sound.ts';
+import { byFinger } from '../ui/touch.ts';
 import { ENDINGS, adviceFor, finishAfter, finishAfterReply, replyTo, viewOf, type Advice, type Ending, type Finish } from './endgames.ts';
 import { WonPositions } from './WonPositions.tsx';
 
@@ -214,8 +215,8 @@ function Trainer({ lesson }: { lesson: Ending }) {
                 </p>
                 {finish.won && !helped && streak < ENOUGH && <p className="hint">{streak} of {ENOUGH} in a row.</p>}
                 <div className="row">
-                  {!finish.won && <button className="button primary" onClick={takeBack} autoFocus><Undo2 aria-hidden /> Take it back</button>}
-                  <button className={`button${finish.won ? ' primary' : ''}`} onClick={deal} autoFocus={finish.won}>{finish.won ? 'Next position' : 'New position'} <ArrowRight aria-hidden /></button>
+                  {!finish.won && <button className="button primary" onClick={takeBack} autoFocus={!byFinger()}><Undo2 aria-hidden /> Take it back</button>}
+                  <button className={`button${finish.won ? ' primary' : ''}`} onClick={deal} autoFocus={finish.won && !byFinger()}>{finish.won ? 'Next position' : 'New position'} <ArrowRight aria-hidden /></button>
                 </div>
               </>
             ) : (

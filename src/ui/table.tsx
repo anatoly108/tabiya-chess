@@ -10,6 +10,7 @@ import { formatScore, winChance, describeScore, type Score } from '../review/sco
 import { PieceIcon } from './Board.tsx';
 import { Glyph, LABELS, isError } from './labels.tsx';
 import { MoveButton, Term } from './MoveName.tsx';
+import { showBoard } from './touch.ts';
 
 const FULL: [Role, number][] = [['queen', 1], ['rook', 2], ['bishop', 2], ['knight', 2], ['pawn', 8]];
 
@@ -148,7 +149,7 @@ export function MoveList({
                 title={pointable ? undefined : words[ply]}
                 className={ply < from ? 'shared' : ''}
                 aria-current={current === ply + 1 ? 'step' : undefined}
-                onClick={() => onSelect(ply + 1)}
+                onClick={() => { onSelect(ply + 1); showBoard(); }}
               >
                 {line.plies[ply]!.san}
                 {labels?.[ply] && !['good', 'excellent', 'forced', 'best', 'book'].includes(labels[ply]) && <Glyph label={labels[ply]} size="s" />}
@@ -167,12 +168,16 @@ export function MoveList({
 }
 
 export function StepButtons({ ply, last, onStep }: { ply: number; last: number; onStep: (ply: number) => void }) {
+  const step = (to: number) => () => {
+    onStep(to);
+    showBoard();
+  };
   return (
     <div className="steps" role="group" aria-label="Go through the moves">
-      <button aria-label="First position" disabled={ply <= 0} onClick={() => onStep(0)}><ChevronFirst /></button>
-      <button aria-label="Previous move" disabled={ply <= 0} onClick={() => onStep(ply - 1)}><ChevronLeft /></button>
-      <button aria-label="Next move" disabled={ply >= last} onClick={() => onStep(ply + 1)}><ChevronRight /></button>
-      <button aria-label="Last position" disabled={ply >= last} onClick={() => onStep(last)}><ChevronLast /></button>
+      <button aria-label="First position" disabled={ply <= 0} onClick={step(0)}><ChevronFirst /></button>
+      <button aria-label="Previous move" disabled={ply <= 0} onClick={step(ply - 1)}><ChevronLeft /></button>
+      <button aria-label="Next move" disabled={ply >= last} onClick={step(ply + 1)}><ChevronRight /></button>
+      <button aria-label="Last position" disabled={ply >= last} onClick={step(last)}><ChevronLast /></button>
     </div>
   );
 }

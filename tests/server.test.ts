@@ -208,6 +208,38 @@ describe('games and practice', () => {
     await call('PUT', '/api/memory/settings', { sound: false });
     expect(await json(call('GET', '/api/memory'))).toEqual({ settings: { sound: false } });
   });
+
+  it('changes only what is different, so that nothing that came in from elsewhere is lost', async () => {
+    await call('PUT', '/api/memory/openings', { italian: { runs: 1, last: 1 }, french: { runs: 1, last: 1 } });
+    await call('PUT', '/api/memory/settings', { sound: true, theme: 'dark' });
+    const change = (body: unknown) => call('PATCH', '/api/memory', body);
+    expect((await change({ type: 'progress', key: 'openings', entries: { italian: { runs: 2, last: 9 }, french: null }, at: 9 })).status).toBe(200);
+    expect((await change({ type: 'settings', values: { sound: false, chessCom: null }, at: 9 })).status).toBe(200);
+    expect(await json(call('GET', '/api/memory'))).toEqual({ openings: { italian: { runs: 2, last: 9 } }, settings: { sound: false, theme: 'dark', chessCom: null } });
+    expect((await change({ type: 'progress', key: 'rules', entries: {}, at: 9 })).status).toBe(400);
+    expect((await change({ type: 'today', today: {}, at: 9 })).status).toBe(400);
+    expect((await call('PATCH', '/api/memory', { type: 'settings', values: {}, at: 1 }, { origin: 'http://evil.example' })).status).toBe(403);
+    expect(await json(call('GET', '/api/brought'))).toEqual({ at: 0 });
+  });
+
+  it('says since when it has been running, and begins again only where somebody starts it', async () => {
+    expect((await json<{ since: number }>(call('GET', '/api/server'))).since).toBeLessThanOrEqual(Date.now());
+    expect(await json(call('POST', '/api/server/afresh'))).toEqual({ ok: false });
+    const afresh = vi.fn();
+    api = createApi(db, PORT, undefined, afresh);
+    expect((await call('POST', '/api/server/afresh', undefined, { origin: 'http://evil.example' })).status).toBe(403);
+    expect(await json(call('POST', '/api/server/afresh'))).toEqual({ ok: true });
+    await vi.waitFor(() => expect(afresh).toHaveBeenCalledOnce());
+  });
+
+  it('does not let an old window undo what was done with the ten of the day since', async () => {
+    const done = (results: (boolean | null)[]) => ({ day: '2026-12-26', index: results.length, results, cards: [] });
+    await call('PUT', '/api/memory/today', done([true, false, true]));
+    await call('PUT', '/api/memory/today', done([true]));
+    expect(await json(call('GET', '/api/memory'))).toMatchObject({ today: done([true, false, true]) });
+    await call('PUT', '/api/memory/today', { ...done([]), day: '2026-12-27' });
+    expect(await json(call('GET', '/api/memory'))).toEqual({ today: { ...done([]), day: '2026-12-27' } });
+  });
 });
 
 // ---- ChatGPT, with OpenAI played by a stub ------------------------------------------------------

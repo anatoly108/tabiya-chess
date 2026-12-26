@@ -11,6 +11,7 @@ import { useSettings } from '../state/settings.ts';
 import { Link } from '../ui/bits.tsx';
 import { MiniBoard } from '../ui/MiniBoard.tsx';
 import { Say } from '../ui/MoveName.tsx';
+import { TOUCH } from '../ui/touch.ts';
 
 /** How many puzzles there are for each pattern. */
 function useCounts(): Record<string, number> {
@@ -32,7 +33,7 @@ export function MatesPage() {
         <h1>Checkmates to know by sight</h1>
         <Link to="/learn" className="button">All lessons</Link>
       </header>
-      <p className="hint">Strong players do not calculate these, they see them. Point at a board to see the last move.</p>
+      <p className="hint">Strong players do not calculate these, they see them.{!TOUCH && ' Point at a board to see the last move.'}</p>
       {MATE_GROUPS.map(({ name, about, mates }) => (
         <section key={name}>
           <header>

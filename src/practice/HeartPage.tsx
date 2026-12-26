@@ -7,6 +7,7 @@ import { COLOR_NAME, fenAfter, opposite, sanOf } from '../chess/core.ts';
 import { epds, extend, fenAt, lastFen, lastMoveAt, makePly, moveLabel, newLine, sideAt, type GameLine } from '../chess/game.ts';
 import { LESSONS, lessonById, noteFor, type Lesson } from '../data/repertoire.ts';
 import { liveEngine } from '../engine/browser.ts';
+import { PHONE } from '../phone/here.ts';
 import { useBook } from '../play/SetupView.tsx';
 import { PlayOn } from '../rivals/PlayOn.tsx';
 import { sentences, trouble } from '../review/explain.ts';
@@ -21,6 +22,7 @@ import { Glyph, LABELS, isError } from '../ui/labels.tsx';
 import { MiniBoard } from '../ui/MiniBoard.tsx';
 import { MoveButton, MoveName, Say, usePointed, type Said } from '../ui/MoveName.tsx';
 import { play, soundFor } from '../ui/sound.ts';
+import { byFinger } from '../ui/touch.ts';
 import { count } from '../words.ts';
 import { familyOf } from '../you/report.ts';
 import { useReport } from '../you/store.ts';
@@ -358,8 +360,8 @@ function LineRun({
             <div className="row">
               {over ? (
                 <>
-                  <button className="button primary" onClick={onNext} autoFocus>{next} <ArrowRight aria-hidden /></button>
-                  {!taught && <button className="button" onClick={() => setPlayingOn(true)}><Swords aria-hidden /> Play on from here</button>}
+                  <button className="button primary" onClick={onNext} autoFocus={!byFinger()}>{next} <ArrowRight aria-hidden /></button>
+                  {!taught && !PHONE && <button className="button" onClick={() => setPlayingOn(true)}><Swords aria-hidden /> Play on from here</button>}
                 </>
               ) : (
                 !taught && (

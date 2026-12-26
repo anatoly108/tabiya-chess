@@ -2,10 +2,13 @@ import { createHash, randomUUID } from 'node:crypto';
 import { mkdirSync } from 'node:fs';
 import { dirname } from 'node:path';
 import { DatabaseSync, type SQLOutputValue } from 'node:sqlite';
+import { INTERVALS, afterAttempt, remembered, type Change, type Numbered } from '../shared/changes.ts';
 import type {
+  ConnectedPhone,
   DoneExercise,
   GameSummary,
   Mistake,
+  MistakeKind,
   NewGame,
   Outcome,
   ReviewUpdate,
@@ -75,9 +78,19 @@ const SCHEMA = `
     studied_at INTEGER NOT NULL,
     study      TEXT NOT NULL
   );
+
+  CREATE TABLE IF NOT EXISTS phones (
+    id      INTEGER PRIMARY KEY AUTOINCREMENT,
+    key     TEXT NOT NULL UNIQUE,
+    name    TEXT NOT NULL,
+    since   INTEGER NOT NULL,
+    synced  INTEGER,
+    applied INTEGER NOT NULL DEFAULT 0
+  );
 `;
 
 type Row = Record<string, SQLOutputValue>;
+const hashOf = (text: string) => createHash('sha256').update(text).digest('hex');
 const json = <T>(value: SQLOutputValue | undefined): T | null =>
   typeof value === 'string' ? (JSON.parse(value) as T) : null;
 
@@ -110,13 +123,10 @@ const summary = (row: Row): GameSummary => ({
   counts: json(row['counts']),
 });
 
-const HOUR = 3_600_000;
-const DAY = 24 * HOUR;
-/** Waits before a solved exercise returns, by Leitner box. */
-const INTERVALS = [0, 4 * HOUR, DAY, 3 * DAY, 7 * DAY, 21 * DAY];
-
 export class Database {
   private readonly db: DatabaseSync;
+  /** When a phone last brought something new, since the server has been running. */
+  brought = 0;
 
   constructor(path: string) {
     if (path !== ':memory:') mkdirSync(dirname(path), { recursive: true, mode: 0o700 });
@@ -270,16 +280,19 @@ export class Database {
     }));
   }
 
-  /** A clean solve moves the exercise one box up; anything else sends it back to the start. */
   recordAttempt(id: string, solved: boolean): { box: number; dueAt: number } | null {
-    const row = this.db.prepare('SELECT box, fen, kind FROM mistakes WHERE id = ?').get(id);
+    const row = this.db.prepare('SELECT fen, kind FROM mistakes WHERE id = ?').get(id);
+    return row ? this.attemptAt(row['kind'] as MistakeKind, row['fen'] as string, solved, Date.now()) : null;
+  }
+
+  /** The same position may be stored with several games. They all share what is known about it. */
+  private attemptAt(kind: MistakeKind, fen: string, solved: boolean, at: number) {
+    // A longer look at the game may have found another kind of mistake there, while the phone had the one from before.
+    const row = this.db.prepare('SELECT kind, box, due_at FROM mistakes WHERE fen = ? ORDER BY kind = ? DESC, rowid').get(fen, kind);
     if (!row) return null;
-    const box = solved ? Math.min(INTERVALS.length - 1, (row['box'] as number) + 1) : 0;
-    const dueAt = Date.now() + INTERVALS[box]!;
-    this.db
-      .prepare('UPDATE mistakes SET box = ?, due_at = ? WHERE fen = ? AND kind = ?')
-      .run(box, dueAt, row['fen']!, row['kind']!);
-    return { box, dueAt };
+    const next = afterAttempt({ box: row['box'] as number, dueAt: row['due_at'] as number }, solved, at);
+    this.db.prepare('UPDATE mistakes SET box = ?, due_at = ? WHERE fen = ? AND kind = ?').run(next.box, next.dueAt, fen, row['kind'] as string);
+    return next;
   }
 
   // ---- Finished exercises ------------------------------------------------------------------
@@ -295,17 +308,20 @@ export class Database {
     }));
   }
 
-  recordDone(key: string, card: unknown, outcome: Outcome): DoneExercise {
-    const at = Date.now();
+  /** Every time counts. How it went and when is remembered from the last time only. */
+  recordDone(key: string, card: unknown, outcome: Outcome, at = Date.now()): DoneExercise {
     const row = this.db
       .prepare(
         `INSERT INTO done (key, card, times, at, outcome) VALUES (?, ?, 1, ?, ?)
          ON CONFLICT (key) DO UPDATE SET
-           card = excluded.card, times = times + 1, at = excluded.at, outcome = excluded.outcome
-         RETURNING times`,
+           times = times + 1,
+           card = CASE WHEN excluded.at >= at THEN excluded.card ELSE card END,
+           outcome = CASE WHEN excluded.at >= at THEN excluded.outcome ELSE outcome END,
+           at = max(at, excluded.at)
+         RETURNING *`,
       )
       .get(key, JSON.stringify(card), at, outcome) as Row;
-    return { key, card, times: row['times'] as number, at, outcome };
+    return { key, card: json(row['card']), times: row['times'] as number, at: row['at'] as number, outcome: row['outcome'] as Outcome };
   }
 
   // ---- Games on the board ------------------------------------------------------------------
@@ -366,6 +382,71 @@ export class Database {
     this.db
       .prepare('INSERT INTO memory (key, value) VALUES (?, ?) ON CONFLICT (key) DO UPDATE SET value = excluded.value')
       .run(key, JSON.stringify(value));
+  }
+
+  /** Changes a part of what is remembered. Somebody else may have changed the rest since it was read. */
+  changeMemory(change: Change) {
+    const before = this.readMemory();
+    this.writeDifferent(before, remembered(before, change));
+  }
+
+  private writeDifferent(before: Record<string, unknown>, after: Record<string, unknown>) {
+    for (const [key, value] of Object.entries(after)) if (value !== before[key]) this.writeMemory(key, value);
+  }
+
+  // ---- Phones that have a copy ---------------------------------------------------------------
+
+  listPhones(): ConnectedPhone[] {
+    const rows = this.db.prepare('SELECT id, name, since, synced FROM phones ORDER BY since').all() as Row[];
+    return rows.map((row) => ({
+      id: row['id'] as number,
+      name: row['name'] as string,
+      since: row['since'] as number,
+      synced: row['synced'] as number | null,
+    }));
+  }
+
+  /** `key` is what the phone says who it is with. Only a hash of it is kept. */
+  addPhone(key: string, name: string): number {
+    return Number(this.db.prepare('INSERT INTO phones (key, name, since) VALUES (?, ?, ?)').run(hashOf(key), name, Date.now()).lastInsertRowid);
+  }
+
+  phoneWith(key: string): number | null {
+    return (this.db.prepare('SELECT id FROM phones WHERE key = ?').get(hashOf(key))?.['id'] as number | undefined) ?? null;
+  }
+
+  removePhone(id: number): boolean {
+    return this.db.prepare('DELETE FROM phones WHERE id = ?').run(id).changes > 0;
+  }
+
+  /**
+   * Counts what was done on a phone, each change once: an answer can get lost on the way, and then the
+   * phone sends the same ones again. Returns the number up to which everything is counted. That is `sent`,
+   * the last number that came, also when that one made no sense: it must not come again for ever.
+   */
+  takeChanges(phone: number, changes: readonly Numbered[], sent = Math.max(0, ...changes.map(({ n }) => n))): number {
+    return this.transaction(() => {
+      const { applied } = this.db.prepare('SELECT applied FROM phones WHERE id = ?').get(phone) as { applied: number };
+      const before = this.readMemory();
+      let memory = before;
+      const fresh = changes.filter(({ n }) => n > applied).sort((a, b) => a.n - b.n);
+      for (const change of fresh) {
+        if (change.type === 'attempt') this.attemptAt(change.kind, change.fen, change.solved, change.at);
+        else if (change.type === 'done') this.recordDone(change.key, change.card, change.outcome, change.at);
+        else memory = remembered(memory, change);
+      }
+      this.writeDifferent(before, memory);
+      const now = Date.now();
+      if (fresh.length) this.brought = now;
+      this.db.prepare('UPDATE phones SET applied = ?, synced = ? WHERE id = ?').run(Math.max(applied, sent), now, phone);
+      return Math.max(applied, sent);
+    });
+  }
+
+  /** Something for each game that is different as soon as anything about the game is. */
+  gameStamps(): { id: string; stamp: string }[] {
+    const rows = this.db.prepare('SELECT * FROM games').all() as Row[];
+    return rows.map((row) => ({ id: row['id'] as string, stamp: hashOf(Object.values(row).join('\n')).slice(0, 16) }));
   }
 
   close() {

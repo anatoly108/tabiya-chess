@@ -1,6 +1,7 @@
 import { Search, Swords, Target, Trash2 } from 'lucide-react';
 import { useEffect, useMemo, useState } from 'react';
 import type { GameSummary } from '../../shared/types.ts';
+import { PHONE } from '../phone/here.ts';
 import { SavedGames } from '../play/SavedGames.tsx';
 import { useSaved } from '../play/saved.ts';
 import { opponentsIn } from '../rivals/met.ts';
@@ -45,13 +46,17 @@ export function GamesPage() {
       <header className="page-head">
         <div>
           <h1>Games</h1>
-          {games.length > 0 && <p>{count(games.length, 'game')}, kept on this computer</p>}
+          {games.length > 0 && <p>{count(games.length, 'game')}{PHONE ? '' : ', kept on this computer'}</p>}
         </div>
         {gamesToRead(games).length >= FEWEST && <Link to="/you" className="button"><Target aria-hidden /> What they say about you</Link>}
       </header>
-      <ChessCom />
-      {loaded && !games.length && !unfinished && <FirstGame />}
-      <ImportBox compact={games.length > 0} />
+      {PHONE ? !games.length && <p className="hint">Your games are on your Mac. They come here the next time the two sync.</p> : (
+        <>
+          <ChessCom />
+          {loaded && !games.length && !unfinished && <FirstGame />}
+          <ImportBox compact={games.length > 0} />
+        </>
+      )}
       {unfinished > 0 && (
         <section>
           <header className="section-head">
@@ -64,16 +69,18 @@ export function GamesPage() {
       {unfinished > 0 && games.length > 0 && <h2>Finished games</h2>}
       {games.length > 0 && (
         <div className="filters">
-          <Segmented<Filter>
-            label="Which games"
-            value={filter}
-            onChange={setFilter}
-            options={[
-              { value: 'all', label: 'All' },
-              { value: 'imported', label: 'Imported' },
-              { value: 'played', label: 'Played here' },
-            ]}
-          />
+          {(!PHONE || games.some(({ source }) => source === 'played')) && (
+            <Segmented<Filter>
+              label="Which games"
+              value={filter}
+              onChange={setFilter}
+              options={[
+                { value: 'all', label: 'All' },
+                { value: 'imported', label: 'Imported' },
+                { value: 'played', label: PHONE ? 'Played in Tabiya' : 'Played here' },
+              ]}
+            />
+          )}
           <label className="search">
             <Search aria-hidden />
             <input type="search" value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Player or opening" aria-label="Search games" />
@@ -109,7 +116,7 @@ function Row({ game, onDelete }: { game: GameSummary; onDelete: () => void }) {
   const { current, queue, failed } = useLibrary();
   const progress = current?.id === game.id ? Math.round(current.share * 100) : null;
   const { counts } = game;
-  const rival = opponentsIn([game])[0]?.name;
+  const rival = PHONE ? undefined : opponentsIn([game])[0]?.name;
   return (
     <li className="game-row">
       <Link to={`/review/${game.id}`}>
@@ -118,7 +125,7 @@ function Row({ game, onDelete }: { game: GameSummary; onDelete: () => void }) {
           <strong>
             <span className={game.side === 'white' ? 'me' : ''}>{game.white}</span> vs <span className={game.side === 'black' ? 'me' : ''}>{game.black}</span>
           </strong>
-          <small>{[dayOf(game.playedOn), game.opening, game.plies <= 2 ? '1 move' : `${Math.ceil(game.plies / 2)} moves`].filter(Boolean).join(', ')}</small>
+          <small>{[dayOf(game.playedOn), game.plies <= 2 ? '1 move' : `${Math.ceil(game.plies / 2)} moves`, game.opening].filter(Boolean).join(', ')}</small>
         </span>
         <span className="game-counts">
           {game.reviewed && counts ? (
@@ -134,11 +141,13 @@ function Row({ game, onDelete }: { game: GameSummary; onDelete: () => void }) {
             <small>Analysing {progress}%</small>
           ) : queue.includes(game.id) ? (
             <small>Waiting</small>
+          ) : PHONE ? (
+            <small>Waits for your Mac</small>
           ) : null}
         </span>
       </Link>
       {rival && <Link to={`/rivals/${encodeURIComponent(rival)}`} className="icon-button" title={`Rematch ${rival}`}><Swords aria-label={`Rematch ${rival}`} /></Link>}
-      <button className="icon-button" aria-label={`Delete ${game.white} vs ${game.black}`} onClick={onDelete}><Trash2 /></button>
+      {!PHONE && <button className="icon-button" aria-label={`Delete ${game.white} vs ${game.black}`} onClick={onDelete}><Trash2 /></button>}
     </li>
   );
 }

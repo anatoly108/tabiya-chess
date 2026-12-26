@@ -8,6 +8,7 @@ import { useSettings, type Settings } from '../state/settings.ts';
 import { BOARDS, PIECE_SETS, PieceIcon } from '../ui/Board.tsx';
 import { Segmented, Switch, toast } from '../ui/bits.tsx';
 import { play } from '../ui/sound.ts';
+import { OnPhone } from './OnPhone.tsx';
 
 export function SettingsPage() {
   return (
@@ -18,6 +19,7 @@ export function SettingsPage() {
         <h2>chess.com</h2>
         <ChessCom manage />
       </section>
+      <OnPhone />
       <Names />
       <Look />
       <Analysis />
@@ -140,7 +142,7 @@ function Names() {
   );
 }
 
-function Look() {
+export function Look() {
   const { settings, change } = useSettings();
   return (
     <section>

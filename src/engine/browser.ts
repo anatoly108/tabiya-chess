@@ -1,3 +1,4 @@
+import { PHONE } from '../phone/here.ts';
 import { EnginePool } from './pool.ts';
 import { UciEngine } from './uci.ts';
 
@@ -36,7 +37,7 @@ function workerEngine(build: Build): UciEngine {
 
 /** The opponent. Kept apart so analysis never slows its replies. Its levels are measured with this network. */
 export const botEngine = new EnginePool(() => workerEngine('lite-single'), 1);
-/** Whatever the user is looking at right now: hints, the blunder alarm, exercises, the analysis board. */
-export const liveEngine = new EnginePool(() => workerEngine(THREADS > 1 ? 'threads' : 'single'), 1);
+/** Whatever the user is looking at right now: hints, the blunder alarm, exercises, the analysis board. A phone only has the small one. */
+export const liveEngine = new EnginePool(() => workerEngine(PHONE ? 'lite-single' : THREADS > 1 ? 'threads' : 'single'), 1);
 /** Whole-game reviews, leaving some of the computer free. */
 export const reviewEngines = new EnginePool(() => workerEngine('single'), Math.max(1, Math.min(3, Math.floor(cores / 2))));

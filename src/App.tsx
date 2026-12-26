@@ -12,18 +12,17 @@ import { RivalsPage } from './rivals/RivalsPage.tsx';
 import { GamesPage } from './games/GamesPage.tsx';
 import { useImportAnywhere } from './games/ImportBox.tsx';
 import { SettingsPage } from './settings/SettingsPage.tsx';
+import { api } from './state/api.ts';
 import { newGames, useChessCom } from './state/chesscom.ts';
 import { useLibrary } from './state/library.ts';
 import { navigate, useRoute } from './state/router.ts';
 import { useSettings } from './state/settings.ts';
-import { PieceStyles } from './ui/Board.tsx';
-import { Dialog, Link, Questions, Toasts, toast } from './ui/bits.tsx';
+import { Dialog, toast } from './ui/bits.tsx';
+import { Boot, Frame, type Place } from './ui/Frame.tsx';
 import { letGo } from './ui/letGo.ts';
-import { Mishap } from './ui/Mishap.tsx';
-import { TermCard } from './ui/TermCard.tsx';
 import { YouPage } from './you/YouPage.tsx';
 
-const PAGES = [
+const PAGES: Place[] = [
   { id: 'play', path: '/', label: 'Play', Icon: Swords },
   { id: 'review', path: '/review', label: 'Review', Icon: BookOpenCheck },
   { id: 'practice', path: '/practice', label: 'Practice', Icon: Dumbbell },
@@ -82,81 +81,57 @@ export function App() {
       if (document.visibilityState === 'hidden') return;
       useChessCom.getState().check().then((n) => n > 0 && toast(newGames(n)), () => undefined);
     };
-    const catchUp = () => {
+    const reload = () => {
       void useSettings.getState().load().catch(() => undefined);
       void useLibrary.getState().refresh().catch(() => undefined);
+    };
+    const catchUp = () => {
+      reload();
       void catchUpGames().catch(() => undefined);
       lookForGames();
     };
+    // The phone may bring its results while this window is in front.
+    let known = performance.timeOrigin;
+    const lookAtPhone = async () => {
+      if (document.visibilityState === 'hidden') return;
+      const { at } = await api.brought();
+      if (at > known) reload();
+      known = Math.max(known, at);
+    };
     lookForGames();
     addEventListener('focus', catchUp);
-    const timer = setInterval(lookForGames, 5 * 60_000);
+    const timers = [setInterval(lookForGames, 5 * 60_000), setInterval(() => void lookAtPhone().catch(() => undefined), 5000)];
     return () => {
       removeEventListener('focus', catchUp);
-      clearInterval(timer);
+      timers.forEach(clearInterval);
     };
   }, [state]);
 
-  if (state === 'loading') return <div className="boot" aria-busy="true" />;
-  if (state !== 'ready')
-    return (
-      <div className="boot">
-        <p>{state}</p>
-        <button className="button primary" onClick={() => location.reload()}>
-          Try again
-        </button>
-      </div>
-    );
+  if (state !== 'ready') return <Boot problem={state === 'loading' ? null : state} />;
 
   return (
-    <div className="app">
-      <PieceStyles />
-      <nav className="rail" aria-label="Main">
-        <a
-          className="brand"
-          href="/"
-          onClick={(event) => {
-            event.preventDefault();
-            navigate('/');
-          }}
-        >
-          <img src="/icon.svg" alt="" />
-          <span>Tabiya</span>
-        </a>
-        {PAGES.map(({ id: key, path, label, Icon }) => (
-          <Link key={key} to={path} className="rail-link" current={key === (PARTS[page] ?? page)}>
-            <Icon aria-hidden />
-            <span>{label}</span>
-          </Link>
-        ))}
-        <AnalysisChip />
-      </nav>
-      <main>
-        <Mishap place={`${page} ${id} ${item}`}>
-          {page === 'review' ? (
-            <ReviewPage key={id} id={id} />
-          ) : page === 'practice' ? (
-            <PracticePage key={id} deck={id} item={item} />
-          ) : page === 'learn' ? (
-            <LearnPage section={id} item={item} />
-          ) : page === 'board' ? (
-            <BoardPage />
-          ) : page === 'rivals' ? (
-            <RivalsPage name={id} />
-          ) : page === 'you' ? (
-            <YouPage />
-          ) : page === 'games' ? (
-            <GamesPage />
-          ) : page === 'settings' ? (
-            <SettingsPage />
-          ) : (
-            <PlayPage />
-          )}
-        </Mishap>
-      </main>
-      <TermCard />
-      <Toasts />
-      <Questions />
+    <>
+      <Frame places={PAGES} part={PARTS[page] ?? page} more={<AnalysisChip />}>
+        {page === 'review' ? (
+          <ReviewPage key={id} id={id} />
+        ) : page === 'practice' ? (
+          <PracticePage key={id} deck={id} item={item} />
+        ) : page === 'learn' ? (
+          <LearnPage section={id} item={item} />
+        ) : page === 'board' ? (
+          <BoardPage />
+        ) : page === 'rivals' ? (
+          <RivalsPage name={id} />
+        ) : page === 'you' ? (
+          <YouPage />
+        ) : page === 'games' ? (
+          <GamesPage />
+        ) : page === 'settings' ? (
+          <SettingsPage />
+        ) : (
+          <PlayPage />
+        )}
+      </Frame>
       {dropping && <div className="drop-here" aria-hidden><p>Drop your PGN files</p></div>}
       {planNotice && (
         <Dialog title="You’re using your ChatGPT plan" onClose={() => setPlanNotice(false)}>
@@ -175,7 +150,7 @@ export function App() {
           </div>
         </Dialog>
       )}
-    </div>
+    </>
   );
 }
 

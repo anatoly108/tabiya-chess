@@ -3,6 +3,7 @@ import { useRef, useState, type CSSProperties, type KeyboardEvent, type PointerE
 import { OUTCOME } from '../games/outcome.ts';
 import { navigate, useChoice } from '../state/router.ts';
 import { Segmented, dayOf, dayWithin } from '../ui/bits.tsx';
+import { TOUCH } from '../ui/touch.ts';
 import { HABIT_NAMES } from './advice.ts';
 import type { GameFacts } from './facts.ts';
 import { ratedOf, type Report, type Stage, type Step } from './report.ts';
@@ -47,11 +48,12 @@ export function GameByGame({ games }: { games: GameFacts[] }) {
   const chosen = at === null ? null : (list[at] ?? null);
   const open = (game: GameFacts) => navigate(`/review/${game.id}`);
 
-  /** Whether a click opens the game. A finger cannot point first, so it takes a second tap on the same game. */
+  /** Whether a click opens the game. A finger cannot point first: its first tap shows which game it is, and one on that opens it. */
   const opens = useRef(true);
   const point = (event: PointerEvent<HTMLElement>) => {
     const box = event.currentTarget.getBoundingClientRect();
-    const next = Math.max(0, Math.min(list.length - 1, Math.floor(((event.clientX - box.left) / box.width) * list.length)));
+    const named = (event.target as Element).closest('.tip') !== null;
+    const next = named ? at : Math.max(0, Math.min(list.length - 1, Math.floor(((event.clientX - box.left) / box.width) * list.length)));
     if (event.type === 'pointerdown') opens.current = event.pointerType !== 'touch' || next === at;
     setAt(next);
   };
@@ -68,7 +70,7 @@ export function GameByGame({ games }: { games: GameFacts[] }) {
       <header className="section-head">
         <div>
           <h2>Game by game</h2>
-          <small>{shown === 'accuracy' ? 'How close your moves were to the best ones.' : `How your rating${list[0]!.speed ? ` in ${list[0]!.speed} games` : ''} went up and down.`} Click a game to look at it again.</small>
+          <small>{shown === 'accuracy' ? 'How close your moves were to the best ones.' : `How your rating${list[0]!.speed ? ` in ${list[0]!.speed} games` : ''} went up and down.`} {TOUCH ? 'Tap a dot to see which game it was.' : 'Click a game to look at it again.'}</small>
         </div>
         {measures.length > 1 && (
           <Segmented<Measure>
@@ -102,6 +104,7 @@ export function GameByGame({ games }: { games: GameFacts[] }) {
                 <strong>{Math.round(values[at!]!)}{shown === 'accuracy' && '%'}</strong>
                 <span>{OUTCOME[chosen.result] || 'Played'} against {chosen.opponent}</span>
                 <small>{[dayOf(chosen.playedOn), chosen.opening].filter(Boolean).join(', ')}</small>
+                {TOUCH && <span className="text-link">Look at it again</span>}
               </div>
             )}
           </div>

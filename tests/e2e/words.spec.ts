@@ -69,7 +69,15 @@ test.describe('on a phone', () => {
     const { x, width } = (await card.boundingBox())!;
     expect(x).toBeGreaterThanOrEqual(0);
     expect(x + width).toBeLessThanOrEqual(390);
+    // Something that scrolls elsewhere leaves it alone. When the word itself moves away, it goes.
+    await page.evaluate(() => dispatchEvent(new Event('scroll')));
+    await page.waitForTimeout(100);
+    await expect(card).toBeVisible();
     await word.tap();
+    await expect(card).toHaveCount(0);
+    await word.tap();
+    await expect(card).toBeVisible();
+    await page.evaluate(() => scrollBy(0, scrollY > 60 ? -60 : 60));
     await expect(card).toHaveCount(0);
   });
 });

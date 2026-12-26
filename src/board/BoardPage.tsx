@@ -3,6 +3,7 @@ import { useEffect, useState } from 'react';
 import { INITIAL_FEN, turnOf, type Color } from '../chess/core.ts';
 import { fenAt, moveLabel } from '../chess/game.ts';
 import { exportPgn } from '../chess/pgn.ts';
+import { PHONE } from '../phone/here.ts';
 import { finished } from '../review/analyse.ts';
 import { PlayOn } from '../rivals/PlayOn.tsx';
 import { navigate, useRoute } from '../state/router.ts';
@@ -95,7 +96,7 @@ function Free({ orientation, onTurn, onSetUp }: { orientation: Color; onTurn: ()
                   : 'Try any idea here. Go back and play something else, and every line you tried is kept.'}
               </p>
             )}
-            {!last && <p className="hint">You can also paste a position (<Term id="fen">FEN</Term>) or a few moves, such as 1. e4 e5 2. Nf3, with Cmd+V.</p>}
+            {!last && !PHONE && <p className="hint">You can also paste a position (<Term id="fen">FEN</Term>) or a few moves, such as 1. e4 e5 2. Nf3, with Cmd+V.</p>}
             <div className="row">
               <button className="button" onClick={() => onSetUp(line.startFen)}><SquarePen aria-hidden /> Set up a position</button>
             </div>
@@ -106,7 +107,7 @@ function Free({ orientation, onTurn, onSetUp }: { orientation: Color; onTurn: ()
         tools={({ fen, turn }) => (
           <>
             <button onClick={() => onSetUp(fen)}><SquarePen aria-hidden />Set up</button>
-            <button onClick={() => setPlayingOn(true)} disabled={finished(fen) !== null}><Swords aria-hidden />Play on</button>
+            {!PHONE && <button onClick={() => setPlayingOn(true)} disabled={finished(fen) !== null}><Swords aria-hidden />Play on</button>}
             {turn}
             <button onClick={() => open(freeBoard())} disabled={!last && fresh}><RotateCcw aria-hidden />Start over</button>
           </>

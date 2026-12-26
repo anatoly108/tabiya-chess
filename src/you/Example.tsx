@@ -3,6 +3,7 @@ import { fenAfter, sanOf, type Color } from '../chess/core.ts';
 import { isTheirs } from '../review/slips.ts';
 import { Link } from '../ui/bits.tsx';
 import { MiniBoard } from '../ui/MiniBoard.tsx';
+import { TOUCH } from '../ui/touch.ts';
 import type { Seen } from './report.ts';
 
 type Props = {
@@ -41,7 +42,7 @@ function Named({ fen, move, orientation }: { fen: string; move: string; orientat
   const board = useRef<HTMLDivElement>(null);
   useEffect(() => {
     const here = board.current!;
-    if (matchMedia('(hover: none)').matches && here.closest('.plan')?.contains(document.activeElement)) here.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+    if (TOUCH && here.closest('.plan')?.contains(document.activeElement)) here.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
     const timer = setTimeout(() => setPlayed(true), 60);
     return () => clearTimeout(timer);
   }, []);

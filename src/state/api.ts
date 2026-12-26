@@ -1,3 +1,4 @@
+import type { MemoryChange } from '../../shared/changes.ts';
 import type {
   CoachErrorCode,
   CoachEvent,
@@ -12,6 +13,7 @@ import type {
   Mistake,
   NewGame,
   Outcome,
+  PhoneStatus,
   ReviewUpdate,
   SavedGame,
   StoredGame,
@@ -20,14 +22,11 @@ import type {
   TournamentLists,
   TournamentPage,
 } from '../../shared/types.ts';
+import { phoneApi } from '../phone/api.ts';
+import { PHONE } from '../phone/here.ts';
+import { ApiError } from './errors.ts';
 
-export class ApiError extends Error {
-  readonly status: number;
-  constructor(message: string, status: number) {
-    super(message);
-    this.status = status;
-  }
-}
+export { ApiError };
 
 async function call<T>(method: string, path: string, body?: unknown, keepalive = false): Promise<T> {
   let response: Response;
@@ -47,7 +46,7 @@ async function call<T>(method: string, path: string, body?: unknown, keepalive =
   return data as T;
 }
 
-export const api = {
+const onThisMac = {
   games: () => call<GameSummary[]>('GET', '/api/games'),
   game: (id: string) => call<StoredGame>('GET', `/api/games/${id}`),
   addGame: (game: NewGame) => call<{ id: string; existed: boolean }>('POST', '/api/games', game),
@@ -77,8 +76,11 @@ export const api = {
     call<{ savedAt: number }>('PUT', `/api/sessions/${id}`, { about, session }),
   deleteSession: (id: string) => call('DELETE', `/api/sessions/${id}`),
   memory: () => call<Record<string, unknown>>('GET', '/api/memory'),
+  remember: (key: string, value: unknown) => call('PUT', `/api/memory/${key}`, value),
   /** `leaving` lets the request outlive the page. */
-  remember: (key: string, value: unknown, leaving = false) => call('PUT', `/api/memory/${key}`, value, leaving),
+  changeMemory: (change: MemoryChange, leaving = false) => call('PATCH', '/api/memory', change, leaving),
+  /** When a phone last brought something new. */
+  brought: () => call<{ at: number }>('GET', '/api/brought'),
   coach: () => call<CoachStatus>('GET', '/api/coach'),
   coachModels: () =>
     call<{ models: CoachModel[]; model: string; effort: string }>('GET', '/api/coach/models'),
@@ -86,7 +88,15 @@ export const api = {
   signIn: (returnTo: string, switchAccount = false) =>
     call<{ url: string }>('POST', '/api/chatgpt/sign-in', { returnTo, switchAccount }),
   disconnect: () => call<{ revoked: boolean }>('POST', '/api/chatgpt/disconnect', {}),
+  /** `setup` is whether a phone is being connected right now. */
+  phone: (setup: boolean) => call<PhoneStatus>('GET', `/api/phone${setup ? '?setup' : ''}`),
+  changePhone: (patch: { on?: boolean; atLogin?: boolean }) => call<PhoneStatus>('PUT', '/api/phone', patch),
+  forgetPhone: (id: number) => call<PhoneStatus>('DELETE', `/api/phone/${id}`),
 };
+
+/** Everything the app asks for. On a phone the answers come from its own copy. */
+export type Api = typeof onThisMac;
+export const api: Api = PHONE ? phoneApi : onThisMac;
 
 export class CoachFailure extends Error {
   readonly code: CoachErrorCode;

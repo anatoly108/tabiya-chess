@@ -12,6 +12,7 @@ import { useSettings, type LessonResult } from '../state/settings.ts';
 import { Link } from '../ui/bits.tsx';
 import { MiniBoard } from '../ui/MiniBoard.tsx';
 import { Say } from '../ui/MoveName.tsx';
+import { TOUCH } from '../ui/touch.ts';
 import { talkAbout } from '../ui/useWalk.ts';
 import { clueOf, momentOf, nextToFind, plyOf } from './classics.ts';
 import { showClassic } from './show.ts';
@@ -56,7 +57,8 @@ export function BeautifulPage() {
       </header>
       <p className="hint">
         One move from each famous game. Look at the board, read the clue, and find it.{' '}
-        {tried ? `${found} of ${classics.length} found. Point at a board to see its move again.` : 'After that, it shows itself when you point at its board.'}
+        {tried && `${found} of ${classics.length} found. `}
+        {!TOUCH && (tried ? 'Point at a board to see its move again.' : 'After that, it shows itself when you point at its board.')}
       </p>
       <div className="tiles">{classics.map((classic) => <MoveTile key={classic.id} classic={classic} />)}</div>
     </div>

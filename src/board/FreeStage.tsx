@@ -8,6 +8,7 @@ import { contextKey, type CoachContext } from '../coach/facts.ts';
 import { noteFor } from '../data/repertoire.ts';
 import { LookCard } from '../look/LookCard.tsx';
 import { WhyMate } from '../look/WhyMate.tsx';
+import { PHONE, viewsHere } from '../phone/here.ts';
 import { useBook } from '../play/SetupView.tsx';
 import { Choices } from '../review/Choices.tsx';
 import type { Label } from '../review/analyse.ts';
@@ -21,6 +22,7 @@ import { Glyph, LABELS } from '../ui/labels.tsx';
 import { MoveButton, MoveName, Say, Term, stopPointing, usePointed, type Said } from '../ui/MoveName.tsx';
 import { play, soundFor } from '../ui/sound.ts';
 import { EvalBar, MoveList, PlayerStrip, StepButtons } from '../ui/table.tsx';
+import { showBoard } from '../ui/touch.ts';
 import { talkAbout } from '../ui/useWalk.ts';
 import { branchesAt, played, switched, type FreeBoard } from './lines.ts';
 
@@ -178,7 +180,7 @@ export function FreeStage({
               {begin}
             </div>
           ) : (
-            <LastMove board={board} live={live} onAsk={tab === 'ask' ? undefined : () => { setAutoAsk(true); setTab('ask'); }} looking={tab === 'look'} />
+            <LastMove board={board} live={live} onAsk={PHONE || tab === 'ask' ? undefined : () => { setAutoAsk(true); setTab('ask'); }} looking={tab === 'look'} />
           )}
         </div>
 
@@ -186,7 +188,7 @@ export function FreeStage({
           label="View"
           value={tab}
           onChange={(value) => { setTab(value); setAutoAsk(false); stopPointing(); }}
-          options={[{ value: 'moves', label: 'Moves' }, { value: 'choices', label: 'Choices' }, { value: 'look', label: 'Look' }, { value: 'ask', label: 'Coach' }]}
+          options={viewsHere([{ value: 'moves', label: 'Moves' }, { value: 'choices', label: 'Choices' }, { value: 'look', label: 'Look' }, { value: 'ask', label: 'Coach' }])}
         />
         {tab === 'moves' ? (
           <>
@@ -281,7 +283,7 @@ function Others({ board: { line, others }, onShow, onDrop }: { board: FreeBoard;
                 {plies.slice(base).map((p, i) => {
                   const at = base + i;
                   return (
-                    <MoveButton key={at} move={{ fen: fenAt(own, at), uci: p.uci }} onClick={() => onShow(plies, at + 1)}>
+                    <MoveButton key={at} move={{ fen: fenAt(own, at), uci: p.uci }} onClick={() => { onShow(plies, at + 1); showBoard(); }}>
                       {i === 0 || sideAt(own, at) === 'white' ? moveLabel(own, at) : ''}{p.san}
                     </MoveButton>
                   );

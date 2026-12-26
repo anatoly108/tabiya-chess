@@ -1,0 +1,385 @@
+import { devices, type Browser, type BrowserContext } from '@playwright/test';
+import type { DoneExercise, PhoneStatus } from '../../shared/types.ts';
+import { MISTAKES } from '../reviewed.ts';
+import { expect, test, type Page } from './app.ts';
+import { fenOnBoard, squareAt } from './board.ts';
+import { addReviewed } from './library.ts';
+
+// The app and the page to begin with are at the two ports after the Mac's own. Nobody trusts the certificate here.
+test.use({ launchOptions: { args: ['--ignore-certificate-errors'] } });
+
+const { defaultBrowserType: _, ...iPhone } = devices['iPhone 13'];
+const at = (app: string, next: number) => `${next === 1 ? 'https' : 'http'}://localhost:${Number(new URL(app).port) + next}`;
+
+const ask = async (app: string, method: string, path: string, body?: unknown) =>
+  (await fetch(app + path, { method, headers: { origin: app, 'content-type': 'application/json' }, body: body === undefined ? undefined : JSON.stringify(body) })).json();
+const door = (app: string, on: boolean) => ask(app, 'PUT', '/api/phone', { on }) as Promise<PhoneStatus>;
+
+test.beforeEach(async ({ app }) => {
+  const { phones } = await door(app, false);
+  for (const { id } of phones) await ask(app, 'DELETE', `/api/phone/${id}`);
+});
+
+const phones: BrowserContext[] = [];
+test.afterEach(async () => {
+  for (const phone of phones.splice(0)) await phone.close();
+});
+
+async function newPhone(browser: Browser): Promise<Page> {
+  const context = await browser.newContext({ ...iPhone, ignoreHTTPSErrors: true });
+  phones.push(context);
+  await context.addInitScript(() => Object.defineProperty(navigator, 'hardwareConcurrency', { value: 4 }));
+  return context.newPage();
+}
+
+/** A phone that has its copy already. */
+async function connected(app: string, browser: Browser): Promise<Page> {
+  await door(app, true);
+  const { start } = (await ask(app, 'GET', '/api/phone?setup')) as PhoneStatus;
+  const phone = await newPhone(browser);
+  await phone.goto(`${at(app, 1)}/?c=${start!.code}`);
+  await phone.getByRole('button', { name: 'Or use it here in the browser' }).tap();
+  await phone.getByRole('button', { name: 'Start' }).tap({ timeout: 30_000 });
+  await expect(phone.getByRole('heading', { name: 'Practice', exact: true })).toBeVisible();
+  return phone;
+}
+
+async function tapMove(phone: Page, uci: string) {
+  for (const square of [uci.slice(0, 2), uci.slice(2, 4)]) {
+    const { x, y } = await squareAt(phone, square);
+    await phone.touchscreen.tap(x, y);
+  }
+}
+
+/** Brings phone and Mac together, and waits until they are. */
+async function sync(phone: Page) {
+  const line = phone.locator('.sync-line');
+  await expect(line).toBeEnabled();
+  await line.tap();
+  await expect(line).toContainText('Synced with your Mac');
+}
+
+test('a phone is set up with what the Mac shows, works without it, and brings its results home once', async ({ app, page, browser }) => {
+  await addReviewed(app, [MISTAKES.mate({ opponent: 'on_the_train' }), MISTAKES.hang()]);
+  await page.goto('/settings');
+  const section = page.locator('section', { has: page.getByRole('heading', { name: 'On your iPhone' }) });
+  await section.getByRole('button', { name: 'Set it up' }).click();
+  await expect(section.getByRole('img', { name: 'A code for the camera of your iPhone' })).toBeVisible();
+  const steps = section.locator('.method li');
+  await expect(steps.nth(0)).not.toHaveClass('done');
+
+  // The camera opens what the code says. As soon as the phone trusts the Mac, it goes on to the app by itself.
+  const { start } = (await ask(app, 'GET', '/api/phone?setup')) as PhoneStatus;
+  expect(start!.url).toBe(`${at(app, 2)}/?c=${start!.code}`);
+  await expect(section).toContainText(`${start!.code.slice(0, 4)} ${start!.code.slice(4)}`);
+  const phone = await newPhone(browser);
+  await phone.goto(start!.url);
+  await expect(phone.getByRole('link', { name: 'Download it from your Mac' })).toBeVisible();
+  await phone.waitForURL(/^https:/);
+  await expect(phone.getByRole('heading', { name: 'Put Tabiya on your Home Screen' })).toBeVisible();
+  await expect(phone.locator('link[rel="manifest"]')).toHaveAttribute('href', `/manifest.webmanifest?c=${start!.code}`);
+  const manifest = (await phone.evaluate(() => fetch(document.querySelector<HTMLLinkElement>('link[rel="manifest"]')!.href).then((r) => r.json()))) as { start_url: string };
+  expect(manifest.start_url).toBe(`/?c=${start!.code}`);
+  await expect(steps.nth(1)).toHaveClass('done');
+  await phone.getByRole('button', { name: 'Or use it here in the browser' }).tap();
+  await expect(phone.getByRole('heading', { name: 'Ready for the road' })).toBeVisible({ timeout: 30_000 });
+  await expect(phone.locator('.door-list')).toContainText('2 exercises from your own games');
+  await phone.getByRole('button', { name: 'Start' }).tap();
+  await expect(phone.locator('.sync-line')).toContainText('Synced with your Mac today');
+  await expect(page.getByText('Your iPhone is connected')).toBeVisible();
+  await expect(section.locator('.learned li')).toContainText('Synced today at');
+
+  // On the train.
+  await section.getByRole('button', { name: 'Turn off' }).click();
+  await expect(section.getByRole('button', { name: 'Turn it on' })).toBeVisible();
+  await expect(fetch(at(app, 2))).rejects.toThrow();
+  await phone.goto(at(app, 1));
+  await phone.locator('.sync-line').tap();
+  await expect(phone.locator('.sync-line')).toHaveText('Your Mac is not in this Wi-Fi, or asleep');
+  await phone.locator('.deck', { hasText: 'Missed checkmates' }).tap();
+  await expect(phone.locator('.exercise')).toContainText('me vs on_the_train');
+  // First the move before it is played.
+  await expect(phone.getByRole('button', { name: 'Hint' })).toBeEnabled();
+  await tapMove(phone, 'h5f7');
+  await expect(phone.locator('.exercise h3')).toHaveText('Yes, that is it.');
+  await phone.getByRole('button', { name: 'Finish' }).tap();
+  await phone.getByRole('link', { name: 'All practice' }).tap();
+  await expect(phone.locator('.sync-line')).toHaveText('1 result waits for your Mac');
+  await expect(phone.locator('.deck', { hasText: 'Missed checkmates' })).toContainText('All done for now');
+
+  // At home again.
+  const before = ((await ask(app, 'GET', '/api/done')) as DoneExercise[]).reduce((sum, { times }) => sum + times, 0);
+  await section.getByRole('button', { name: 'Turn it on' }).click();
+  await expect(section.getByRole('button', { name: 'Connect another phone' })).toBeVisible();
+  await sync(phone);
+  await sync(phone);
+  await page.goto('/practice/done');
+  await expect(page.locator('.done-tile', { hasText: 'me vs on_the_train' })).toContainText('First try');
+  const after = ((await ask(app, 'GET', '/api/done')) as DoneExercise[]).reduce((sum, { times }) => sum + times, 0);
+  expect(after - before).toBe(1);
+  await page.goto('/practice');
+  await expect(page.locator('.deck', { hasText: 'Missed checkmates' })).toContainText('All done for now');
+});
+
+test('the page to begin with has a way on when it does not go on by itself', async ({ app, browser }) => {
+  await door(app, true);
+  const { start } = (await ask(app, 'GET', '/api/phone?setup')) as PhoneStatus;
+  const phone = await newPhone(browser);
+  await phone.clock.install();
+  // As long as the phone does not trust the Mac, nothing comes back.
+  await phone.route('**/api/hello*', (route) => route.abort());
+  await phone.goto(start!.url);
+  const byHand = phone.getByRole('link', { name: 'go on by hand' });
+  await phone.clock.runFor(20_000);
+  await expect(byHand).toBeHidden();
+  // Back from the settings of the iPhone.
+  await phone.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+  await phone.clock.runFor(9000);
+  await byHand.tap();
+  await expect(phone.getByRole('heading', { name: 'Put Tabiya on your Home Screen' })).toBeVisible();
+});
+
+test('what is done with the ten of the day on one of them goes on on the other', async ({ app, page, browser }) => {
+  await addReviewed(app, [MISTAKES.left({ opponent: 'of_the_day' })]);
+  const phone = await connected(app, browser);
+  await page.goto('/practice/today');
+  const dots = page.locator('.session-dots');
+  await page.getByRole('button', { name: 'Show me' }).click();
+  await page.getByRole('button', { name: 'Next' }).click();
+  await expect(dots).toHaveAttribute('aria-label', 'Exercise 2 of 10');
+
+  await sync(phone);
+  await expect(phone.locator('.today')).toContainText('9 are left');
+  await phone.locator('.today').tap();
+  await expect(phone.locator('.session-dots')).toHaveAttribute('aria-label', 'Exercise 2 of 10');
+  for (const next of [3, 4]) {
+    await phone.getByRole('button', { name: 'Show me' }).tap();
+    await phone.getByRole('button', { name: 'Next' }).tap();
+    await expect(phone.locator('.session-dots')).toHaveAttribute('aria-label', `Exercise ${next} of 10`);
+  }
+  // An iPhone closes what is not looked at. Opened again soon, it is where it was.
+  await phone.goto('about:blank');
+  await phone.goto(at(app, 1));
+  await expect(phone.locator('.session-dots')).toHaveAttribute('aria-label', 'Exercise 4 of 10');
+  // The page on the Mac was open all the time, and goes along by itself.
+  await expect(dots).toHaveAttribute('aria-label', 'Exercise 2 of 10');
+  const practice = phone.getByRole('navigation').getByRole('link', { name: 'Practice' });
+  await practice.tap();
+  await sync(phone);
+  await expect(dots).toHaveAttribute('aria-label', 'Exercise 4 of 10', { timeout: 15_000 });
+  await expect(dots.locator('.wrong')).toHaveCount(3);
+  await page.getByRole('navigation').getByRole('link', { name: 'Practice' }).click();
+  await expect(page.locator('.today')).toContainText('7 are left');
+
+  // Both work on the same one. Whoever is second does not have to do it again, and is not interrupted either.
+  await phone.locator('.today').tap();
+  await phone.getByRole('button', { name: 'Hint' }).tap();
+  await page.locator('.today').click();
+  for (const next of [5, 6]) {
+    await page.getByRole('button', { name: 'Show me' }).click();
+    await page.getByRole('button', { name: 'Next' }).click();
+    await expect(dots).toHaveAttribute('aria-label', `Exercise ${next} of 10`);
+  }
+  await phone.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+  await phone.waitForTimeout(1500);
+  await expect(phone.locator('.session-dots')).toHaveAttribute('aria-label', 'Exercise 4 of 10');
+  await phone.getByRole('button', { name: 'Skip' }).tap();
+  await expect(phone.locator('.session-dots')).toHaveAttribute('aria-label', 'Exercise 6 of 10');
+});
+
+/** An iPhone closes an app that is not looked at when it needs the room. */
+async function closeAndOpen(phone: Page, app: string) {
+  await phone.goto('about:blank');
+  await phone.goto(at(app, 1));
+}
+
+test('whatever was left in the middle goes on after the phone has closed the app', async ({ app, browser }) => {
+  await addReviewed(app, [MISTAKES.mate({ opponent: 'first' }), MISTAKES.free({ opponent: 'second' })]);
+  const phone = await connected(app, browser);
+  await door(app, false);
+  const dots = phone.locator('.session-dots');
+
+  // A drill, with the same positions as before.
+  await phone.locator('a[href="/practice/see/bait"]').tap();
+  for (const next of [2, 3]) {
+    await phone.getByRole('button', { name: 'Leave it' }).tap();
+    await phone.getByRole('button', { name: 'Next' }).tap();
+    await expect(dots).toHaveAttribute('aria-label', `Round ${next} of 10`);
+  }
+  const about = await phone.locator('.task').innerText();
+  const marks = await dots.locator('i').evaluateAll((all) => all.map((one) => one.className));
+  await closeAndOpen(phone, app);
+  await expect(dots).toHaveAttribute('aria-label', 'Round 3 of 10');
+  expect(await phone.locator('.task').innerText()).toBe(about);
+  expect(await dots.locator('i').evaluateAll((all) => all.map((one) => one.className))).toEqual(marks);
+
+  // A wrong move is not forgotten with it.
+  await phone.getByRole('navigation').getByRole('link', { name: 'Practice' }).tap();
+  await phone.locator('.deck', { hasText: 'Missed checkmates' }).tap();
+  await expect(phone.getByRole('button', { name: 'Hint' })).toBeEnabled();
+  await tapMove(phone, 'h5h7');
+  await expect(phone.locator('.exercise .verdict')).toBeVisible({ timeout: 20_000 });
+  await closeAndOpen(phone, app);
+  await expect(phone.getByRole('button', { name: 'Hint' })).toBeEnabled();
+  await tapMove(phone, 'h5f7');
+  await expect(phone.locator('.exercise h3')).toHaveText('Found it.');
+  await phone.getByRole('button', { name: 'Finish' }).tap();
+  await expect(phone.getByRole('heading', { level: 1 })).toHaveText('0 of 1 at the first try');
+
+  // The exercises that were done before, one after the other.
+  await phone.getByRole('link', { name: 'All practice' }).tap();
+  await phone.locator('.deck', { hasText: 'Blunders' }).tap();
+  await phone.getByRole('button', { name: 'Show me' }).tap();
+  await phone.getByRole('button', { name: 'Finish' }).tap();
+  await phone.getByRole('link', { name: 'All practice' }).tap();
+  await phone.locator('a[href="/practice/done"]').first().tap();
+  await phone.getByRole('link', { name: /^Go through all/ }).tap();
+  await phone.getByRole('button', { name: 'Skip' }).tap();
+  const place = phone.locator('.place');
+  await expect(place).toHaveText(/^2 of/);
+  await closeAndOpen(phone, app);
+  await expect(place).toHaveText(/^2 of/);
+});
+
+test('a tap shows what it is about, and the way back leads there', async ({ app, browser }) => {
+  const [id] = await addReviewed(app, [MISTAKES.mate(), MISTAKES.hang()]);
+  const phone = await connected(app, browser);
+  const go = (to: string) =>
+    phone.evaluate((path) => {
+      history.pushState(null, '', path);
+      dispatchEvent(new PopStateEvent('popstate'));
+    }, to);
+  const board = phone.locator('.table .board').first();
+  /** On this phone the click after a tap says that it came from a mouse, as in Safari. */
+  const tapLikeSafari = (what: string) =>
+    phone.locator(what).first().evaluate((part) => {
+      const { x, y } = part.getBoundingClientRect();
+      const about = { bubbles: true, cancelable: true, composed: true, clientX: x + 4, clientY: y + 4 };
+      for (const type of ['pointerdown', 'pointerup']) part.dispatchEvent(new PointerEvent(type, { ...about, pointerType: 'touch' }));
+      part.dispatchEvent(new PointerEvent('click', { ...about, pointerType: 'mouse' }));
+    });
+
+  // A move in a text is shown on the board, and makes way again with the next tap.
+  await go('/learn/endgames/queen');
+  await phone.getByRole('button', { name: 'Hint' }).tap();
+  const before = await fenOnBoard(phone);
+  await tapLikeSafari('.verdict .move-link');
+  await expect.poll(() => fenOnBoard(phone)).not.toBe(before);
+  await tapLikeSafari('.verdict .move-link');
+  await expect.poll(() => fenOnBoard(phone)).toBe(before);
+
+  // Wherever the page has been scrolled to, the board comes back.
+  await go(`/review/${id}`);
+  const list = phone.locator('.panel .segmented');
+  await list.getByText('Moves', { exact: true }).tap();
+  await phone.evaluate(() => scrollTo(0, document.body.scrollHeight));
+  await expect(board).not.toBeInViewport({ ratio: 0.9 });
+  await phone.locator('.moves button').nth(3).tap();
+  await expect(board).toBeInViewport({ ratio: 0.99 });
+  await phone.evaluate(() => scrollTo(0, document.body.scrollHeight));
+  await list.getByText('Look', { exact: true }).tap();
+  await expect(board).toBeInViewport({ ratio: 0.99 });
+
+  // From one of the pictures at the end the arrow leads back to all of them.
+  await list.getByText('Moments', { exact: true }).tap();
+  await phone.getByRole('button', { name: 'See them as pictures' }).tap();
+  const picture = phone.locator('.closing .small-boards button').first();
+  await picture.tap();
+  await picture.tap();
+  await expect(phone.locator('.exercise')).toBeVisible();
+  await phone.locator('.review-head').getByRole('button', { name: 'Back' }).tap();
+  await expect(phone.locator('.closing')).toBeVisible();
+
+  // Turned on its side, nothing can be swiped out of sight, and a new task is where it can be read.
+  await phone.setViewportSize({ width: 844, height: 390 });
+  for (const path of [`/review/${id}?ply=6`, '/learn/games/opera', '/learn/words', '/board', '/practice/see/free']) {
+    await go(path);
+    await expect(board).toBeVisible();
+    await expect.poll(() => phone.evaluate(() => document.documentElement.scrollHeight - innerHeight), path).toBe(0);
+  }
+  await go(`/review/${id}`);
+  await phone.getByRole('button', { name: 'Try it' }).last().tap();
+  await expect(phone.locator('.panel .exercise .task')).toBeInViewport({ ratio: 0.99 });
+});
+
+test('only a phone with the right code gets in, and one that was removed gets nothing more', async ({ app, page, browser }) => {
+  await door(app, true);
+  const { start } = (await ask(app, 'GET', '/api/phone?setup')) as PhoneStatus;
+  const phone = await newPhone(browser);
+  await phone.goto(at(app, 1));
+  await phone.getByRole('button', { name: 'Or use it here in the browser' }).tap();
+  const code = phone.getByLabel('Code');
+  await code.fill('ABCD EFGH');
+  await phone.getByRole('button', { name: 'Connect' }).tap();
+  await expect(phone.getByRole('alert')).toHaveText('This code is not the one on your Mac.');
+  await expect(code).toHaveValue('ABCD EFGH');
+  await code.fill(`${start!.code.slice(0, 4)} ${start!.code.slice(4)}`.toLowerCase());
+  // It gets in, but then something goes wrong with the copy.
+  await phone.evaluate(() => {
+    const { register } = ServiceWorkerContainer.prototype;
+    ServiceWorkerContainer.prototype.register = function () {
+      ServiceWorkerContainer.prototype.register = register;
+      return Promise.reject(new TypeError('Load failed'));
+    };
+  });
+  await phone.getByRole('button', { name: 'Connect' }).tap();
+  await expect(phone.getByRole('alert')).toHaveText('That did not work. Close Tabiya, open it again and try once more.');
+  await phone.getByRole('button', { name: 'Try again' }).tap();
+  await phone.getByRole('button', { name: 'Start' }).tap({ timeout: 30_000 });
+  await expect(phone.locator('.deck', { hasText: 'Missed checkmates' })).toHaveCount(0);
+
+  // It is one phone still.
+  await page.goto('/settings');
+  await expect(page.locator('.learned li')).toHaveCount(1);
+  await page.getByRole('button', { name: 'Remove this iPhone' }).click();
+  await page.getByRole('dialog').getByRole('button', { name: 'Remove', exact: true }).click();
+  await expect(page.locator('.learned li')).toHaveCount(0);
+  await phone.locator('.sync-line').tap();
+  await expect(phone.locator('.sync-line')).toHaveText('Not connected to your Mac any more');
+  // Nothing is lost there, and the code that the Mac shows brings it back.
+  await expect(phone.locator('.today')).toBeVisible();
+  await phone.getByRole('link', { name: 'Settings' }).tap();
+  await expect(phone.getByText('Not connected any more')).toBeVisible();
+  await addReviewed(app, [MISTAKES.mate()]);
+  await code.fill(start!.code);
+  await phone.getByRole('button', { name: 'Connect' }).tap();
+  await expect(phone.getByText('Your Mac has everything you did here')).toBeVisible({ timeout: 30_000 });
+  // What is new on the Mac is there at once.
+  await phone.getByRole('navigation').getByRole('link', { name: 'Practice' }).tap();
+  await expect(phone.locator('.deck', { hasText: 'Missed checkmates' })).toBeVisible();
+  await expect(page.locator('.learned li')).toContainText('Synced today at', { timeout: 20_000 });
+});
+
+test('no page on the phone leads to something that only the Mac can do', async ({ app, browser }) => {
+  const [id] = await addReviewed(app, [MISTAKES.mate(), MISTAKES.trick(), MISTAKES.hang()]);
+  const phone = await connected(app, browser);
+  const problems: string[] = [];
+  phone.on('pageerror', (error) => problems.push(error.message));
+  await door(app, false);
+  const pages = [
+    '/', '/practice/done', '/practice/openings', '/practice/blunder', '/practice/missed-mate', '/practice/fork', '/practice/see/free', '/practice/see/square',
+    '/learn', '/learn/games', '/learn/games/opera', '/learn/moves', '/learn/moves/opera', '/learn/mates', '/learn/endgames', '/learn/endgames/queen', '/learn/videos',
+    '/learn/words', '/games', `/review/${id}`, `/review/${id}?ply=7`, '/you', '/board', '/settings',
+    // Not on the phone, so there is something else instead.
+    '/play', '/rivals', '/learn/tournaments',
+  ];
+  for (const path of pages) {
+    await phone.evaluate((to) => {
+      history.pushState(null, '', to);
+      dispatchEvent(new PopStateEvent('popstate'));
+    }, path);
+    await phone.waitForTimeout(250);
+    const main = phone.locator('main');
+    await expect(main.getByRole('heading').first(), path).toBeVisible();
+    await expect(main.getByRole('alert'), path).toHaveCount(0);
+    const { links, words, wide } = await phone.evaluate(() => ({
+      links: [...document.querySelectorAll('main a[href]')].map((link) => link.getAttribute('href')!),
+      words: document.querySelector<HTMLElement>('main')!.innerText,
+      wide: document.documentElement.scrollWidth > innerWidth,
+    }));
+    expect(wide, `${path} is too wide`).toBe(false);
+    for (const link of links) expect(link, path).toMatch(/^(\/$|\/(practice|games|you|board|settings|review\/)|\/learn($|\?|\/(games|moves|mates|endgames|videos|words))|https:\/\/www\.youtube\.com\/)/);
+    expect(words, path).not.toMatch(/\b(click|coach|import|rematch|play on)\b/i);
+  }
+  expect(problems).toEqual([]);
+});

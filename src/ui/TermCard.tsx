@@ -35,6 +35,12 @@ export function TermCard() {
 
   useEffect(() => {
     if (!pointed) return;
+    const { x, y } = pointed.word.getBoundingClientRect();
+    // The word moves away from under its card. A list that scrolls somewhere else does not matter.
+    const onScroll = () => {
+      const now = pointed.word.getBoundingClientRect();
+      if (Math.hypot(now.x - x, now.y - y) > GAP) stopPointing();
+    };
     const onKey = (event: KeyboardEvent) => {
       if (event.key !== 'Escape') return;
       // Only the card closes, and not the page or the dialog under it as well.
@@ -42,11 +48,10 @@ export function TermCard() {
       event.stopPropagation();
       stopPointing();
     };
-    // The word moves away from under its card.
-    addEventListener('scroll', stopPointing, true);
+    addEventListener('scroll', onScroll, true);
     addEventListener('keydown', onKey, true);
     return () => {
-      removeEventListener('scroll', stopPointing, true);
+      removeEventListener('scroll', onScroll, true);
       removeEventListener('keydown', onKey, true);
     };
   }, [pointed]);

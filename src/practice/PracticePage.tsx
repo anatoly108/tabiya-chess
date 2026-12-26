@@ -1,16 +1,19 @@
 import { ArrowRight, CalendarCheck, Check, Crosshair, Grid2x2, Hand, HandCoins, History, RotateCcw, Route, ShieldAlert, ShieldQuestion, Target, Trophy } from 'lucide-react';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import type { Mistake } from '../../shared/types.ts';
+import { PHONE } from '../phone/here.ts';
+import { SyncLine } from '../phone/SyncLine.tsx';
 import { useGames, useLibrary } from '../state/library.ts';
 import { useSettings } from '../state/settings.ts';
 import { Link, Segmented } from '../ui/bits.tsx';
 import { LABELS } from '../ui/labels.tsx';
+import { byFinger } from '../ui/touch.ts';
 import { CardSession } from './CardSession.tsx';
 import { DonePage } from './DonePage.tsx';
 import { HeartPage, HeartSection } from './HeartPage.tsx';
 import { KINDS, dealCards, due, inReach } from './cards.ts';
 import { PATTERNS, patternById } from './patterns.ts';
-import { START, keepDeck, keepToday, leftDeck, readToday, type Dealt } from './today.ts';
+import { START, keepDeck, keepToday, leftDeck, leftToday, moreToday, newToday, useToday, type Dealt, type Progress } from './today.ts';
 import { MATES } from '../data/mates.ts';
 import { DRILLS, type DrillId } from './vision.ts';
 import { VisionPage } from './VisionPage.tsx';
@@ -40,13 +43,14 @@ function Decks() {
   const mistakes = found.filter((m) => inReach(m, mateLimit));
   const longer = found.length - mistakes.length;
   const waiting = due(mistakes).length;
-  const [today] = useState(readToday);
-  const left = today ? today.cards.length - today.index : 0;
+  const today = useToday();
+  const left = today ? today.cards.filter((_, i) => i >= today.index && typeof today.results[i] !== 'boolean').length : 0;
 
   return (
     <div className="page">
       <header className="page-head">
         <h1>Practice</h1>
+        {PHONE && <SyncLine />}
       </header>
 
       <Link to="/practice/today" className={`today${today && !left ? ' done' : ''}`}>
@@ -124,7 +128,9 @@ function Decks() {
         )}
         {loaded && !found.length && (
           <p className="hint">
-            {games.some((game) => !game.reviewed && queue.includes(game.id)) ? (
+            {PHONE ? (
+              'Mistakes from your own games turn into exercises on your Mac, and come here the next time the two sync.'
+            ) : games.some((game) => !game.reviewed && queue.includes(game.id)) ? (
               'Your games are being analysed. Positions to practise appear here as they are found.'
             ) : games.some((game) => game.side && game.reviewed) ? (
               'There was no big mistake of yours to practise so far.'
@@ -200,17 +206,15 @@ function Session({ deck }: { deck: string }) {
   const daily = deck === 'today';
   /** Mistakes of one kind, chosen on the page about the user's own chess. */
   const habit = habitDeck(deck);
+  const today = useToday();
+  /** Whether something has been tried in the exercise on the board. */
+  const begun = useRef(false);
 
   useEffect(() => {
     if (!loaded) return;
     let live = true;
-    const left = leftDeck(deck);
+    const left = leftDeck(deck) ?? (deck === 'today' ? leftToday() : null);
     if (left) return setDealt(left);
-    const kept = deck === 'today' ? readToday() : null;
-    if (kept && kept.index < kept.cards.length) {
-      const { cards, ...progress } = kept;
-      return setDealt({ cards, progress, again: 0 });
-    }
     const chosen = habitDeck(deck);
     const deal = async () => {
       const report = chosen || deck === 'today' ? await readYou().catch(() => null) : null;
@@ -219,22 +223,38 @@ function Session({ deck }: { deck: string }) {
       if (chosen) return dealHabit(chosen, report, mistakes, done, longest);
       return dealCards(deck, mistakes, new Set(report?.focus ? toFix(report, report.focus, mistakes, longest).map(({ id }) => id) : []));
     };
-    void deal().then((cards) => live && setDealt({ cards, progress: START, again: 0 }));
+    void deal().then((cards) => live && setDealt(deck === 'today' ? newToday(cards) : { cards, progress: START, again: 0 }));
     return () => {
       live = false;
     };
   }, [deck, loaded, round]);
 
+  // While they are open here, the ten of the day may go on on the phone. This page goes along, but nobody
+  // is taken away from an exercise that they have begun.
+  useEffect(() => {
+    if (!daily || !dealt || dealt.again || begun.current || !dealt.cards[dealt.progress.index]) return;
+    const more = moreToday(dealt);
+    if (more) setDealt(more);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [today]);
+
   /** The checkmate patterns are taught on a page of their own. */
   const taught = MATES.some((m) => m.id === deck);
   if (!dealt) return <div className="page" aria-busy="true" />;
-  const { cards, progress: begin, again } = dealt;
+  const { cards, progress, again } = dealt;
+  const go = (to: Progress) => {
+    const now = { ...dealt, progress: to };
+    if (!daily || again) keepDeck(deck, now);
+    const stands = daily && !again ? keepToday(now) : now;
+    setDealt(to.index === progress.index ? now : stands);
+  };
   return (
     <CardSession
       key={`${round} ${again}`}
       cards={cards}
-      begin={begin}
-      onProgress={(progress) => (daily && !again ? keepToday({ ...progress, cards }) : keepDeck(deck, { cards, progress, again }))}
+      progress={progress}
+      onProgress={go}
+      begun={begun}
       again={again > 0}
       title={habit ? deckName(habit) : daily ? 'Today’s ten' : (KINDS.find((k) => k.kind === deck)?.name ?? patternById(deck)?.name ?? 'Practice')}
       back={habit ? '/you' : taught ? `/learn/mates/${deck}` : '/practice'}
@@ -242,10 +262,10 @@ function Session({ deck }: { deck: string }) {
         <div className="page finished">
           <Trophy aria-hidden />
           <h1>{cards.length ? `${right} of ${cards.length} at the first try` : 'Nothing to practise here'}</h1>
-          <p>{!cards.length ? 'Import some games, or pick a pattern instead.' : !cards.some((c) => c.from === 'game') ? 'The ones you missed stay in the deck until you solve them.' : right === cards.length ? 'Your own positions come back later, to make sure they stick.' : 'The ones you missed will come back sooner.'}</p>
+          <p>{!cards.length ? 'Pick a pattern instead.' : !cards.some((c) => c.from === 'game') ? 'The ones you missed stay in the deck until you solve them.' : right === cards.length ? 'Your own positions come back later, to make sure they stick.' : 'The ones you missed will come back sooner.'}</p>
           <div className="row">
             {missed.length > 0 && (
-              <button className="button primary" autoFocus onClick={() => setDealt({ cards: missed, progress: START, again: again + 1 })}>
+              <button className="button primary" autoFocus={!byFinger()} onClick={() => setDealt({ cards: missed, progress: START, again: again + 1 })}>
                 <RotateCcw aria-hidden /> {missed.length === 1 ? 'The one I missed' : `The ${missed.length} I missed`}
               </button>
             )}

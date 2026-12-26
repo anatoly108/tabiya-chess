@@ -73,7 +73,7 @@ export function DonePage() {
     const query = new URLSearchParams({ ...(filter === 'all' ? {} : { show: filter }), ...(play ? { play } : {}) }).toString();
     return `/practice/done${query && `?${query}`}`;
   };
-  if (playing) return <Replay items={visible} first={playing} back={url()} />;
+  if (playing) return <Replay items={visible} first={playing} url={url} />;
 
   const kinds = FILTERS.filter(({ value }) => value === 'all' || items.some((item) => groupOf(item) === value));
   const days = Map.groupBy(visible, (item) => (item.at === null ? 'Earlier' : dayName(item.at)));
@@ -129,27 +129,29 @@ function Tile({ item, to }: { item: Item; to: string }) {
   );
 }
 
-/** Plays the exercises of the list one after the other, starting with the one that was picked. */
-function Replay({ items, first, back }: { items: Item[]; first: string; back: string }) {
+/** Plays the exercises of the list one after the other, starting with the one that was picked. `url` is the address of one of them, or of the list. */
+function Replay({ items, first, url }: { items: Item[]; first: string; url: (key?: string) => string }) {
   // Finishing one moves it to the top of the list, which must not shuffle the ones still to come.
   const [list] = useState(items);
   const [index, setIndex] = useState(() => Math.max(0, list.findIndex((item) => item.key === first)));
   const item = list[index];
-  useEffect(() => {
-    if (!item) navigate(back, { replace: true });
-  }, [item, back]);
+  // The address says which one it is, so that the user finds it again after a look at the game.
+  const go = (to: number) => {
+    setIndex(to);
+    navigate(url(list[to]?.key), { replace: true });
+  };
   if (!item) return null;
   return (
     <CardView
       key={item.key}
       card={item.card}
       title={titleOf(item.card)}
-      back={back}
+      back={url()}
       place={<p className="place">{index + 1} of {list.length}</p>}
       last={index + 1 === list.length}
       replay
-      onNext={() => setIndex(index + 1)}
-      onPrevious={index ? () => setIndex(index - 1) : undefined}
+      onNext={() => go(index + 1)}
+      onPrevious={index ? () => go(index - 1) : undefined}
     />
   );
 }

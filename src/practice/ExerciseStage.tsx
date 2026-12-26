@@ -8,6 +8,7 @@ import { CoachPanel } from '../coach/CoachPanel.tsx';
 import { contextKey, type CoachContext } from '../coach/facts.ts';
 import { LookCard } from '../look/LookCard.tsx';
 import { WhyMate } from '../look/WhyMate.tsx';
+import { PHONE } from '../phone/here.ts';
 import { Board } from '../ui/Board.tsx';
 import { Link, useKeys } from '../ui/bits.tsx';
 import { usePointed } from '../ui/MoveName.tsx';
@@ -110,7 +111,7 @@ export function ExerciseStage({
         {place}
         <div className="panel-scroll">
           {!state && waiting}
-          {state && <ExerciseCard state={state} task={task} by={by} about={about} onAsk={asked || !context ? undefined : () => setAsking(state.exercise.id)} after={after} />}
+          {state && <ExerciseCard state={state} task={task} by={by} about={about} onAsk={PHONE || asked || !context ? undefined : () => setAsking(state.exercise.id)} after={after} />}
           {looking && state ? (
             <LookCard fen={state.fen} user={side} last={lastOf(state)} quiet={!over} />
           ) : (

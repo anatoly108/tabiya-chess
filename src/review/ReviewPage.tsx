@@ -15,6 +15,7 @@ import { ImportBox } from '../games/ImportBox.tsx';
 import { outcome, resultOf } from '../games/outcome.ts';
 import { LookCard } from '../look/LookCard.tsx';
 import { WhyMate } from '../look/WhyMate.tsx';
+import { PHONE, viewsHere } from '../phone/here.ts';
 import { useBook } from '../play/SetupView.tsx';
 import { ExerciseCard } from '../practice/ExerciseCard.tsx';
 import { drawExercise } from '../practice/drawExercise.ts';
@@ -24,13 +25,14 @@ import { PlayOn } from '../rivals/PlayOn.tsx';
 import { opponentsIn } from '../rivals/met.ts';
 import { api } from '../state/api.ts';
 import { useGames, useLibrary } from '../state/library.ts';
-import { navigate, useReturn, useRoute } from '../state/router.ts';
+import { cameFrom, navigate, useReturn, useRoute } from '../state/router.ts';
 import { useSettings } from '../state/settings.ts';
 import { Board, type Badge, type Shape } from '../ui/Board.tsx';
 import { Link, Segmented, copyText, dayOf, dayWithin, pgnFileName, saveFile, toast, useKeys } from '../ui/bits.tsx';
 import { Glyph, LABELS, isError } from '../ui/labels.tsx';
 import { MoveButton, MoveName, Say, Term, stopPointing, usePointed } from '../ui/MoveName.tsx';
 import { EvalBar, EvalGraph, MoveList, PlayerStrip, StepButtons } from '../ui/table.tsx';
+import { showTask } from '../ui/touch.ts';
 import { TRIED, talkAbout, useWalk } from '../ui/useWalk.ts';
 import { count } from '../words.ts';
 import { finished, type Label, type Review } from './analyse.ts';
@@ -230,11 +232,11 @@ function ReviewBoard({ game, line }: { game: StoredGame; line: GameLine }) {
     const target = direction === 1 ? errors.find((p) => p > here) : errors.findLast((p) => p < here);
     if (target !== undefined) goMain(target + 1);
   };
-  /** The position before a mistake, to do better. On a phone the board is further up. */
+  /** The position before a mistake, to do better. */
   const tryAt = (at: number) => {
     goMain(at + 1);
     setTrying(at);
-    document.querySelector('.board')?.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+    showTask();
   };
   /** The end of the review, where every moment is a picture. */
   const showPictures = (at: number) => {
@@ -372,13 +374,13 @@ function ReviewBoard({ game, line }: { game: StoredGame; line: GameLine }) {
     <PlayerStrip
       color={color}
       name={game[color]}
-      detail={review && <Term id="accuracy">{Math.round(review.accuracy[color])}% accuracy</Term>}
+      detail={review && <Term id="accuracy">{Math.round(review.accuracy[color])}%<span className="in-full"> accuracy</span></Term>}
       fen={boardFen}
       active={!attempt && turnOf(boardFen) === color}
       clock={clockAt(shownLine, seenPly, color)}
     />
   );
-  const rival = opponentsIn([{ ...game, side }])[0]?.name ?? null;
+  const rival = PHONE ? null : (opponentsIn([{ ...game, side }])[0]?.name ?? null);
 
   return (
     <div className="stage review">
@@ -401,13 +403,24 @@ function ReviewBoard({ game, line }: { game: StoredGame; line: GameLine }) {
 
       <aside className="panel">
         <header className="review-head">
-          <Link to="/games" className="icon-button"><ArrowLeft aria-label="All games" /></Link>
+          {PHONE ? (
+            // There is no button of a browser there to go back with.
+            <button className="icon-button" onClick={() => (pictured ? back() : navigate(cameFrom() ?? '/games'))}><ArrowLeft aria-label="Back" /></button>
+          ) : (
+            <Link to="/games" className="icon-button"><ArrowLeft aria-label="All games" /></Link>
+          )}
           <div>
             <h1>{game.white} vs {game.black}</h1>
             <small>{[resultOf({ ...game, side }), dayWithin(game.playedOn), opening?.name].filter(Boolean).join(', ')}</small>
           </div>
-          <button className="icon-button" title="Copy PGN" aria-label="Copy PGN" onClick={() => void copyText(game.pgn, 'PGN copied')}><Copy /></button>
-          <button className="icon-button" title="Save PGN file" aria-label="Save PGN file" onClick={() => saveFile(pgnFileName(game.white, game.black, game.playedOn), game.pgn)}><Download /></button>
+          {PHONE ? (
+            <button className="icon-button" onClick={() => setFlipped(!flipped)}><ArrowLeftRight aria-label="Turn the board" /></button>
+          ) : (
+            <>
+              <button className="icon-button" title="Copy PGN" aria-label="Copy PGN" onClick={() => void copyText(game.pgn, 'PGN copied')}><Copy /></button>
+              <button className="icon-button" title="Save PGN file" aria-label="Save PGN file" onClick={() => saveFile(pgnFileName(game.white, game.black, game.playedOn), game.pgn)}><Download /></button>
+            </>
+          )}
         </header>
 
         {review ? <EvalGraph review={review} line={line} ply={trying ?? (variation ? Math.min(ply, variation.base) : ply)} onSelect={goMain} side={side} /> : <Progress id={game.id} />}
@@ -416,7 +429,7 @@ function ReviewBoard({ game, line }: { game: StoredGame; line: GameLine }) {
           <ExerciseCard
             state={attempt}
             task={<TryTask review={review!} line={line} ply={trying!} longest={longest} mine={side === null || turnOf(fenAt(line, trying!)) === side} />}
-            onAsk={why}
+            onAsk={PHONE ? undefined : why}
             after={
               <button className="button primary" onClick={next}>
                 {pictured ? <><LayoutGrid aria-hidden /> Back to the pictures</> : nextError === undefined ? <><Check aria-hidden /> That was the last one</> : <>Next moment <ArrowRight aria-hidden /></>}
@@ -424,7 +437,7 @@ function ReviewBoard({ game, line }: { game: StoredGame; line: GameLine }) {
             }
           />
         ) : ended ? null : variation ? (
-          <VariationCard walk={walk} live={live} onBack={back} onPlayOn={() => setPlayingOn(true)} />
+          <VariationCard walk={walk} live={live} onBack={back} onPlayOn={PHONE ? undefined : () => setPlayingOn(true)} />
         ) : move && lastPly ? (
           <div className={`card verdict-card${isError(move.label) ? ' error' : ''}`} style={{ '--tone': LABELS[move.label].tone } as React.CSSProperties}>
             <h3><Glyph label={move.label} /> <MoveName move={{ fen: fenAt(line, ply - 1), uci: lastPly.uci, kind: isError(move.label) ? 'played' : 'best' }}>{moveLabel(line, ply - 1)}{lastPly.san}</MoveName> <span><Term id={`label-${move.label}`}>{LABELS[move.label].name}</Term></span></h3>
@@ -436,7 +449,7 @@ function ReviewBoard({ game, line }: { game: StoredGame; line: GameLine }) {
                   <button className="button" aria-pressed={showBest} onClick={() => setShowBest(!showBest)}>{showBest ? 'Hide' : 'Show best'}</button>
                 </>
               )}
-              <button className="button" onClick={why}><MessageCircleQuestion aria-hidden /> Why?</button>
+              {!PHONE && <button className="button" onClick={why}><MessageCircleQuestion aria-hidden /> Why?</button>}
               {tab !== 'look' && <WhyMate key={fen} fen={fen} user={side} />}
             </div>
           </div>
@@ -446,13 +459,13 @@ function ReviewBoard({ game, line }: { game: StoredGame; line: GameLine }) {
           label="View"
           value={tab}
           onChange={(value) => { setTab(value); setAutoAsk(false); stopPointing(); }}
-          options={[
+          options={viewsHere([
             { value: 'moments', label: 'Moments' },
             { value: 'moves', label: 'Moves' },
             { value: 'choices', label: 'Choices' },
             { value: 'look', label: 'Look' },
             { value: 'ask', label: 'Coach' },
-          ]}
+          ])}
         />}
         {ended ? (
           <div className="panel-scroll">
@@ -487,7 +500,7 @@ function ReviewBoard({ game, line }: { game: StoredGame; line: GameLine }) {
           </div>
         ) : (
           <div className="panel-scroll">
-            {side === null && <WhoAreYou game={game} />}
+            {side === null && !PHONE && <WhoAreYou game={game} />}
             {review && (
               <Moments
                 line={line}
@@ -510,15 +523,17 @@ function ReviewBoard({ game, line }: { game: StoredGame; line: GameLine }) {
                 <ArrowRight aria-hidden />
               </Link>
             )}
-            {side && review && <SideNote game={game} side={side} />}
+            {side && review && !PHONE && <SideNote game={game} side={side} />}
           </div>
         )}
         <div className="panel-foot tools">
           <StepButtons ply={ply} last={shownLine.plies.length} onStep={go} />
-          <div className="tool-row">
-            <button onClick={() => setPlayingOn(true)} disabled={!!attempt || finished(fen) !== null}><Swords aria-hidden />Play on</button>
-            <button onClick={() => setFlipped(!flipped)}><ArrowLeftRight aria-hidden />Turn</button>
-          </div>
+          {!PHONE && (
+            <div className="tool-row">
+              <button onClick={() => setPlayingOn(true)} disabled={!!attempt || finished(fen) !== null}><Swords aria-hidden />Play on</button>
+              <button onClick={() => setFlipped(!flipped)}><ArrowLeftRight aria-hidden />Turn</button>
+            </div>
+          )}
         </div>
       </aside>
       {playingOn && (
@@ -536,6 +551,7 @@ function ReviewBoard({ game, line }: { game: StoredGame; line: GameLine }) {
 function Progress({ id }: { id: string }) {
   const { current, queue, failed, analyseNow } = useLibrary();
   const mine = current?.id === id;
+  if (PHONE) return <p className="analysing">Your Mac has not gone through this game yet.</p>;
   if (failed[id])
     return (
       <div className="card bad">

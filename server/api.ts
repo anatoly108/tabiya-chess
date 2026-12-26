@@ -2,6 +2,7 @@ import { Hono } from 'hono';
 import { HTTPException } from 'hono/http-exception';
 import { streamSSE } from 'hono/streaming';
 import { z } from 'zod';
+import { PROGRESS, further, type DayOfTen } from '../shared/changes.ts';
 import type { CoachErrorCode, NewGame, ReviewUpdate, SavedGame } from '../shared/types.ts';
 import { ask } from './chatgpt/ask.ts';
 import { CALLBACK_PATH, beginSignIn, finishSignIn } from './chatgpt/auth.ts';
@@ -11,6 +12,7 @@ import { gamesOf, monthsOf } from './chesscom.ts';
 import type { Database } from './db.ts';
 import { maia } from './engines.ts';
 import { findTournaments, roundPgn, tournament, tournaments } from './lichess.ts';
+import type { PhoneAccess } from './phone/access.ts';
 
 const LOOPBACK = new Set(['127.0.0.1', 'localhost']);
 
@@ -64,6 +66,11 @@ const savedGame = z.object({
   }),
   session: z.record(z.string(), z.unknown()),
 });
+const at = z.number().int().nonnegative();
+const memoryChange = z.discriminatedUnion('type', [
+  z.object({ type: z.literal('progress'), key: z.enum(PROGRESS), entries: z.record(z.string().min(1).max(300), z.record(z.string(), z.unknown()).nullable()), at }),
+  z.object({ type: z.literal('settings'), values: z.record(z.string().max(100), z.unknown()), at }),
+]);
 const coachRequest = z.object({
   instructions: z.string().max(40_000),
   messages: z
@@ -81,7 +88,8 @@ const HTTP_STATUS: Record<CoachErrorCode, 401 | 403 | 429 | 400 | 503> = {
   unavailable: 503,
 };
 
-export function createApi(db: Database, port: number) {
+/** `afresh` lets the server begin again, where somebody is there to start it. */
+export function createApi(db: Database, port: number, phone?: PhoneAccess, afresh?: () => void) {
   const api = new Hono();
 
   // The server holds the user's ChatGPT session, so other websites must not be able to use it:
@@ -182,9 +190,44 @@ export function createApi(db: Database, port: number) {
 
   // ---- Settings and progress ---------------------------------------------------------------
   api.get('/api/memory', (c) => c.json(db.readMemory()));
-  api.put('/api/memory/:key', async (c) => {
-    db.writeMemory(z.string().max(100).parse(c.req.param('key')), await c.req.json());
+  // Only what is different comes here, as a phone or another window may have changed the rest a moment ago.
+  api.patch('/api/memory', async (c) => {
+    db.changeMemory(memoryChange.parse(await c.req.json()));
     return c.json({ ok: true });
+  });
+  /** A page that is open asks now and then whether a phone has brought something. */
+  api.get('/api/brought', (c) => c.json({ at: db.brought }));
+  api.put('/api/memory/:key', async (c) => {
+    const key = z.string().max(100).parse(c.req.param('key'));
+    const value: unknown = await c.req.json();
+    // A window from this morning does not undo what was done on the phone since.
+    db.writeMemory(key, key === 'today' ? further(db.readMemory()[key] as DayOfTen | undefined, value as DayOfTen) : value);
+    return c.json({ ok: true });
+  });
+
+  // ---- The app on a phone --------------------------------------------------------------------
+  // What the phone itself asks for comes in at another door: see phone/site.ts.
+  if (phone) {
+    const answer = async (setup: boolean) => await phone.status(setup);
+    api.get('/api/phone', async (c) => c.json(await answer(c.req.query('setup') !== undefined)));
+    api.put('/api/phone', async (c) => {
+      const { on, atLogin } = z.object({ on: z.boolean().optional(), atLogin: z.boolean().optional() }).parse(await c.req.json());
+      if (on !== undefined) await phone.turn(on);
+      if (atLogin !== undefined) phone.atLogin(atLogin);
+      return c.json(await answer(false));
+    });
+    api.delete('/api/phone/:id', async (c) => {
+      phone.forget(z.coerce.number().int().parse(c.req.param('id')));
+      return c.json(await answer(false));
+    });
+  }
+
+  // ---- The server itself ---------------------------------------------------------------------
+  // It can run for weeks. When its files are newer than itself, `npm start` asks it to begin again.
+  api.get('/api/server', (c) => c.json({ since: Math.floor(performance.timeOrigin) }));
+  api.post('/api/server/afresh', (c) => {
+    if (afresh) setTimeout(afresh, 50);
+    return c.json({ ok: afresh !== undefined });
   });
 
   // ---- Coach -------------------------------------------------------------------------------

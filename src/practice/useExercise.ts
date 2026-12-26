@@ -45,16 +45,20 @@ const [REPLY, LOOK] = [420, 1700];
 /**
  * Runs one exercise. `onDone` is called once, however often it is played again after that.
  * `other` is whether the user went another good way than the solution. With `ended`, it begins as it
- * was left the last time.
+ * was left the last time, and `slipped` is whether it has gone wrong before.
  */
-export function useExercise(exercise: Exercise | null, onDone?: (outcome: Outcome, other: boolean, ended: Ended) => void, ended?: Ended | null): ExerciseState | null {
+export function useExercise(
+  exercise: Exercise | null,
+  onDone?: (outcome: Outcome, other: boolean, ended: Ended) => void,
+  { ended, slipped = false }: { ended?: Ended | null | undefined; slipped?: boolean } = {},
+): ExerciseState | null {
   const start = useMemo(() => (exercise ? newLine(exercise.fen) : null), [exercise]);
   const opened = start && ended ? extend(start, ended.moves) : start;
   const [line, setLine] = useState(opened);
   const [status, setStatus] = useState<ExerciseState['status']>(ended?.how ?? (exercise?.lead ? 'leading' : 'your-turn'));
   const [wrong, setWrong] = useState<ExerciseState['wrong']>(null);
   const [hint, setHint] = useState<0 | 1 | 2>(0);
-  const [clean, setClean] = useState(ended?.clean ?? true);
+  const [clean, setClean] = useState(ended?.clean ?? !slipped);
   const [left, setLeft] = useState<number | null>(ended?.left ?? null);
   /** The moves expected from the start, which change when the user goes another way. */
   const [plan, setPlan] = useState<string[]>(exercise?.solution ?? []);
@@ -80,7 +84,7 @@ export function useExercise(exercise: Exercise | null, onDone?: (outcome: Outcom
     setLine(opened);
     setLeft(ended?.left ?? null);
     setStatus(ended?.how ?? (exercise?.lead ? 'leading' : 'your-turn'));
-    setClean(ended?.clean ?? true);
+    setClean(ended?.clean ?? !slipped);
   }
 
   useEffect(() => {

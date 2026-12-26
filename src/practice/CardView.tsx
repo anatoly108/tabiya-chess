@@ -1,10 +1,11 @@
 import { ArrowRight, ChevronLeft, Lightbulb, Sparkles } from 'lucide-react';
-import { useEffect, useMemo, useState, type ReactNode } from 'react';
+import { useEffect, useMemo, useState, type ReactNode, type RefObject } from 'react';
 import type { Mistake } from '../../shared/types.ts';
 import { inWords, opposite, turnOf } from '../chess/core.ts';
 import { fenAt } from '../chess/game.ts';
 import { importPgn } from '../chess/pgn.ts';
 import type { CoachContext } from '../coach/facts.ts';
+import { PHONE } from '../phone/here.ts';
 import type { Review } from '../review/analyse.ts';
 import { sentences, whatWentWrong } from '../review/explain.ts';
 import { api } from '../state/api.ts';
@@ -12,6 +13,7 @@ import { useGames, useLibrary } from '../state/library.ts';
 import { useSettings } from '../state/settings.ts';
 import { Link, dayWithin } from '../ui/bits.tsx';
 import { MoveName, Say, type Said } from '../ui/MoveName.tsx';
+import { byFinger } from '../ui/touch.ts';
 import { ExerciseStage } from './ExerciseStage.tsx';
 import { patternOf, positionOf, type Card, type EventMoment } from './cards.ts';
 import { mistakeExercise, type Exercise } from './exercise.ts';
@@ -27,6 +29,9 @@ export function CardView({
   last,
   replay,
   ended,
+  slipped = false,
+  begun,
+  onSlip,
   onResult,
   onNext,
   onPrevious,
@@ -42,6 +47,12 @@ export function CardView({
   replay: boolean;
   /** How it ended the last time, when the user comes back to it. */
   ended?: Ended | null | undefined;
+  /** It was left after a wrong move or a hint, so it is not the first try any more. */
+  slipped?: boolean | undefined;
+  /** Told whether something has been tried already. */
+  begun?: RefObject<boolean> | undefined;
+  /** At the first wrong move or hint. */
+  onSlip?: (() => void) | undefined;
   onResult?: (clean: boolean, ended: Ended) => void;
   onNext: () => void;
   onPrevious?: (() => void) | undefined;
@@ -88,9 +99,20 @@ export function CardView({
     if (replay) return;
     if (card.from === 'game') void attempt(card.mistake.id, clean).catch(() => undefined);
     else if (card.from === 'pattern') recordPattern(card.pattern, card.puzzle[0], clean);
-  }, ended);
+  }, { ended, slipped });
 
   const over = state?.status === 'solved' || state?.status === 'revealed';
+  const slip = !!state && !state.clean && !over && !slipped;
+  useEffect(() => {
+    if (slip) onSlip?.();
+    // It is told once, whoever listens.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [slip]);
+  const tried = !!state && (over || !state.clean || state.line.plies.length > 0);
+  useEffect(() => {
+    if (begun) begun.current = tried;
+  }, [begun, tried]);
+
   const start = positionOf(card);
   const side = turnOf(start);
   const pattern = patternOf(card);
@@ -122,7 +144,7 @@ export function CardView({
       by={moment && !own ? moverOf(moment) : undefined}
       context={context}
       onNext={onNext}
-      after={<button className="button primary" onClick={onNext} autoFocus>{last ? 'Finish' : 'Next'} <ArrowRight aria-hidden /></button>}
+      after={<button className="button primary" onClick={onNext} autoFocus={!byFinger()}>{last ? 'Finish' : 'Next'} <ArrowRight aria-hidden /></button>}
       extra={
         <>
           {wrong.length > 0 && card.from === 'game' && (
@@ -140,7 +162,7 @@ export function CardView({
               </p>
             </div>
           )}
-          {moment && <Link className="text-link" to={moment.to}>See it in the game</Link>}
+          {moment && (own || !PHONE) && <Link className="text-link" to={moment.to}>See it in the game</Link>}
           {pattern && <p className="pattern-idea"><Sparkles aria-hidden /><span><strong>{pattern.name}.</strong> <Say said={pattern.idea} /></span></p>}
         </>
       }

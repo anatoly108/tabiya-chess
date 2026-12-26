@@ -8,6 +8,7 @@ import { balance } from '../chess/trades.ts';
 import { withTerms, type TermRef } from '../data/terms.ts';
 import type { ArrowKind, Shape } from './Board.tsx';
 import { letGo } from './letGo.ts';
+import { byFinger, showBoard } from './touch.ts';
 
 /** A move and the position it is played in. `shapes` are more lines to draw once it has been played. */
 export type MoveRef = { fen: string; uci: string; kind?: ArrowKind | undefined; shapes?: Shape[] };
@@ -142,8 +143,6 @@ function useShowing(what: () => Partial<Pointed>[], key: string, pause = PAUSE) 
 
 type Showing = ReturnType<typeof useShowing>;
 
-const byFinger = (event: MouseEvent) => (event.nativeEvent as globalThis.PointerEvent).pointerType === 'touch';
-
 /** A finger cannot rest on something: what it tapped stays shown until it taps something else. */
 function pin({ show, hide }: Showing, name: HTMLElement) {
   show();
@@ -157,14 +156,14 @@ function pin({ show, hide }: Showing, name: HTMLElement) {
 
 /** A click or a tap shows it, and with a finger the next tap ends that. */
 function toggle(showing: Showing, event: MouseEvent<HTMLElement>) {
-  if (!byFinger(event)) {
+  if (!byFinger()) {
     // Enter goes on with what the page is about, instead of showing this once more.
     letGo(event);
     return showing.show();
   }
   if (showing.shown()) return showing.hide();
   pin(showing, event.currentTarget);
-  if (!usePointed.getState().term) document.querySelector('.board')?.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+  if (!usePointed.getState().term) showBoard();
 }
 
 const usePointing = ({ fen, uci, kind = 'idea', shapes = [] }: MoveRef) =>
@@ -246,7 +245,7 @@ export function MoveButton({ move, still = false, twice = false, onClick, ...but
   return (
     <button
       {...(still ? {} : showing.handlers)}
-      onClick={(event) => (twice && byFinger(event) && !showing.shown() ? pin(showing, event.currentTarget) : onClick?.(event))}
+      onClick={(event) => (twice && byFinger() && !showing.shown() ? pin(showing, event.currentTarget) : onClick?.(event))}
       {...button}
     />
   );

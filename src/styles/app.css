@@ -187,7 +187,7 @@ input[type='range']::-moz-range-thumb { width: 0.9rem; height: 0.9rem; border-ra
 .table-in.alone { --side: round(down, min(100cqw, 100cqh), 8px); }
 .table-in.with-bar { --side: round(down, min(100cqw - 1.85rem, 100cqh - 6.25rem), 8px); width: auto; grid-template-columns: 1.35rem var(--side); }
 .with-bar > .player { grid-column: 2; }
-.panel { display: flex; flex-direction: column; min-height: 0; background: var(--panel); border-radius: 0.875rem; overflow: hidden; }
+.panel { position: relative; display: flex; flex-direction: column; min-height: 0; background: var(--panel); border-radius: 0.875rem; overflow: hidden; }
 .panel-scroll { flex: 1; min-height: 0; overflow-y: auto; padding: 1.15rem; display: flex; flex-direction: column; gap: 1rem; scrollbar-width: thin; scrollbar-color: var(--line) transparent; }
 .panel-head { display: flex; align-items: center; gap: 0.35rem; padding: 0.85rem 1.15rem 0.6rem 0.65rem; }
 .panel-head h1 { flex: 1; min-width: 0; }
@@ -566,11 +566,11 @@ input[type='range']::-moz-range-thumb { width: 0.9rem; height: 0.9rem; border-ra
 .other-lines p button { padding: 0.15rem 0.35rem; border-radius: 0.3rem; font-weight: 560; font-size: 0.875rem; }
 .other-lines p button:hover { background: var(--wood); color: var(--on-wood); }
 .tray { display: grid; gap: 0.4rem; }
-.tray > div { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; gap: 0.3rem; }
+.tray > div { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 0.3rem; }
 .tray button { display: flex; align-items: center; justify-content: center; gap: 0.45rem; min-height: 2.35rem; border-radius: 0.5rem; background: var(--raised); font-weight: 580; font-size: 0.875rem; }
 .tray button:hover { box-shadow: inset 0 0 0 1px var(--wood); }
 .tray button[aria-checked='true'] { background: var(--wood-wash); box-shadow: inset 0 0 0 2px var(--wood); }
-.tray .piece-icon { width: 2.6rem; height: 2.6rem; }
+.tray .piece-icon { width: min(2.6rem, 100%); height: 2.6rem; }
 .set-up fieldset { display: grid; gap: 0.5rem; }
 .set-up legend, .fen span { padding: 0; margin-bottom: 0.4rem; font-weight: 620; font-size: 0.875rem; color: var(--muted); font-stretch: 100%; }
 .fen { display: grid; }
@@ -664,7 +664,9 @@ input[type='range']::-moz-range-thumb { width: 0.9rem; height: 0.9rem; border-ra
 .tile .pips { margin-top: 0.35rem; }
 .method { display: grid; gap: 0.6rem; padding: 0; list-style: none; counter-reset: step; }
 .method li { counter-increment: step; display: grid; grid-template-columns: 1.6rem 1fr; gap: 0.7rem; }
+.method li.done { color: var(--muted); }
 .method li::before { content: counter(step); display: grid; place-items: center; width: 1.6rem; height: 1.6rem; border-radius: 50%; background: var(--raised); color: var(--wood); font-weight: 700; font-size: 0.8125rem; }
+.method li.done::before { content: '✓'; background: var(--good-wash); color: var(--good); }
 
 /* ---- Your chess ------------------------------------------------------------------------------------------ */
 .sheet { display: grid; align-content: start; gap: 0.85rem; padding: 1.25rem; border-radius: 0.875rem; background: var(--panel); }
@@ -831,6 +833,10 @@ a.deck:hover { box-shadow: inset 0 0 0 1px var(--wood); }
 .names form { display: flex; align-items: center; padding-left: 0.85rem; border-radius: 2rem; background: var(--panel); }
 .names form:focus-within { outline: 2px solid var(--wood); }
 .names form input { border: 0; background: none; outline: 0; width: 11.5rem; }
+.phone-setup { display: grid; grid-template-columns: 11rem minmax(0, 1fr); gap: 1.25rem 1.5rem; align-items: center; padding: 1.25rem; border-radius: var(--radius); background: var(--panel); }
+.phone-setup .hint { grid-column: 1 / -1; }
+/* Dark on white in both themes: not every camera reads it the other way round. */
+.qr { width: 100%; border-radius: 0.6rem; background: #fff; fill: #0b1716; }
 .swatches { display: grid; grid-template-columns: repeat(auto-fill, minmax(6.75rem, 1fr)); gap: 0.5rem; }
 .swatches label { position: relative; display: grid; gap: 0.5rem; justify-items: center; padding: 0.6rem; border-radius: var(--radius); background: var(--panel); font-size: 0.8125rem; font-weight: 580; }
 .swatch { width: 100%; height: 2.75rem; border-radius: 0.4rem; background: repeating-conic-gradient(var(--sq-dark) 0 25%, var(--sq-light) 0 50%) 0 0 / 2.75rem 2.75rem; }
@@ -853,6 +859,7 @@ a.deck:hover { box-shadow: inset 0 0 0 1px var(--wood); }
 .line-tile { position: relative; display: grid; grid-template-columns: minmax(0, 1fr); }
 .line-tile > .icon-button { position: absolute; top: 1.15rem; right: 1.15rem; background: var(--panel); opacity: 0; transition: opacity 0.15s; }
 .line-tile:hover > .icon-button, .line-tile > .icon-button:focus-visible { opacity: 1; }
+@media (hover: none) { .line-tile > .icon-button { opacity: 1; } }
 .tile small.line-known { display: flex; align-items: center; gap: 0.5rem; min-height: 0; color: var(--muted); }
 .tile .line-known .pips { margin: 0; }
 .tile small.line-met { min-height: 0; color: var(--wood); font-weight: 600; }
@@ -867,6 +874,37 @@ a.deck:hover { box-shadow: inset 0 0 0 1px var(--wood); }
 .lines-done .learned svg { width: 1.1rem; height: 1.1rem; }
 .kept svg { color: var(--good); }
 .slipped svg { color: var(--bad); }
+
+/* ---- On the user's own phone ------------------------------------------------------------------------------------ */
+/* A page fills the whole screen there: not under the clock, and beside the camera when the phone lies on its side. */
+:root[data-phone] { scroll-padding-top: env(safe-area-inset-top); }
+[data-phone] .app { padding: env(safe-area-inset-top) env(safe-area-inset-right) var(--bar) env(safe-area-inset-left); }
+[data-phone] .app::before { content: ''; position: fixed; z-index: 25; inset: 0 0 auto; height: env(safe-area-inset-top); background: var(--bg); }
+[data-phone] :is(a, button, label, .board) { -webkit-touch-callout: none; -webkit-user-select: none; user-select: none; }
+/* No waiting for a second tap that would make the page larger. */
+[data-phone] :is(a, button, label, input) { touch-action: manipulation; }
+[data-phone] :is(input, textarea) { font-size: 1rem; }
+
+.door {
+  max-width: 28rem; min-height: 100dvh; margin: 0 auto; display: grid; gap: 1.15rem; align-content: start; font-size: 1rem;
+  padding: calc(2.25rem + env(safe-area-inset-top)) 1.25rem calc(2rem + env(safe-area-inset-bottom));
+}
+.door-head { display: flex; align-items: center; gap: 0.9rem; margin-bottom: 0.25rem; }
+.door-head img { width: 3.25rem; height: 3.25rem; }
+.door-head h1 { font-size: 1.6rem; font-weight: 740; font-stretch: 118%; }
+.door-steps, .door-list { display: grid; gap: 0.6rem; }
+.door-steps li { display: grid; grid-template-columns: auto 1fr; gap: 0.9rem; padding: 1rem; border-radius: var(--radius); background: var(--panel); }
+.door-steps li > svg.lucide { width: 1.6rem; height: 1.6rem; color: var(--wood); stroke-width: 1.75; }
+.door-list li { display: grid; grid-template-columns: auto 1fr; gap: 0.7rem; }
+.door-list svg.lucide { margin-top: 0.15em; color: var(--good); }
+.door .in-text { display: inline-block; vertical-align: -0.2em; }
+.door > .text-link { justify-self: start; }
+.door .dots { margin-left: 0.6rem; color: var(--wood); }
+.code-form { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 0.5rem; }
+.code-form input { min-width: 0; height: 3.1rem; padding: 0 1rem; border: 0; border-radius: 0.55rem; background: var(--panel); font-size: 1.25rem; font-weight: 640; letter-spacing: 0.12em; text-transform: uppercase; }
+.code-form .button { min-height: 3.1rem; padding-inline: 1.25rem; }
+.sync-line { display: inline-flex; align-items: center; gap: 0.45rem; min-height: 2rem; color: var(--muted); font-size: 0.8438rem; }
+.sync-line.running svg { animation: turn 1s linear infinite; }
 
 /* ---- Half a screen ---------------------------------------------------------------------------------------------- */
 @media (max-width: 60rem) {
@@ -886,7 +924,7 @@ a.deck:hover { box-shadow: inset 0 0 0 1px var(--wood); }
   .sheet { padding: 1rem; }
   .mate-limit { gap: 0.45rem; }
   .mate-limit .segmented label { min-width: 0; padding-inline: 0.65rem; }
-  .toasts { bottom: 5rem; }
+  .toasts { bottom: calc(var(--bar) + 0.9rem); }
   .game-row > a:first-child { grid-template-columns: 2.9rem minmax(0, 1fr); gap: 0.35rem 0.75rem; }
   .game-counts { grid-column: 2; }
   .accuracy { min-width: 0; }
@@ -926,10 +964,19 @@ a.deck:hover { box-shadow: inset 0 0 0 1px var(--wood); }
   .panel:has(> .segmented) > .panel-scroll:has(> .look) { order: -3; }
   .game-tabs .add { background: var(--bg); }
   .steps button { height: 2rem; }
-  .panel-foot { position: sticky; bottom: calc(var(--bar) - 0.4rem); background: var(--bg); z-index: 10; padding-bottom: 0.75rem; }
+  .panel-foot { position: sticky; bottom: calc(var(--bar) - 0.4rem); background: var(--bg); z-index: 10; padding-bottom: 1rem; }
+  /* The way on stays in sight as well, however much there is to read above it. */
+  .card { --face: var(--panel); }
+  .card.good { --face: var(--good-wash); }
+  .card.bad { --face: var(--bad-wash); }
+  .panel:not(:has(> .panel-foot)) :is(.exercise, .lesson) > .row:last-child {
+    position: sticky; bottom: var(--bar); z-index: 5; margin: -0.3rem -1rem -0.9rem; padding: 0.6rem 1rem 0.9rem;
+    border-radius: 0 0 var(--radius) var(--radius); background: linear-gradient(var(--face) 0 0), var(--bg);
+  }
   .moves { max-height: 14rem; }
   .segmented { background: var(--panel); }
   .segmented label { padding-inline: 0.3rem; }
+  .filters .search { flex: 1 0 12rem; }
   .sides label, .choice, .card, .steps button, .suggestions button { background: var(--panel); }
   .look-row button, .lenses label { background: var(--raised); }
   .lenses label.on { background: var(--wood); }
@@ -937,6 +984,55 @@ a.deck:hover { box-shadow: inset 0 0 0 1px var(--wood); }
   .panel-scroll > .coach > .coach-input { position: static; }
   .next-lines .tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .mate-limit { flex-wrap: wrap; }
+  .phone-setup { grid-template-columns: minmax(0, 1fr); justify-items: center; }
+  .qr { max-width: 13rem; }
+}
+
+/* ---- A phone on its side ----------------------------------------------------------------------------------------- */
+/* There is no room to give away above or below the board, so the way to the other pages goes to its left. */
+@media (max-height: 30rem) and (min-width: 40rem) and (max-width: 60rem) {
+  :root { --bar: env(safe-area-inset-bottom); }
+  .app { display: grid; grid-template-columns: 4.25rem minmax(0, 1fr); }
+  .rail { position: sticky; inset: 0 auto auto; height: calc(100dvh - var(--bar)); flex-direction: column; padding: 0.4rem 0.25rem; border: 0; background: none; }
+  .rail-link { align-content: center; font-size: 0.6875rem; }
+  .stage { grid-template-columns: minmax(0, 1fr) 18.5rem; padding: 0.5rem 0.75rem 0.5rem 0.25rem; }
+  .table-in { --side: round(down, min(100cqw, 100cqh - 4.75rem), 8px); gap: 0.25rem; }
+  .table-in.with-bar { --side: round(down, min(100cqw - 1.6rem, 100cqh - 4.75rem), 8px); }
+  .player { min-height: 2rem; }
+  /* The panel is too low for parts that scroll on their own. It does so as a whole, and its buttons stay in view. */
+  .panel { overflow-y: auto; scrollbar-width: none; scroll-padding-bottom: 6rem; }
+  .look > .look-text { order: -1; min-height: 0; }
+  .in-full { display: none; }
+  .panel > * { flex-shrink: 0; }
+  .panel-scroll, .cards, .tool-view { flex: 1 0 auto; overflow: visible; }
+  .panel-scroll { padding: 0.75rem 0.9rem; }
+  .moves { max-height: 11rem; }
+  .told { min-height: 0; }
+  .panel-foot { position: sticky; bottom: 0; z-index: 10; padding-block: 0.5rem; background: var(--panel); }
+  .tools { gap: 0.35rem; }
+  .steps button { height: 2rem; }
+  .tool-row button { display: flex; align-items: center; justify-content: center; gap: 0.35rem; }
+}
+
+/* ---- Fingers ----------------------------------------------------------------------------------------------------- */
+/* What can be tapped is as large as a fingertip, and nothing keeps room for what a mouse would point at. */
+@media (hover: none) {
+  .button { min-height: 2.75rem; }
+  .icon-button { width: 2.75rem; height: 2.75rem; }
+  .steps button { height: 2.75rem; }
+  .moves button { padding-block: 0.5rem; }
+  .chip { padding-block: 0.55rem; border-radius: 1.25rem; }
+  .segmented label, .lenses label { padding-block: 0.6rem; }
+  .video footer a, .sync-line { min-height: 2.75rem; }
+  .video footer { row-gap: 0; margin-bottom: -0.6rem; }
+  .text-link:is(a, button) { padding-block: 0.6rem; margin-block: -0.35rem; }
+  .tip { pointer-events: auto; }
+  .look-text { min-height: 5rem; }
+  .look:not(:has(> .lenses)) > .look-text { min-height: 0; }
+}
+@media (hover: none) and (max-height: 30rem) {
+  .button { min-height: 2.5rem; }
+  .steps button { height: 2.4rem; }
 }
 
 /* Five tabs in the narrowest panel. */

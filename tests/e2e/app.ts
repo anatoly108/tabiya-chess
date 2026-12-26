@@ -7,15 +7,20 @@ import { test as base } from '@playwright/test';
 
 export { expect, type Page } from '@playwright/test';
 
-const freePort = () =>
-  new Promise<number>((resolve, reject) => {
+const free = (port: number) =>
+  new Promise<boolean>((resolve) => {
     const probe = createServer();
-    probe.once('error', reject);
-    probe.listen(0, '127.0.0.1', () => {
-      const { port } = probe.address() as { port: number };
-      probe.close(() => resolve(port));
-    });
+    probe.once('error', () => resolve(false));
+    probe.listen(port, '127.0.0.1', () => probe.close(() => resolve(true)));
   });
+
+/** The first of three, as a phone comes in at the two ports after it. The system never hands out any of these by itself. */
+async function freePort(): Promise<number> {
+  for (;;) {
+    const port = 20_000 + 10 * Math.floor(Math.random() * 2800);
+    if ((await free(port)) && (await free(port + 1)) && (await free(port + 2))) return port;
+  }
+}
 
 /**
  * Every worker has the app to itself, with an empty data folder: tests never touch the user's own
@@ -28,7 +33,8 @@ export const test = base.extend<{ empty: void }, { app: string }>({
       const port = await freePort();
       const url = `http://127.0.0.1:${port}`;
       const server = spawn(process.execPath, ['server/index.ts'], {
-        env: { ...process.env, PORT: String(port), TABIYA_DATA_DIR: data },
+        // Nothing is ever announced on the network that these tests happen to run in.
+        env: { ...process.env, PORT: String(port), TABIYA_DATA_DIR: data, TABIYA_PHONE_NAME: 'localhost' },
         stdio: ['ignore', 'ignore', 'inherit'],
       });
       for (let tries = 0; !(await fetch(url).then((r) => r.ok, () => false)); tries++) {

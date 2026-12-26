@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import type { Color, GameSummary } from '../../shared/types.ts';
 import { fenAt, sideAt } from '../chess/game.ts';
 import { importPgn } from '../chess/pgn.ts';
+import { PHONE } from '../phone/here.ts';
 import type { Review } from '../review/analyse.ts';
 import { formatScore, mateFor, winChance, type Score } from '../review/score.ts';
 import { api } from '../state/api.ts';
@@ -34,8 +35,10 @@ const howFar = ({ score, side }: Won) => {
   return mate ? `You had checkmate in ${mate}` : `You were winning, ${formatScore(score).replace('-', '+')}`;
 };
 
-/** Positions from the user's own games that were as good as won, the `most` recent ones. */
-export function WonPositions({ most = Infinity }: { most?: number }) {
+/** Positions from the user's own games that were as good as won, the `most` recent ones. They are there to be played out, on the Mac. */
+export const WonPositions = ({ most = Infinity }: { most?: number }) => (PHONE ? null : <Won most={most} />);
+
+function Won({ most }: { most: number }) {
   const games = useLibrary((s) => s.games);
   const [list, setList] = useState<Won[]>([]);
   useEffect(() => {

@@ -17,6 +17,8 @@ import { Board, type BoardProps, type Shape } from '../ui/Board.tsx';
 import { Link, Segmented, Switch, useKeys } from '../ui/bits.tsx';
 import { MoveName, Say, Spot, playOnce, usePointed } from '../ui/MoveName.tsx';
 import { play, soundFor } from '../ui/sound.ts';
+import { TOUCH, byFinger, byHand } from '../ui/touch.ts';
+import { leftovers } from './leftovers.ts';
 import { DRILLS, ROUNDS, attacked, covers, deal, hop, inTheGame, pieceOn, reason, shuffled, stepsOf, takeOrLeave, type Drill, type DrillId, type Kind, type Round, type Source } from './vision.ts';
 
 /** Seeing the board: ten quick rounds of one question, or as many squares as fit into half a minute. */
@@ -49,23 +51,24 @@ async function loadSources(games: GameSummary[]): Promise<Source[]> {
   return [...sources.flat(), ...famous];
 }
 
-/** A series that was left in the middle, for when the user comes back from a look at the game. */
-let left: { id: DrillId; rounds: Round[]; results: boolean[]; again: boolean } | null = null;
+/** The series that were left in the middle, for when the user comes back to one of them. */
+const series = leftovers<{ rounds: Round[]; results: boolean[]; again: boolean }>('tabiya-drills');
 
 function Series({ drill, id }: { drill: Drill; id: Exclude<DrillId, 'square'> }) {
   const loaded = useLibrary((s) => s.loaded);
   const recordLesson = useSettings((s) => s.recordLesson);
   const best = useSettings((s) => s.lessons[`see:${id}`]);
-  const [begun] = useState(left?.id === id ? left : null);
+  const [begun] = useState(() => series.left(id));
   const [rounds, setRounds] = useState(begun?.rounds ?? null);
-  const [series, setSeries] = useState(0);
+  /** Counts how often new ones were dealt. */
+  const [deals, setDeals] = useState(0);
   const [index, setIndex] = useState(begun?.results.length ?? 0);
   const [results, setResults] = useState(begun?.results ?? []);
   /** The rounds that went wrong, once more. That is not a new result. */
   const [again, setAgain] = useState(begun?.again ?? false);
 
   useEffect(() => {
-    left = rounds && index < rounds.length ? { id, rounds, results, again } : null;
+    if (rounds) series.keep(id, index < rounds.length ? { rounds, results, again } : null);
   }, [id, rounds, index, results, again]);
   useEffect(() => {
     if (!loaded || rounds) return;
@@ -75,7 +78,7 @@ function Series({ drill, id }: { drill: Drill; id: Exclude<DrillId, 'square'> })
       live = false;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [id, loaded, series]);
+  }, [id, loaded, deals]);
 
   if (!rounds) return <div className="page" aria-busy="true" />;
   const begin = (next: Round[] | null, repeat: boolean) => {
@@ -95,9 +98,9 @@ function Series({ drill, id }: { drill: Drill; id: Exclude<DrillId, 'square'> })
         <p>{missed.length ? (best && !again ? `Your best so far is ${best.right} of ${best.of}. Look at the ones you missed again while they are fresh.` : 'Look at the ones you missed again while they are fresh.') : 'Every single one. In a game nobody tells you to look, so look before every move.'}</p>
         <div className="row">
           {missed.length > 0 && (
-            <button className="button primary" autoFocus onClick={() => begin(missed, true)}><RotateCcw aria-hidden /> {missed.length === 1 ? 'The one I missed' : `The ${missed.length} I missed`}</button>
+            <button className="button primary" autoFocus={!byFinger()} onClick={() => begin(missed, true)}><RotateCcw aria-hidden /> {missed.length === 1 ? 'The one I missed' : `The ${missed.length} I missed`}</button>
           )}
-          <button className={`button${missed.length ? '' : ' primary'}`} autoFocus={!missed.length} onClick={() => { begin(null, false); setSeries(series + 1); }}>Ten new ones</button>
+          <button className={`button${missed.length ? '' : ' primary'}`} autoFocus={!missed.length && !byFinger()} onClick={() => { begin(null, false); setDeals(deals + 1); }}>Ten new ones</button>
           <Link to="/practice" className="button">All practice</Link>
         </div>
       </div>
@@ -117,7 +120,7 @@ function Series({ drill, id }: { drill: Drill; id: Exclude<DrillId, 'square'> })
     },
     onNext: () => setIndex(index + 1),
   };
-  const key = `${series} ${again} ${index}`;
+  const key = `${deals} ${again} ${index}`;
   switch (round.kind) {
     case 'pick':
       return <PickRound key={key} round={round} frame={frame} />;
@@ -210,7 +213,7 @@ function Ending({ right, title, round, frame, children }: { right: boolean; titl
       {children}
       {real && <p><Say said={real} /></p>}
       <div className="row">
-        <button className="button primary" onClick={frame.onNext} autoFocus>{frame.last ? 'Finish' : 'Next'} <ArrowRight aria-hidden /></button>
+        <button className="button primary" onClick={frame.onNext} autoFocus={!byFinger()}>{frame.last ? 'Finish' : 'Next'} <ArrowRight aria-hidden /></button>
         {round.from?.source.game && <Link className="button" to={`/review/${round.from.source.game.id}?ply=${round.from.ply}`}>See it in the game</Link>}
       </div>
     </div>
@@ -224,7 +227,7 @@ function Explained({ fen, side, rows, marks }: { fen: string; side: Color; rows:
   return (
     <div className="card look">
       <div className="look-text"><Rows picture={pointed ?? { title: null, rows }} /></div>
-      <p className="hint">Point at any piece on the board to see who attacks it and who protects it. A click keeps it here.</p>
+      <p className="hint">{TOUCH ? 'Tap' : 'Point at'} any piece on the board to see who attacks it and who protects it.{!TOUCH && ' A click keeps it here.'}</p>
     </div>
   );
 }
@@ -313,14 +316,14 @@ function PickRound({ round, frame }: RoundProps<'pick'>) {
       ) : (
         <Asking fen={fen} marks={marks}>
           <div className="task">
-            <p>{frame.drill.task}</p>
+            <p>{byHand(frame.drill.task)}</p>
             <From round={round} />
           </div>
           {last && (
             <p className="verdict">
               {asked(last) ? <>{answer.includes(last) ? 'Yes.' : 'No.'} <Say said={reason(fen, last, side)} /></>
                 : pieceOn(fen, last)?.role === 'king' && pieceOn(fen, last)?.color === whose ? 'A king is never taken.'
-                : `Click a piece of ${theirs ? 'theirs' : 'yours'}.`}
+                : byHand(`Click a piece of ${theirs ? 'theirs' : 'yours'}.`)}
             </p>
           )}
           <div className="row">
@@ -495,7 +498,7 @@ function MovesRound({ round, frame }: RoundProps<'moves'>) {
       ) : (
         <Asking fen={fen} marks={NOTHING}>
           <div className="task">
-            <p>{frame.drill.task}</p>
+            <p>{byHand(frame.drill.task)}</p>
             <From round={round} />
           </div>
           {last && (
@@ -599,7 +602,7 @@ function RouteRound({ round, frame }: RoundProps<'route'>) {
       ) : null}
       {end ? <Marks fen={board} marks={marks} /> : (
         <Asking fen={shown} marks={marks}>
-          <div className="task"><p>{frame.drill.task}</p></div>
+          <div className="task"><p>{byHand(frame.drill.task)}</p></div>
           {slip ? <p className="verdict">{slip.said}</p> : took > 0 && <p className="verdict">{took === 1 ? 'One move' : `${took} moves`} so far.</p>}
           <div className="row">
             {!hint && <button className="button" onClick={() => setHint(true)}><Lightbulb aria-hidden /> Show what is covered</button>}
@@ -709,17 +712,17 @@ function Squares({ drill }: { drill: Drill }) {
           </>
         ) : (
           <>
-            <h3>{over ? `${found.length === 1 ? 'One square' : `${found.length} squares`} in ${SECONDS} seconds.` : 'Click the square you are told.'}</h3>
+            <h3>{over ? `${found.length === 1 ? 'One square' : `${found.length} squares`} in ${SECONDS} seconds.` : byHand('Click the square you are told.')}</h3>
             {over ? (
               <>
-                {slips.length > 0 && <p>{slips.length === 1 ? 'One click' : `${slips.length} clicks`} went to the wrong square.</p>}
+                {slips.length > 0 && <p>{byHand(slips.length === 1 ? 'One click' : `${slips.length} clicks`)} went to the wrong square.</p>}
                 {slow.length > 0 && <p>You had to look longest for {slow.map(({ square }, i) => <span key={square}>{i > 0 && (i === slow.length - 1 ? ' and ' : ', ')}<Spot spot={{ text: square, squares: [square] }} /></span>)}.</p>}
               </>
             ) : (
               <p>The letter is the column, a to h from White’s left. The number is the row, 1 to 8 from White’s side. Once you see squares without counting, every move you read jumps out at you.</p>
             )}
             <div className="row">
-              <button className="button primary" onClick={begin} autoFocus>{over ? 'Again' : 'Start'}</button>
+              <button className="button primary" onClick={begin} autoFocus={!byFinger()}>{over ? 'Again' : 'Start'}</button>
               {over && <Link to="/practice" className="button">All practice</Link>}
             </div>
           </>

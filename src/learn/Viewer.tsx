@@ -7,6 +7,7 @@ import { contextKey, type CoachContext } from '../coach/facts.ts';
 import type { LinkedMove } from '../coach/links.ts';
 import { LookCard } from '../look/LookCard.tsx';
 import { WhyMate } from '../look/WhyMate.tsx';
+import { PHONE, viewsHere } from '../phone/here.ts';
 import { finished } from '../review/analyse.ts';
 import { Choices } from '../review/Choices.tsx';
 import { pointing } from '../review/explain.ts';
@@ -169,7 +170,7 @@ export function Viewer({ show, start, back, onFind, end }: { show: Show; start: 
 
         <div className="told">
           {variation ? (
-            <VariationCard walk={walk} live={live} onBack={() => goMain(base)} onPlayOn={() => setPlayingOn(true)} />
+            <VariationCard walk={walk} live={live} onBack={() => goMain(base)} onPlayOn={PHONE ? undefined : () => setPlayingOn(true)} />
           ) : ply === 0 ? (
             <div className="card">
               <Answer text={show.story} starts={[fenAt(line, show.turn ?? 0)]} onPlay={() => goMain(show.turn! + 1)} />
@@ -182,9 +183,13 @@ export function Viewer({ show, start, back, onFind, end }: { show: Show; start: 
             <MoveCard show={show} ply={ply} onPlay={follow(context)}>
               {ply === last && <p className="remember"><Lightbulb aria-hidden /><span><Say said={show.lesson} /></span></p>}
               <div className="row">
-                {ply === last && show.ask && <button className="button" onClick={whyStop}><MessageCircleQuestion aria-hidden /> Why give up here?</button>}
-                {ply === last && show.ask && <button className="button" onClick={() => setPlayingOn(true)}><Swords aria-hidden /> Win it yourself</button>}
-                {ply === last ? end : tab !== 'ask' && <button className="button" onClick={() => { setPlaying(false); setAutoAsk(true); setTab('ask'); }}><MessageCircleQuestion aria-hidden /> Why?</button>}
+                {ply === last && show.ask && !PHONE && (
+                  <>
+                    <button className="button" onClick={whyStop}><MessageCircleQuestion aria-hidden /> Why give up here?</button>
+                    <button className="button" onClick={() => setPlayingOn(true)}><Swords aria-hidden /> Win it yourself</button>
+                  </>
+                )}
+                {ply === last ? end : tab !== 'ask' && !PHONE && <button className="button" onClick={() => { setPlaying(false); setAutoAsk(true); setTab('ask'); }}><MessageCircleQuestion aria-hidden /> Why?</button>}
                 {tab !== 'look' && <WhyMate key={fen} fen={fen} user={null} />}
               </div>
             </MoveCard>
@@ -195,7 +200,7 @@ export function Viewer({ show, start, back, onFind, end }: { show: Show; start: 
           label="View"
           value={tab}
           onChange={(value) => { setTab(value); setAutoAsk(false); stopPointing(); }}
-          options={[{ value: 'moves', label: 'Moves' }, { value: 'choices', label: 'Choices' }, { value: 'look', label: 'Look' }, { value: 'ask', label: 'Coach' }]}
+          options={viewsHere([{ value: 'moves', label: 'Moves' }, { value: 'choices', label: 'Choices' }, { value: 'look', label: 'Look' }, { value: 'ask', label: 'Coach' }])}
         />
         {tab === 'moves' ? (
           <MoveList line={line} labels={show.labels} current={onMain ? ply : -1} onSelect={goMain} pointable />
@@ -224,7 +229,7 @@ export function Viewer({ show, start, back, onFind, end }: { show: Show; start: 
           <div className="tool-row">
             <button aria-pressed={playing} onClick={togglePlaying}>{playing ? <Pause aria-hidden /> : <Play aria-hidden />}{playing ? 'Pause' : 'Watch'}</button>
             {show.guess.length > 0 && <button onClick={onFind}><Target aria-hidden />Find the moves</button>}
-            <button onClick={() => setPlayingOn(true)} disabled={finished(fen) !== null}><Swords aria-hidden />Play on</button>
+            {!PHONE && <button onClick={() => setPlayingOn(true)} disabled={finished(fen) !== null}><Swords aria-hidden />Play on</button>}
             <button onClick={() => setFlipped(!flipped)}><ArrowLeftRight aria-hidden />Turn</button>
           </div>
         </div>

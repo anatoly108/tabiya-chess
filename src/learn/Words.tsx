@@ -13,6 +13,7 @@ import { letGo } from '../ui/letGo.ts';
 import { MiniBoard } from '../ui/MiniBoard.tsx';
 import { Say, usePointed } from '../ui/MoveName.tsx';
 import { Movie, explanationOf } from '../ui/TermCard.tsx';
+import { showTask } from '../ui/touch.ts';
 import { scenesOf, useScene } from '../ui/useScene.ts';
 import type { Label } from '../review/analyse.ts';
 
@@ -42,9 +43,9 @@ export function WordsPage() {
   });
   useEffect(() => {
     const box = list.current!;
-    // On a phone it is the page that scrolls, and the board is at its top.
+    // On a phone the list does not scroll by itself, and what it is about is further up.
     if (box.scrollHeight > box.clientHeight) box.querySelector('[aria-current]')?.scrollIntoView({ block: 'nearest' });
-    else scrollTo({ top: 0, behavior: 'smooth' });
+    else showTask();
   }, [chosen]);
 
   return (

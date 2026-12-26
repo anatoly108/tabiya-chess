@@ -3,6 +3,13 @@ import { useSettings } from '../state/settings.ts';
 
 let context: AudioContext | null = null;
 
+function begin(): AudioContext {
+  // A knock now and then must not stop somebody's music.
+  const { audioSession } = navigator as { audioSession?: { type: string } };
+  if (audioSession) audioSession.type = 'ambient';
+  return new AudioContext();
+}
+
 function knock(at: number, pitch: number, volume: number, length = 0.09) {
   const audio = context!;
   const noise = audio.createBufferSource();
@@ -49,8 +56,9 @@ export type Sound = 'move' | 'capture' | 'check' | 'castle' | 'win' | 'lose' | '
 export function play(sound: Sound) {
   if (!useSettings.getState().settings.sound) return;
   try {
-    context ??= new AudioContext();
-    if (context.state === 'suspended') void context.resume();
+    context ??= begin();
+    // On an iPhone it is also stopped by a call, and while another app is used.
+    if (context.state !== 'running') void context.resume().catch(() => undefined);
     const now = context.currentTime + 0.005;
     switch (sound) {
       case 'move':

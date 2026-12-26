@@ -130,6 +130,24 @@ export type DoneExercise = {
   outcome: Outcome;
 };
 
+/** A phone with its own copy of the exercises. */
+export type ConnectedPhone = { id: number; name: string; since: number; /** When it last brought its results. */ synced: number | null };
+
+/** What the settings show about using the app on a phone. */
+export type PhoneStatus = {
+  /** Only a Mac can be found by name on the home network. */
+  possible: boolean;
+  on: boolean;
+  problem: string | null;
+  /** Where a new phone begins, while one is being set up. */
+  start: { url: string; code: string } | null;
+  /** How far it has come: it opened the page, and then it trusted this Mac. */
+  step: 'none' | 'opened' | 'trusted';
+  phones: ConnectedPhone[];
+  /** Whether Tabiya starts by itself when the user logs in. Null when it cannot. */
+  atLogin: boolean | null;
+};
+
 /** A game played here, with its parallel games, that can be opened again at any time. */
 export type SavedGame = {
   id: string;

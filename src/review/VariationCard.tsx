@@ -10,7 +10,7 @@ import { describeScore } from './score.ts';
 import type { LiveScore } from './useLiveScore.ts';
 
 /** The moves that were tried out, what Stockfish would do next, and the way back. */
-export function VariationCard({ walk, live, onBack, onPlayOn }: { walk: Walk; live: LiveScore | null; onBack: () => void; onPlayOn: () => void }) {
+export function VariationCard({ walk, live, onBack, onPlayOn }: { walk: Walk; live: LiveScore | null; onBack: () => void; onPlayOn: (() => void) | undefined }) {
   const { variation, shown, ply, fen } = walk;
   if (!variation) return null;
   return (
@@ -39,7 +39,7 @@ export function VariationCard({ walk, live, onBack, onPlayOn }: { walk: Walk; li
       )}
       <div className="row">
         <button className="button" onClick={onBack}><RotateCcw aria-hidden /> Back to the game</button>
-        <button className="button" onClick={onPlayOn} disabled={finished(fen) !== null}><Swords aria-hidden /> Play it out</button>
+        {onPlayOn && <button className="button" onClick={onPlayOn} disabled={finished(fen) !== null}><Swords aria-hidden /> Play it out</button>}
       </div>
     </div>
   );
