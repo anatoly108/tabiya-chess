@@ -1,5 +1,11 @@
-import { expect, test } from './app.ts';
+import { expect, test, type Page } from './app.ts';
 import { chessComGame, clickMove, dragMove, pieceOn } from './board.ts';
+
+const add = async (page: Page, pgn: string) => {
+  await page.goto('/games');
+  await page.getByLabel('PGN', { exact: true }).fill(pgn);
+  await page.getByRole('button', { name: 'Add and analyse' }).click();
+};
 
 test('finds a missed checkmate in a pasted game, and brings it back in practice', async ({ page }) => {
   await page.goto('/review');
@@ -15,7 +21,7 @@ test('finds a missed checkmate in a pasted game, and brings it back in practice'
   await expect(page.getByText('there was checkmate in 1')).toBeVisible();
   await page.waitForTimeout(800); // the opponent's move plays first
   await clickMove(page, 'g1f3');
-  await expect(page.getByText('Nf3 is not it.')).toBeVisible();
+  await expect(page.getByText('Nf3 is what you played in the game.')).toBeVisible();
   await page.waitForTimeout(700); // the wrong move goes back
   await clickMove(page, 'h5f7');
   await expect(page.getByText('Found it.')).toBeVisible();
@@ -52,14 +58,22 @@ test('finds a missed checkmate in a pasted game, and brings it back in practice'
 });
 
 test('imports many games at once and recognises ones it already has', async ({ page }) => {
-  await page.goto('/games');
+  // Somebody who has said who they are may still look at the games of others.
+  await add(page, chessComGame('learner_known', 'rival_known'));
+  await page.getByRole('button', { name: 'learner_known' }).click();
+  await expect(page.locator('.side-note')).toBeVisible({ timeout: 30_000 });
   const two = `${chessComGame('learner_two', 'rival_a')}\n\n${chessComGame('rival_b', 'learner_two')}`;
-  await page.getByLabel('PGN', { exact: true }).fill(two);
-  await page.getByRole('button', { name: 'Add and analyse' }).click();
+  await add(page, two);
   await expect(page.getByText('2 games added')).toBeVisible();
-  // The name in both games must be the user's.
-  await expect(page.locator('.game-row', { hasText: 'rival_a' }).locator('.outcome')).toHaveText('Lost');
-  await expect(page.locator('.game-row', { hasText: 'rival_b' }).locator('.outcome')).toHaveText('Won');
+  const outcome = (rival: string) => page.locator('.game-row', { hasText: rival }).locator('.outcome');
+  await expect(outcome('rival_a')).toHaveText('0-1');
+  // One answer is enough for both games.
+  await page.locator('.game-row', { hasText: 'rival_a' }).getByRole('link').first().click();
+  await page.getByRole('button', { name: 'learner_two' }).click();
+  await expect(page.getByText('Found you in 1 more game')).toBeVisible();
+  await page.goto('/games');
+  await expect(outcome('rival_a')).toHaveText('Lost');
+  await expect(outcome('rival_b')).toHaveText('Won');
 
   await page.setInputFiles('input[type=file]', { name: 'games.pgn', mimeType: 'text/plain', buffer: Buffer.from(two) });
   await expect(page.getByText('2 you already had')).toBeVisible();
@@ -78,9 +92,53 @@ test('says which games in a file were left out', async ({ page }) => {
 
 test('explains text that is not a game', async ({ page }) => {
   await page.goto('/games');
-  await page.getByLabel('PGN', { exact: true }).fill('hello there');
-  await page.getByRole('button', { name: 'Add and analyse' }).click();
-  await expect(page.getByRole('alert')).toBeVisible();
+  const box = page.getByLabel('PGN', { exact: true });
+  const press = page.getByRole('button', { name: 'Add and analyse' });
+  await box.fill('The best first move is 1. e4, my teacher says.');
+  await press.click();
+  await expect(page.getByRole('alert')).toContainText('No chess moves found in that text. On chess.com, open the game');
+  await box.fill('https://www.chess.com/game/live/123456789');
+  await press.click();
+  await expect(page.getByRole('alert')).toContainText('A link does not have the moves in it.');
+});
+
+test('keeps the place in a game through a reload, and the search through a visit', async ({ page }) => {
+  await add(page, chessComGame('learner_place', 'rival_place'));
+  await expect(page).toHaveURL(/\/review\/.+/);
+  for (let i = 0; i < 5; i++) await page.keyboard.press('ArrowRight');
+  await expect.poll(() => pieceOn(page, 'h5')).toBe('white queen');
+  await expect(page).toHaveURL(/ply=5/);
+  await page.reload();
+  await expect.poll(() => pieceOn(page, 'h5')).toBe('white queen');
+
+  await page.goto('/games');
+  await page.getByRole('searchbox', { name: 'Search games' }).fill('rival_place');
+  await expect(page.locator('.game-row')).toHaveCount(1);
+  await page.locator('.game-row').getByRole('link').first().click();
+  await expect(page).toHaveURL(/\/review\/.+/);
+  await page.goBack();
+  await expect(page.locator('.game-row')).toHaveCount(1);
+  await expect(page.getByRole('searchbox', { name: 'Search games' })).toHaveValue('rival_place');
+});
+
+test('plays on, and tries moves, from the position the better move belongs to', async ({ page }) => {
+  await add(page, chessComGame('learner_best', 'rival_best'));
+  await page.getByRole('button', { name: 'learner_best' }).click();
+  await expect(page.locator('.graph')).toBeVisible({ timeout: 30_000 });
+  await page.getByText('Moves', { exact: true }).click();
+  await page.locator('.moves button', { hasText: 'Nf3' }).first().click();
+  await page.getByRole('button', { name: 'Show best' }).click();
+  // The board steps back to before 4.Nf3, and the checkmate can be played there.
+  await expect.poll(() => pieceOn(page, 'f3')).toBeNull();
+  await clickMove(page, 'h5f7');
+  await expect(page.locator('.variation')).toContainText('4.Qxf7#');
+  await page.getByRole('button', { name: 'Back to the game' }).click();
+  await page.locator('.moves button', { hasText: 'Nf3' }).first().click();
+  await page.getByRole('button', { name: 'Show best' }).click();
+  await page.getByRole('button', { name: 'Play on' }).click();
+  await page.getByRole('dialog').getByRole('button', { name: /^Stockfish/ }).click();
+  await expect.poll(() => pieceOn(page, 'h5')).toBe('white queen');
+  expect(await pieceOn(page, 'f3')).toBeNull();
 });
 
 test('goes through pattern puzzles', async ({ page }) => {
@@ -117,6 +175,7 @@ test('corrects the side, and shows the result of a tried checkmate', async ({ pa
   await expect(page.locator('.side-note')).toContainText('You are wrong_way, playing white.');
   await page.getByRole('button', { name: 'I was black' }).click();
   await expect(page.locator('.side-note')).toContainText('You are rival_c, playing black.');
+  await expect(page.getByRole('button', { name: 'I am always rival_c, never wrong_way' })).toBeVisible();
   await expect(page.locator('.moments button').first()).toContainText('Missed checkmate in 1');
 
   await page.getByText('Moves', { exact: true }).click();

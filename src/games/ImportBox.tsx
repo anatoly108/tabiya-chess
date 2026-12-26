@@ -1,21 +1,34 @@
 import { ClipboardPaste, FileUp } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
+import { boardLink } from '../board/lines.ts';
+import { importPgn, kindOfText } from '../chess/pgn.ts';
 import { useLibrary, type ImportReport } from '../state/library.ts';
 import { navigate } from '../state/router.ts';
 import { toast } from '../ui/bits.tsx';
 
-const LOOKS_LIKE_PGN = /\[\s*Event\s+"|(?:^|\s)1\s*\.\s*(?:[a-h][1-8x]|[NBRQKO])/;
+const HOW = 'On chess.com, open the game, choose Share, then copy the PGN.';
 
 /** Imports games and opens the result. Returns a message when nothing could be read. */
 export async function importAndOpen(text: string): Promise<string | null> {
+  const kind = kindOfText(text);
+  if (kind === 'position') {
+    navigate(`/board?fen=${encodeURIComponent(text.trim())}`);
+    return null;
+  }
+  // Whoever has the free board open wants to see the moves there.
+  const line = kind === 'moves' && location.pathname === '/board' ? importPgn(text).games[0]?.line : undefined;
+  if (line) {
+    navigate(boardLink(line));
+    return null;
+  }
+  if (kind !== 'games' && kind !== 'moves') return `${kind === 'link' ? 'A link does not have the moves in it.' : 'No chess moves found in that text.'} ${HOW}`;
   let report: ImportReport;
   try {
     report = await useLibrary.getState().importText(text);
   } catch (error) {
     return (error as Error).message;
   }
-  if (!report.ids.length)
-    return report.skipped[0] ?? 'No chess moves found in that text. On chess.com, open the game, choose Share, then copy the PGN.';
+  if (!report.ids.length) return report.skipped[0] ?? `No chess moves found in that text. ${HOW}`;
   if (report.problems.length) toast(report.problems[0]!, true);
   if (report.skipped.length)
     toast(`${report.skipped.length === 1 ? 'One game was' : `${report.skipped.length} games were`} left out. ${report.skipped[0]}`, true);
@@ -39,7 +52,8 @@ export function useImportAnywhere(): boolean {
     const paste = (event: ClipboardEvent) => {
       if ((event.target as HTMLElement).closest?.('input, textarea')) return;
       const text = event.clipboardData?.getData('text/plain') ?? '';
-      if (!LOOKS_LIKE_PGN.test(text)) return;
+      const kind = kindOfText(text);
+      if (!kind || (kind === 'link' && !/chess/i.test(text))) return;
       event.preventDefault();
       void importAndOpen(text).then(fail);
     };
@@ -104,7 +118,7 @@ export function ImportBox({ compact = false }: { compact?: boolean }) {
         onChange={(event) => setText(event.target.value)}
         onPaste={(event) => {
           const pasted = event.clipboardData.getData('text/plain');
-          if (text.trim() || !LOOKS_LIKE_PGN.test(pasted)) return;
+          if (text.trim() || !kindOfText(pasted)) return;
           event.preventDefault();
           setText(pasted);
           void run(pasted);

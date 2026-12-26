@@ -1,5 +1,6 @@
-import { BookOpenCheck, Dumbbell, GraduationCap, LibraryBig, Pause, Play, Settings2, Swords } from 'lucide-react';
+import { BookOpenCheck, Dumbbell, GraduationCap, Grid3x3, LibraryBig, Pause, Play, Settings2, Swords } from 'lucide-react';
 import { useEffect, useState } from 'react';
+import { BoardPage } from './board/BoardPage.tsx';
 import { useCoach } from './coach/store.ts';
 import { LearnPage } from './learn/LearnPage.tsx';
 import { startController } from './play/controller.ts';
@@ -24,6 +25,7 @@ const PAGES = [
   { id: 'review', path: '/review', label: 'Review', Icon: BookOpenCheck },
   { id: 'practice', path: '/practice', label: 'Practice', Icon: Dumbbell },
   { id: 'learn', path: '/learn', label: 'Learn', Icon: GraduationCap },
+  { id: 'board', path: '/board', label: 'Board', Icon: Grid3x3 },
   { id: 'games', path: '/games', label: 'Games', Icon: LibraryBig },
   { id: 'settings', path: '/settings', label: 'Settings', Icon: Settings2 },
 ];
@@ -133,6 +135,8 @@ export function App() {
           <PracticePage key={id} deck={id} item={item} />
         ) : page === 'learn' ? (
           <LearnPage section={id} item={item} />
+        ) : page === 'board' ? (
+          <BoardPage />
         ) : page === 'rivals' ? (
           <RivalsPage name={id} />
         ) : page === 'you' ? (

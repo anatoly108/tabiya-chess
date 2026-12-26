@@ -4,7 +4,7 @@ import { THREADS, liveEngine } from '../engine/browser.ts';
 import { finished } from './analyse.ts';
 import { toWhite, type Score } from './score.ts';
 
-export type LiveScore = { score: Score; line: string[]; /** Whether Stockfish is through with it. */ done: boolean };
+export type LiveScore = { score: Score; line: string[]; depth: number; /** Whether Stockfish is through with it. */ done: boolean };
 
 const [LONG, SHORT] = [1_500_000, 350_000];
 
@@ -21,14 +21,14 @@ export function useLiveScore(fen: string | null, brief = false): LiveScore | nul
         fen,
         limit: { nodes: (brief ? SHORT : LONG) * THREADS },
         signal: abort.signal,
-        onUpdate: ([first]) => first && !abort.signal.aborted && setResult({ fen, score: toWhite(first.score, turn), line: first.pv, done: false }),
+        onUpdate: ([first]) => first && !abort.signal.aborted && setResult({ fen, score: toWhite(first.score, turn), line: first.pv, depth: first.depth, done: false }),
       })
       .then(({ lines: [first] }) => {
-        if (!abort.signal.aborted && first) setResult({ fen, score: toWhite(first.score, turn), line: first.pv, done: true });
+        if (!abort.signal.aborted && first) setResult({ fen, score: toWhite(first.score, turn), line: first.pv, depth: first.depth, done: true });
       })
       .catch(() => undefined);
     return () => abort.abort();
   }, [fen, over, brief]);
-  if (over) return { score: over, line: [], done: true };
+  if (over) return { score: over, line: [], depth: 0, done: true };
   return result?.fen === fen ? result : null;
 }
