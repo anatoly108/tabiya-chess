@@ -7,7 +7,8 @@ import { importPgn } from '../src/chess/pgn.ts';
 import type { HumanView } from '../src/engine/maia.ts';
 import { opponentsIn, ratingIn } from '../src/rivals/met.ts';
 import { findings, leanOf, typical } from '../src/rivals/report.ts';
-import { speedOf, studyPlayer, type Study } from '../src/rivals/study.ts';
+import { HABITS, VERSION, habitsIn, speedIn, speedOf, studyPlayer, type Study } from '../src/rivals/study.ts';
+import { lineFromSan } from './helpers.ts';
 
 const pgn = (white: string, black: string, result: string, moves: string, day = '20', extra = '') => `[Event "Live Chess"]
 [White "${white}"]
@@ -35,9 +36,12 @@ describe('studying a player', () => {
     expect(s).toMatchObject({ name: 'Queenie', games: 2, rating: 590, speed: 'rapid', record: { won: 1, drawn: 0, lost: 1 }, from: '2026-12-21', to: '2026-12-22' });
     expect(s.habits.queen).toEqual({ yes: 1, of: 1 });
     expect(s.habits.mate).toEqual({ yes: 1, of: 2 });
-    // The missed mate is there to be looked at.
-    expect(s.examples.mate).toEqual([{ fen: expect.stringContaining('r1bqkb1r/pppp1ppp/2n2n2/4p2Q'), uci: 'h5f7' }]);
-    expect(s.examples.hang[0]!.uci).toBe('h5e5');
+    // Both mates are there to be looked at, and so is the move that takes the queen.
+    expect(s.examples.mate).toEqual({
+      did: [{ fen: expect.stringContaining('rnbqkbnr/pppp1ppp/8/4p3/6P1/5P2'), uci: 'd8h4' }],
+      didNot: [{ fen: expect.stringContaining('r1bqkb1r/pppp1ppp/2n2n2/4p2Q'), uci: 'h5f7' }],
+    });
+    expect(s.examples.hang.did[0]).toEqual({ fen: expect.stringContaining('r1bqkb1r/pppp1ppp/2n2n2/4Q3'), uci: 'c6e5' });
     expect(s.wins.mate).toBe(1);
     expect(s.losses.resign).toBe(1);
     expect(s.book[epdOfFen(INITIAL_FEN)]).toEqual({ e2e4: 1 });
@@ -48,6 +52,14 @@ describe('studying a player', () => {
     // Bxc6 is an even trade that was possible twice: the first time the bishop could take, it did.
     expect(s.habits.trade.yes).toBe(1);
     expect(s.habits.free.of).toBe(0);
+  });
+
+  it('does not call a trade a piece left behind', () => {
+    const hangs = (moves: string, side: 'white' | 'black') => habitsIn(lineFromSan(moves), side, false).filter(({ id, yes }) => id === 'hang' && yes);
+    // The bishop takes a knight and is taken back, and the queens go the same way.
+    expect(hangs('e4 e5 Nf3 d6 d4 Bg4 dxe5 Bxf3 Qxf3 dxe5', 'black')).toEqual([]);
+    expect(hangs('e4 e5 Nf3 d6 d4 exd4 Qxd4 Nc6 Bb5 Bd7 Bxc6 Bxc6 Nc3 Nf6 e5 dxe5 Qxd8+ Rxd8', 'white')).toEqual([]);
+    expect(hangs('e4 e5 Nf3 d6 Nxe5 dxe5', 'white')).toEqual([{ id: 'hang', yes: true, example: { fen: expect.any(String), uci: 'd6e5' } }]);
   });
 
   it('groups their openings and reads the clock', async () => {
@@ -64,14 +76,15 @@ describe('studying a player', () => {
 
   it('knows chess.com’s kinds of games', () => {
     expect([speedOf('600+5'), speedOf('600'), speedOf('180+2'), speedOf('60'), speedOf('1/86400'), speedOf(undefined)]).toEqual(['rapid', 'rapid', 'blitz', 'bullet', 'daily', 'bullet']);
+    expect([speedIn('600+5'), speedIn('-'), speedIn(null)]).toEqual(['rapid', null, null]);
   });
 });
 
 const base: Study = {
-  version: 1, name: 'x', games: 40, speed: 'rapid', from: null, to: null, rating: 600, record: { won: 20, drawn: 0, lost: 20 }, book: {},
+  version: VERSION, name: 'x', games: 40, speed: 'rapid', from: null, to: null, rating: 600, record: { won: 20, drawn: 0, lost: 20 }, book: {},
   lines: { white: [], black: [] }, pace: 9, wins: { mate: 5, resign: 10, time: 5, other: 0 }, losses: { mate: 10, resign: 10, time: 0, other: 0 },
   habits: Object.fromEntries((['queen', 'castle', 'trade', 'check', 'free', 'hang', 'mate'] as const).map((id) => [id, { yes: Math.round(typical(id, 600) * 200), of: 200 }])) as Study['habits'],
-  examples: { queen: [], castle: [], trade: [], check: [], free: [], hang: [], mate: [] },
+  examples: Object.fromEntries(HABITS.map((id) => [id, { did: [{ fen: `did ${id}`, uci: 'e2e4' }], didNot: [{ fen: `did not ${id}`, uci: 'e2e4' }] }])) as Study['examples'],
 };
 
 describe('the scouting report', () => {
@@ -154,8 +167,8 @@ describe('the bot that plays like them', () => {
 });
 
 describe('who the user has met', () => {
-  const game = (white: string, black: string, side: GameSummary['side'], playedOn: string, ratings = { white: 500, black: 600 }, source: GameSummary['source'] = 'imported') =>
-    ({ id: white + black + playedOn, white, black, side, playedOn, ratings, source, result: '1-0' }) as GameSummary;
+  const game = (white: string, black: string, side: GameSummary['side'], playedOn: string, ratings = { white: 500, black: 600 }, source: GameSummary['source'] = 'imported', control: string | null = '600') =>
+    ({ id: white + black + playedOn, white, black, side, playedOn, ratings, source, control, result: '1-0' }) as GameSummary;
 
   it('lists opponents once, whoever came last first, and leaves bots out', () => {
     const met = opponentsIn([
@@ -171,5 +184,8 @@ describe('who the user has met', () => {
   it('knows the user’s latest rating', () => {
     expect(ratingIn([game('me', 'a', 'white', '2026-12-01'), game('b', 'me', 'black', '2026-12-20')])).toBe(600);
     expect(ratingIn([])).toBeNull();
+    // Each speed has its own rating, and one quick game does not change how strong they are.
+    const at = (day: string, white: number, control: string) => game('me', 'a', 'white', day, { white, black: 600 }, 'imported', control);
+    expect(ratingIn([at('2026-12-20', 300, '60'), at('2026-12-18', 610, '600+5'), at('2026-12-17', 590, '600')])).toBe(610);
   });
 });

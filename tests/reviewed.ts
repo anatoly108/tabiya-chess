@@ -46,6 +46,7 @@ export function reviewedGame(moves: string, side: Color, thoughts: Record<number
     plies: line.plies.length,
     side,
     ratings: { white: side === 'white' ? rating : 700, black: side === 'black' ? rating : 700 },
+    control,
     reviewed: true,
     strength: 9000,
     accuracy: review.accuracy,

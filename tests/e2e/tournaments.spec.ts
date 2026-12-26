@@ -34,7 +34,7 @@ test('finds a tournament, a player and a game', async ({ page }) => {
   await expect(boards.filter({ hasText: 'Kaya vs Wood' })).toContainText('Live, move 2. Wood to move');
   await expect(boards.filter({ hasText: 'Berg vs Holm' })).toContainText('1 move to find');
   await boards.filter({ hasText: 'Berg vs Holm' }).hover();
-  await expect(boards.filter({ hasText: 'Berg vs Holm' })).toContainText('6.Bxf7+ Wins the pawn on f7 with check.');
+  await expect(boards.filter({ hasText: 'Berg vs Holm' })).toContainText('6.Bxf7+ Takes the pawn on f7 with check.');
   // A round that has not begun says when it does.
   await page.getByRole('navigation', { name: 'Rounds' }).getByText('4', { exact: true }).click();
   await expect(page.getByText(/Round 4 starts tomorrow at/)).toBeVisible();

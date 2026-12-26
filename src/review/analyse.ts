@@ -1,7 +1,8 @@
 import type { Book } from '../chess/book.ts';
 import { legalMoves, opposite, positionFromFen, turnOf, type Color } from '../chess/core.ts';
 import { epds, fenAt, type GameLine } from '../chess/game.ts';
-import { exchange, moveFacts } from '../chess/tactics.ts';
+import { moveFacts } from '../chess/tactics.ts';
+import { exchange } from '../chess/trades.ts';
 import type { EnginePool } from '../engine/pool.ts';
 import { parseSquare } from 'chessops/util';
 import { mateFor, toWhite, winChance, type Score } from './score.ts';

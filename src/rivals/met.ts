@@ -1,5 +1,6 @@
 // Who the user has met, from the games that were brought in.
 import type { GameSummary } from '../../shared/types.ts';
+import { mostCommon, speedIn } from './study.ts';
 
 export type Opponent = { name: string; rating: number | null; /** The latest first. */ games: GameSummary[] };
 
@@ -21,9 +22,12 @@ export function opponentsIn(games: readonly GameSummary[]): Opponent[] {
   return [...met.values()];
 }
 
-/** The user's latest rating on chess.com, from the newest game that says. */
+/** The user's latest rating on chess.com, which keeps one for each speed: the one for the speed they play most. */
 export function ratingIn(games: readonly GameSummary[]): number | null {
-  const rated = games.filter((g) => g.source === 'imported' && g.side && g.ratings[g.side]);
-  const latest = rated.reduce<GameSummary | null>((a, b) => (!a || (b.playedOn ?? '') > (a.playedOn ?? '') ? b : a), null);
-  return latest && latest.ratings[latest.side!];
+  const rated = games
+    .filter((game) => game.source === 'imported' && game.side && game.ratings[game.side])
+    .sort((a, b) => (b.playedOn ?? '').localeCompare(a.playedOn ?? ''));
+  const usual = mostCommon(rated.map((game) => speedIn(game.control)));
+  const latest = rated.find((game) => speedIn(game.control) === usual);
+  return latest?.ratings[latest.side!] ?? null;
 }

@@ -100,6 +100,8 @@ function Decision({ fen, previous, played, best, onTry, children }: Props) {
           step={STEP}
           value={rating}
           onChange={(event) => useChosen.setState({ rating: Number(event.target.value) })}
+          // The arrow keys belong to the game again once the pointer lets go.
+          onPointerUp={(event) => event.currentTarget.blur()}
           style={{ '--fill': `${((rating - LOWEST) / (HIGHEST - LOWEST)) * 100}%` } as React.CSSProperties}
         />
       </div>

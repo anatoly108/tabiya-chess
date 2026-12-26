@@ -4,10 +4,12 @@ import { castlingSide, type Position } from 'chessops/chess';
 import { SquareSet } from 'chessops/squareSet';
 import { isNormal, type Color, type Square } from 'chessops/types';
 import { makeSquare, parseSquare } from 'chessops/util';
-import { legalMove, legalMoves, opposite, positionFromFen } from '../chess/core.ts';
-import { VALUE, exchange, passMove } from '../chess/tactics.ts';
+import { fenAfter, fenOf, legalMove, legalMoves, opposite, positionFromFen, turnOf } from '../chess/core.ts';
+import { answerTo, mateMoves, moveFacts, passMove, type Option } from '../chess/tactics.ts';
+import { MATED, VALUE, exchange, exchangeLater, pinOn, takers, worthOf, type Pin } from '../chess/trades.ts';
 import type { Shape } from '../ui/Board.tsx';
 import type { Said, SpotRef } from '../ui/MoveName.tsx';
+import { times } from '../words.ts';
 
 /** How a square is marked. `styles/board.css` has a look for each. */
 export type Mark =
@@ -52,67 +54,156 @@ const arrow = (from: Square, to: Square, kind: Shape['kind']): Shape => ({ from:
 export const looking = (pos: Position, square: Square, by: Color, occupied = pos.board.occupied) =>
   pos.kingAttackers(square, by, occupied).intersect(occupied);
 
-/** What the side to move wins by taking on a square, or 0 when it cannot or should not. */
-function wins(pos: Position, square: Square): number {
-  const able = [...looking(pos, square, pos.turn)].some((from) => pos.dests(from).has(square));
-  return able ? exchange(pos, square, pos.turn) : 0;
-}
-
-/** What the enemy could win by taking this piece now, whoever is to move. */
-function atRisk(pos: Position, square: Square): number {
-  const { color } = pos.board.get(square)!;
-  const view = pos.turn === color ? passMove(pos) : pos;
-  return view ? wins(view, square) : exchange(pos, square, opposite(color));
-}
-
 const empty = (): Picture => ({ title: null, rows: [], squares: {}, shapes: [] });
 
 // ---- One piece or square ---------------------------------------------------------------------
 
-/** A piece: who attacks it, who protects it and where it can go. An empty square: who controls it. */
-export function pointAt(fen: string, name: string, user: Eyes): Picture {
+/** Who can take a piece and who can take back, with everybody who stands behind the others. */
+export type Fight = {
+  attackers: Square[];
+  guards: Square[];
+  /** They look at the square, but a pin holds them where they are. */
+  held: Square[];
+  /** Its own king stands next to it, but every way of taking it back would be into check. */
+  kingOnly: boolean;
+  /** How many can take part on each side, those behind the others included. */
+  sides: { against: number; for: number };
+  /** What taking it wins now. */
+  gain: number;
+};
+
+export function fightFor(pos: Position, square: Square): Fight {
+  const { color } = pos.board.get(square)!;
+  const enemy = opposite(color);
+  const { occupied } = pos.board;
+  const checkers = pos.isCheck() ? looking(pos, pos.board.kingOf(pos.turn)!, opposite(pos.turn)) : SquareSet.empty();
+  const attackers = takers(pos, square, enemy, occupied, checkers);
+  // Who can take back depends on who takes: the attacker may have stood in the way, or have held a pin.
+  const guards = attackers.length
+    ? [...new Set(attackers.flatMap((by) => takers(pos, square, color, occupied.without(by).with(square), checkers)))]
+    : takers(pos, square, color, occupied, checkers);
+  const all = (side: Color, first: Square[]) => {
+    let rest = occupied;
+    let count = 0;
+    for (let row = first; row.length; row = takers(pos, square, side, rest, checkers).filter((from) => pos.board.getRole(from) !== 'king')) {
+      count += row.length;
+      for (const from of row) rest = rest.without(from);
+    }
+    return count;
+  };
+  const held = [...looking(pos, square, enemy), ...looking(pos, square, color)].filter((from) => pos.board.getRole(from) !== 'king' && !attackers.includes(from) && !guards.includes(from) && pinOn(pos, from)?.king);
+  const kingOnly = !guards.length && attackers.length > 0 && looking(pos, square, color).intersect(pos.board.king).nonEmpty();
+  return { attackers, guards, held, kingOnly, sides: { against: all(enemy, attackers), for: all(color, guards) }, gain: exchange(pos, square, enemy) };
+}
+
+const worth = (pos: Position, square: Square) => VALUE[pos.board.getRole(square)!];
+export const cheapest = (pos: Position, squares: Square[]) => squares.reduce((a, b) => (worth(pos, b) < worth(pos, a) ? b : a));
+
+/** Why a piece can be won although something protects it. */
+export function whyLost(pos: Position, square: Square, { attackers, guards, kingOnly, sides }: Fight): Said {
+  const by = cheapest(pos, attackers);
+  if (kingOnly) return ['Only the king protects it, and a king may not step into check.'];
+  if (!guards.length) return ['It can be taken for free.'];
+  if (worth(pos, by) < worth(pos, square)) return ['It is protected, but ', piece(pos, by), ' is worth less.'];
+  if (sides.against > sides.for) return [`It is attacked ${times(sides.against)} and protected only ${times(sides.for)}.`];
+  return start([piece(pos, cheapest(pos, guards)), ' protects it, but would be lost when it takes back.']);
+}
+
+/** "The knight on f6 cannot take it: it is pinned to the king." */
+export function heldBack(pos: Position, from: Square, square: Square, owner = 'the'): Said {
+  const { by, behind } = pinOn(pos, from)!;
+  const cannot = pos.board.getColor(from) === pos.board.getColor(square) ? 'protect it' : 'take it';
+  return [...start([piece(pos, from, owner, [arrow(by, behind, 'idea')])]), ` cannot ${cannot}: it is pinned to the king.`];
+}
+
+const pinRow = (pos: Position, { by, behind, king }: Pin): Row => {
+  const line = [arrow(by, behind, 'idea')];
+  return king
+    ? { tone: 'line', said: ['Pinned to the king by ', piece(pos, by, 'the', line), '.'] }
+    : { tone: 'line', said: ['Pinned: when it moves, ', piece(pos, by, 'the', line), ' can take ', piece(pos, behind), '.'] };
+};
+
+type Where = { to: Square; mark: Mark; /** What is lost there or left behind. */ why?: 'lost' | 'mate' | Square; mates?: boolean };
+
+/** Every square a piece can go to, and what comes of it. */
+function ways(view: Position, square: Square): Where[] {
+  const color = view.turn;
+  const enemy = opposite(color);
+  const name = makeSquare(square);
+  const before = new Map([...view.board[color]].map((s) => [s, exchange(view, s, enemy)]));
+  return legalMoves(view).flatMap(({ uci }): Where[] => {
+    if (!uci.startsWith(name) || (uci.length === 5 && uci[4] !== 'q')) return [];
+    const move = legalMove(view, uci)!;
+    if (!isNormal(move)) return [];
+    const next = view.clone();
+    next.play(move);
+    const { to } = move;
+    if (next.isCheckmate()) return [{ to, mark: 'win', mates: true }];
+    const takes = worthOf(view, move);
+    const gain = takes - exchange(next, to, enemy);
+    if (gain < 0) return [{ to, mark: 'risk', why: 'lost' }];
+    if (mateMoves(next).length) return [{ to, mark: 'risk', why: 'mate' }];
+    let left: { square: Square; cost: number } | null = null;
+    for (const s of next.board[color]) {
+      const cost = s === to || next.board.getRole(s) === 'king' ? 0 : exchange(next, s, enemy) - (before.get(s) ?? 0);
+      if (cost > (left?.cost ?? 0)) left = { square: s, cost };
+    }
+    if (left && left.cost > gain) return [{ to, mark: 'risk', why: left.square }];
+    const total = gain - (left?.cost ?? 0);
+    return [{ to, mark: total > 0 ? 'win' : takes ? 'trade' : 'go' }];
+  });
+}
+
+/**
+ * A piece: who attacks it, who protects it and where it can go. An empty square: who controls it.
+ * With `quiet` it does not say what is good or bad, so that an exercise stays an exercise.
+ */
+export function pointAt(fen: string, name: string, user: Eyes, quiet = false): Picture {
   const pos = positionFromFen(fen);
   const square = parseSquare(name)!;
   const found = pos.board.get(square);
   if (!found) return emptySquare(pos, square, user);
   if (found.role === 'king') return { ...empty(), ...kingPart(pos, found.color, user, true), title: start([piece(pos, square, whose(found.color, user))]) };
 
-  const { color, role } = found;
-  const enemy = opposite(color);
-  const attackers = [...looking(pos, square, enemy)];
-  const defenders = [...looking(pos, square, color)];
+  const { color } = found;
+  const fight = fightFor(pos, square);
+  const { attackers, guards, held } = fight;
+  const pin = pinOn(pos, square);
   const picture = empty();
   picture.title = start([piece(pos, square, whose(color, user))]);
-  picture.shapes = [...attackers.map((from) => arrow(from, square, 'threat')), ...defenders.map((from) => arrow(from, square, 'best'))];
+  picture.shapes = [...attackers.map((from) => arrow(from, square, 'threat')), ...guards.map((from) => arrow(from, square, 'best')), ...(pin ? [arrow(pin.by, pin.behind, 'idea')] : [])];
 
-  const risk = attackers.length ? atRisk(pos, square) : 0;
   const { rows, squares } = picture;
   rows.push(attackers.length ? { tone: 'attack', said: ['Attacked by ', ...all(attackers.map((from) => piece(pos, from))), '.'] } : { said: ['Nothing attacks it.'] });
-  rows.push(defenders.length ? { tone: 'protect', said: ['Protected by ', ...all(defenders.map((from) => piece(pos, from))), '.'] } : { said: ['Nothing protects it.'] });
-  if (risk) rows.push({ tone: 'danger', said: [defenders.length ? 'It can still be taken: the trade costs more than it gives.' : 'It can be taken for free.'] });
+  if (guards.length) rows.push({ tone: 'protect', said: ['Protected by ', ...all(guards.map((from) => piece(pos, from))), '.'] });
+  else if (!fight.kingOnly) rows.push({ said: ['Nothing protects it.'] });
+  else if (quiet) rows.push({ said: ['Only its king stands next to it.'] });
+  for (const from of held) rows.push({ tone: 'line', said: heldBack(pos, from, square) });
+  if (fight.gain && !quiet) rows.push({ tone: 'danger', said: whyLost(pos, square, fight) });
+  if (pin) rows.push(pinRow(pos, pin));
 
   const view = pos.turn === color ? pos : passMove(pos);
-  const count: Partial<Record<Mark, number>> = {};
-  for (const { uci } of view ? legalMoves(view) : []) {
-    if (!uci.startsWith(name) || (uci.length === 5 && uci[4] !== 'q')) continue;
-    const move = legalMove(view!, uci)!;
-    if (!isNormal(move)) continue;
-    const passing = role === 'pawn' && move.to === view!.epSquare;
-    const victim = passing ? 'pawn' : view!.board.getRole(move.to);
-    const next = view!.clone();
-    next.play(move);
-    const gain = (victim ? VALUE[victim] : 0) + (move.promotion ? VALUE.queen - VALUE.pawn : 0) - wins(next, move.to);
-    const mark: Mark = victim ? (gain > 0 ? 'win' : gain === 0 ? 'trade' : 'risk') : gain < 0 ? 'risk' : gain > 0 ? 'win' : 'go';
-    squares[makeSquare(move.to)] = mark;
-    count[mark] = (count[mark] ?? 0) + 1;
+  const places = view ? ways(view, square).map((place): Where => (quiet ? { to: place.to, mark: 'go' } : place)) : [];
+  for (const { to, mark } of places) squares[makeSquare(to)] = mark;
+  const has = (fits: (place: Where) => boolean) => places.filter(fits).map(({ to }) => to);
+  const named = (list: Square[]) => all(list.map((s) => (pos.board.has(s) ? piece(pos, s) : spot(makeSquare(s), [s]))));
+  const [win, trade, go] = (['win', 'trade', 'go'] as const).map((mark) => has((place) => place.mark === mark && !place.mates)) as [Square[], Square[], Square[]];
+  const count = (list: Square[]) => spot(squaresOf(list.length), list);
+  const mates = has((place) => place.mates === true);
+  if (mates.length) rows.push({ tone: 'win', said: ['Can give checkmate on ', ...all(mates.map((s) => spot(makeSquare(s), [s]))), '.'] });
+  if (win.length) rows.push({ tone: 'win', said: [win.every((s) => pos.board.has(s)) ? 'Can win ' : 'Wins something on ', ...named(win), '.'] });
+  if (trade.length) rows.push({ tone: 'trade', said: ['Can be traded for ', ...named(trade), '.'] });
+  if (go.length) rows.push({ tone: 'go', said: [spot(`${go.length}${quiet ? '' : ' safe'} square${go.length === 1 ? '' : 's'}`, go), ' to go to.'] });
+  const lost = has(({ why }) => why === 'lost');
+  if (lost.length) rows.push({ tone: 'risk', said: [count(lost), ' where it would be lost.'] });
+  const mated = has(({ why }) => why === 'mate');
+  if (mated.length) rows.push({ tone: 'risk', said: [count(mated), ` that allow${mated.length === 1 ? 's' : ''} checkmate.`] });
+  const leaves = new Set(places.flatMap(({ why }) => (typeof why === 'number' ? [why] : [])));
+  for (const behind of leaves) {
+    const from = has(({ why }) => why === behind);
+    rows.push({ tone: 'risk', said: [count(from), ` that leave${from.length === 1 ? 's' : ''} `, piece(pos, behind), ' to be taken.'] });
   }
-  const has = (mark: Mark) => Object.keys(squares).filter((s) => squares[s] === mark).map((s) => parseSquare(s)!);
-  const { win = 0, trade = 0, go = 0, risk: bad = 0 } = count;
-  if (win) rows.push({ tone: 'win', said: ['Wins something on ', ...all(has('win').map((s) => spot(makeSquare(s), [s]))), '.'] });
-  if (trade) rows.push({ tone: 'trade', said: ['An even trade on ', ...all(has('trade').map((s) => spot(makeSquare(s), [s]))), '.'] });
-  if (go) rows.push({ tone: 'go', said: [spot(go === 1 ? '1 safe square' : `${go} safe squares`, has('go')), ' to go to.'] });
-  if (bad) rows.push({ tone: 'risk', said: [spot(bad === 1 ? '1 square' : `${bad} squares`, has('risk')), ' where it would be lost.'] });
-  if (view && !win && !trade && !go && !bad) rows.push({ said: ['It has nowhere to go.'] });
+  if (view && !places.length) rows.push({ said: ['It has nowhere to go.'] });
   return picture;
 }
 
@@ -144,9 +235,33 @@ function withinReach(pos: Position, color: Color): SquareSet {
       const next = view.clone();
       next.play(view.board.pawn.has(from) && (to < 8 || to > 55) ? { from, to, promotion: 'queen' } : { from, to });
       const now = next.board.get(to);
-      if (now?.color === color && !wins(next, to)) reach = reach.union(attacks(now, to, next.board.occupied));
+      if (now?.color === color && !exchange(next, to, next.turn)) reach = reach.union(attacks(now, to, next.board.occupied));
     }
   return reach;
+}
+
+/** Why taking a piece that looks free is no gain for the side to move, and what it comes to. Null when it is a gain. */
+function trap(pos: Position, square: Square, user: Eyes): { comes: number; said: Said } | null {
+  const takes = takers(pos, square, pos.turn).map((from) => {
+    const crowned = pos.board.pawn.has(from) && (square < 8 || square > 55) ? 'q' : '';
+    const facts = moveFacts(pos, makeSquare(from) + makeSquare(square) + crowned)!;
+    const but = answerTo(pos, facts);
+    return { facts, but, comes: but?.mate ? -MATED : facts.net };
+  });
+  const best = takes.sort((a, b) => b.comes - a.comes)[0];
+  if (!best?.but || best.comes > 0) return null;
+  const { facts, but, comes } = best;
+  const fen = fenOf(pos);
+  const taking = { fen, uci: facts.uci, kind: 'played' as const };
+  const after = fenAfter(fen, [facts.uci]);
+  const answer = { fen: after, uci: but.uci, kind: 'threat' as const };
+  if (but.mate) return { comes, said: ['But ', taking, ' allows ', answer, ', checkmate.'] };
+  const verb = user === null ? 's' : '';
+  const left = parseSquare(but.takes!.square)!;
+  return {
+    comes,
+    said: ['But after ', taking, `, ${who(opposite(pos.turn), user)} answer${verb} `, answer, ` and take${verb} `, spot(`${whose(pos.turn, user)} ${but.takes!.role} on ${but.takes!.square}`, [left]), '.'],
+  };
 }
 
 /** Pieces that can be won, and pieces nothing protects: most tactics start with one of those. */
@@ -157,15 +272,14 @@ export function loosePicture(fen: string, user: Eyes): Picture {
   const bare: SpotRef[] = [];
   for (const color of [first, opposite(first)]) {
     const enemy = opposite(color);
-    const lost: { cost: number; found: SpotRef }[] = [];
+    const lost: { cost: number; at: Square; found: SpotRef }[] = [];
     const reach = withinReach(pos, enemy);
     for (const square of pos.board[color]) {
       const role = pos.board.getRole(square)!;
       if (role === 'king') continue;
-      const by = [...looking(pos, square, enemy)];
-      const cost = by.length ? atRisk(pos, square) : 0;
+      const cost = exchange(pos, square, enemy);
       if (cost > 0) {
-        lost.push({ cost, found: piece(pos, square, 'the', by.map((from) => arrow(from, square, 'threat'))) });
+        lost.push({ cost, at: square, found: piece(pos, square, 'the', takers(pos, square, enemy).map((from) => arrow(from, square, 'threat'))) });
         picture.squares[makeSquare(square)] = color === first ? 'danger' : 'chance';
       } else if (role !== 'pawn' && reach.has(square) && looking(pos, square, color).isEmpty()) {
         bare.push(piece(pos, square, whose(color, user)));
@@ -173,15 +287,56 @@ export function loosePicture(fen: string, user: Eyes): Picture {
       }
     }
     const tone: Tone = color === first ? 'danger' : 'chance';
+    lost.sort((a, b) => b.cost - a.cost);
     picture.rows.push(
       lost.length
-        ? { tone, said: [`${capital(who(color, user))} can lose `, ...all(lost.sort((a, b) => b.cost - a.cost).map(({ found }) => found)), '.'] }
-        : { said: [`Nothing of ${user === null ? NAME[color] : color === user ? 'yours' : 'theirs'} can be won right now.`] },
+        ? { tone, said: [`${capital(who(color, user))} can lose `, ...all(lost.map(({ found }) => found)), '.'] }
+        : { said: [`Nothing of ${user === null ? `${NAME[color]}’s` : color === user ? 'yours' : 'theirs'} is there to be taken right now.`] },
     );
+    const view = pos.turn === enemy ? pos : passMove(pos);
+    if (!view) continue;
+    const mate = mateMoves(view)[0];
+    if (mate) picture.rows.push({ tone, said: [`${capital(who(enemy, user))} ${pos.turn === enemy ? 'can play' : user === null ? 'threatens' : 'threaten'} `, { fen: fenOf(view), uci: mate.uci, kind: enemy === first ? 'hint' : 'threat' }, ', checkmate.'] });
+    // The first one is what everybody would take. Of the others only a real trap is worth the space.
+    const [worst] = lost
+      .slice(0, 4)
+      .flatMap(({ at }, i) => {
+        const found = trap(view, at, user);
+        return found && (i === 0 || found.comes <= -2) ? [found] : [];
+      })
+      .sort((a, b) => a.comes - b.comes);
+    if (worst) picture.rows.push({ tone: 'risk', said: worst.said });
   }
   if (bare.length) picture.rows.push({ tone: 'bare', said: ['Not protected, and one move from being attacked: ', ...all(bare), '.'] });
   return picture;
 }
+
+// ---- What a move comes to ----------------------------------------------------------------------
+
+/** What a check, a capture or an attack comes to, to follow the name of the move: "wins the knight". */
+export function comesTo(fen: string, { uci, piece: role, to, mate, stalemate, check, capture, promotes, gain, net, price, attacks: aims, threatensMate, but }: Option, user: Eyes): Said {
+  const mover = turnOf(fen);
+  const taken = capture === 'pawn' ? 'a pawn' : capture ? `the ${capture}` : '';
+  if (mate) return ['is checkmate'];
+  if (stalemate) return ['is stalemate, a draw'];
+  if (but && (but.mate || net <= 0)) {
+    const answer = { fen: fenAfter(fen, [uci]), uci: but.uci, kind: 'threat' as const };
+    const first = capture ? `takes ${taken}` : check ? 'gives check' : threatensMate ? 'threatens checkmate' : aims[0] ? `attacks the ${aims[0].role}` : 'is possible';
+    return but.mate ? [`${first}, but then `, answer, ' is checkmate'] : [`${first}, but then `, answer, ' takes ', spot(`${whose(mover, user)} ${but.takes!.role}`, [parseSquare(but.takes!.square)!])];
+  }
+  if (promotes && gain > 0) return [`makes a ${promotes}${capture ? ` and takes ${taken}` : ''}`];
+  if (capture) {
+    if (gain > 0 && net > 0) return [gain >= VALUE[capture] ? `wins ${taken}` : VALUE[capture] - gain === VALUE[role] ? `wins ${taken} for a ${role}` : 'comes out ahead'];
+    return [gain < 0 ? `gives up the ${role} for ${taken}` : 'is an even trade'];
+  }
+  if (gain < 0) return [`gives up the ${role}`];
+  if (threatensMate) return ['threatens ', { fen: afterPass(fen, uci), uci: mateMoves(positionFromFen(afterPass(fen, uci)))[0]!.uci, kind: 'hint' }];
+  if (aims[0] && price !== 0) return [`${check ? 'also ' : ''}attacks `, spot(`the ${aims[0].role} on ${aims[0].square}`, [parseSquare(aims[0].square)!], [arrow(parseSquare(to)!, parseSquare(aims[0].square)!, 'threat')])];
+  return [price === 0 ? 'can be traded off' : 'is safe'];
+}
+
+/** The position after a move with the same side to move again, to show what it threatens. */
+const afterPass = (fen: string, uci: string) => fenOf(passMove(positionFromFen(fenAfter(fen, [uci])))!);
 
 // ---- Who controls what -------------------------------------------------------------------------
 
@@ -234,18 +389,29 @@ export function changePicture(before: string, uci: string, user: Eyes): Picture 
   if (castles) rows.push({ said: ['The king goes into hiding, and the rook comes out of its corner.'] });
 
   const attacked: SpotRef[] = [];
+  const guarded: SpotRef[] = [];
   for (const square of now.board[enemy]) {
-    const since = looking(now, square, me).diff(looking(old, square, me)).intersect(now.board[me]);
+    const attackedBefore = looking(old, square, me);
+    let since = looking(now, square, me).diff(attackedBefore).intersect(now.board[me]);
+    // It looked at the same piece from where it stood before.
+    if (attackedBefore.has(move.from)) since = since.without(to);
     if (since.isEmpty()) continue;
     const arrows = [...since].map((from) => arrow(from, square, 'threat'));
     // A protected pawn or piece that is worth less than its attacker is not in any danger.
-    const real = now.board.getRole(square) === 'king' || atRisk(now, square) > 0;
-    if (!real && !since.has(to)) continue;
-    if (real) squares[makeSquare(square)] = me === (user ?? 'white') ? 'chance' : 'danger';
+    const real = now.board.getRole(square) === 'king' || exchange(now, square, me) > 0;
+    if (!real) {
+      if (since.has(to) && now.board.getRole(square) !== 'pawn') guarded.push(piece(now, square, 'the', arrows));
+      continue;
+    }
+    squares[makeSquare(square)] = me === (user ?? 'white') ? 'chance' : 'danger';
     shapes.push(...arrows);
     attacked.push(piece(now, square, 'the', arrows));
   }
   if (attacked.length) rows.push({ tone: 'attack', said: ['Now attacks ', ...all(attacked), '.'] });
+  else if (guarded.length) {
+    shapes.push(...guarded.flatMap((spot) => spot.shapes ?? []));
+    rows.push({ tone: 'attack', said: ['Now looks at ', ...all(guarded), `, which ${guarded.length === 1 ? 'is' : 'are'} protected.`] });
+  }
 
   const opened: SpotRef[] = [];
   for (const square of now.board[me]) {
@@ -268,9 +434,10 @@ export function changePicture(before: string, uci: string, user: Eyes): Picture 
     const role = now.board.getRole(square)!;
     if (role === 'king') continue;
     const was = square === to ? move.from : square;
-    const risk = atRisk(now, square);
-    const before = old.board[me].has(was) ? atRisk(old, was) : 0;
-    if (risk > 0 && before === 0) {
+    // A check only puts off what is in danger.
+    const risk = exchangeLater(now, square, enemy);
+    const before = old.board[me].has(was) ? exchangeLater(old, was, enemy) : 0;
+    if (risk > 0 && (before === 0 || square === to)) {
       squares[makeSquare(square)] = me === (user ?? 'white') ? 'danger' : 'chance';
       left.push(piece(now, square, 'the', [...looking(now, square, enemy)].map((from) => arrow(from, square, 'threat'))));
     } else if (before > 0 && risk === 0) saved.push(piece(now, square));
@@ -280,7 +447,7 @@ export function changePicture(before: string, uci: string, user: Eyes): Picture 
     }
   }
   if (saved.length) rows.push({ tone: 'protect', said: ['Gets ', ...all(saved), ' out of danger.'] });
-  if (left.length) rows.push({ tone: me === (user ?? 'white') ? 'danger' : 'chance', said: ['Leaves ', ...all(left), ' to be taken.'] });
+  if (left.length) rows.push({ tone: me === (user ?? 'white') ? 'danger' : 'chance', said: ['Leaves ', ...all(left), now.isCheck() ? ' to be taken after the check.' : ' to be taken.'] });
   if (bare.length) rows.push({ tone: 'bare', said: ['No longer protects ', ...all(bare), '.'] });
   if (!rows.length) rows.push({ said: ['A quiet move: it attacks nothing new and leaves nothing behind.'] });
   return picture;
@@ -308,8 +475,9 @@ function kingPart(pos: Position, color: Color, user: Eyes, alone: boolean): Pick
   shapes.push(...checkers.map((from) => arrow(from, king, 'threat')));
   const name = alone ? 'The king' : capital(`${whose(color, user)} king`);
   const mated = pos.turn === color && pos.isCheckmate();
+  const stuck = pos.turn === color && pos.isStalemate();
 
-  if (!mated) {
+  if (!mated && !stuck) {
     if (checkers.length) rows.push({ tone: 'attack', said: [`${name} is in check from `, ...all(checkers.map((from) => piece(pos, from))), '.'] });
     rows.push(
       out.length
@@ -325,7 +493,8 @@ function kingPart(pos: Position, color: Color, user: Eyes, alone: boolean): Pick
     return { rows, squares, shapes };
   }
 
-  rows.push({ tone: 'attack', said: ['Check from ', ...all(checkers.map((from) => piece(pos, from))), checkers.length > 1 ? '. Against two at once only the king can move.' : '.'] });
+  if (stuck) rows.push({ said: ['Nothing gives check, but there is no legal move.'] });
+  else rows.push({ tone: 'attack', said: ['Check from ', ...all(checkers.map((from) => piece(pos, from))), checkers.length > 1 ? '. Against two at once only the king can move.' : '.'] });
   if (checkers.length === 1) {
     const from = checkers[0]!;
     const role = pos.board.getRole(from)!;
@@ -346,15 +515,18 @@ function kingPart(pos: Position, color: Color, user: Eyes, alone: boolean): Pick
     shapes.push(arrow(by[0]!, square, 'quiet'));
   }
   const free = covered.filter((s) => !checkers.includes(s));
-  if (free.length) rows.push({ tone: 'covered', said: [...start([spot(free.length === 1 ? makeSquare(free[0]!) : `${free.length} squares next to it`, free)]), ` ${free.length === 1 ? 'is' : 'are'} covered.`] });
+  if (free.length) rows.push({ tone: 'covered', said: [...start([spot(free.length === 1 ? `the square ${makeSquare(free[0]!)}` : `${free.length} squares next to the king`, free)]), ` ${free.length === 1 ? 'is' : 'are'} covered.`] });
   if (blocked.length) rows.push({ tone: 'blocked', said: ['Its own ', ...all(blocked.map((s) => spot(`${pos.board.getRole(s)} on ${makeSquare(s)}`, [s]))), blocked.length === 1 ? ' is in its way.' : ' are in its way.'] });
+  const others = stuck ? [...pos.board[color].without(king)] : [];
+  if (others.length) rows.push({ tone: 'blocked', said: [...start(all(others.map((s) => piece(pos, s)))), ' cannot move either.'] });
   return { rows, squares, shapes };
 }
 
 export function kingPicture(fen: string, user: Eyes): Picture {
   const pos = positionFromFen(fen);
-  // In a checkmate there is only one king to talk about.
+  // At the end there is only one king to talk about.
   if (pos.isCheckmate()) return { ...kingPart(pos, pos.turn, user, true), title: ['Why it is checkmate'] };
+  if (pos.isStalemate()) return { ...kingPart(pos, pos.turn, user, true), title: ['Why it is stalemate'] };
   const first = user ?? 'white';
   const [mine, theirs] = [kingPart(pos, first, user, false), kingPart(pos, opposite(first), user, false)];
   return {

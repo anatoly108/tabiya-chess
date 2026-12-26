@@ -46,3 +46,21 @@ export function describeScore(score: Score): string {
   if (size < 350) return `${who} is clearly better`;
   return `${who} is winning`;
 }
+
+/** Who stands how much better, as the end of a sentence. */
+function standing(score: Score, is: string): string {
+  const words = describeScore(score);
+  return words === 'Equal' ? `the game ${is} level` : words === 'Draw' ? `the game ${is} a draw` : words.replace(' is ', ` ${is} `).replace(' has ', ` ${is === 'was' ? 'had' : 'has'} `);
+}
+
+/** Two moves next to each other, for when there is nothing to point at on the board. */
+export function compared(tried: Score, best: Score): string {
+  return describeScore(tried) === describeScore(best) ? 'There is something better.' : `After it ${standing(tried, 'is')}. With the right move ${standing(best, 'is')}.`;
+}
+
+/** What a move did to the evaluation, in words, for when there is nothing to point at on the board. */
+export function turnaround(before: Score, after: Score, side: Color): string {
+  const [was, now] = [standing(before, 'was'), standing(after, 'is')];
+  if (describeScore(before) !== describeScore(after)) return `Before this move ${was}. Now ${now}.`;
+  return winChance(before, side) > 50 ? 'It gives away part of the advantage.' : 'It makes a difficult position worse.';
+}

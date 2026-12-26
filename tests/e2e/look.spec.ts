@@ -15,13 +15,14 @@ test('shows the board in different ways while going through a game', async ({ pa
   await page.getByLabel('PGN', { exact: true }).fill(chessComGame('learner_look', 'rival_look'));
   await page.getByRole('button', { name: 'Add and analyse' }).click();
   await expect(page).toHaveURL(/\/review\/.+/);
+  await page.getByRole('button', { name: 'learner_look' }).click();
   await page.getByText('Look', { exact: true }).click();
   // The arrow keys go on stepping through the game: 1.e4 e5 2.Bc4 Nc6 3.Qh5 Nf6.
   for (let i = 0; i < 6; i++) await page.keyboard.press('ArrowRight');
 
   await lens(page, 'Checks first');
   await page.getByRole('group', { name: 'Your options' }).getByRole('button', { name: 'checks' }).click();
-  await expect(page.locator('.look-moves')).toContainText('Qxf7# checkmate');
+  await expect(page.locator('.look-moves')).toContainText(/Qxf7#\s*is checkmate/);
   await expect.poll(() => page.locator('.cg-shapes line').count()).toBeGreaterThanOrEqual(2);
 
   await lens(page, 'Loose');
@@ -59,7 +60,7 @@ test('explains a checkmate on the board', async ({ page }) => {
   await openPosition(page, 'r1bqkb1r/pppp1ppp/2n2n2/4p2Q/2B1P3/8/PPPP1PPP/RNB1K1NR w KQkq - 4 4');
   await page.getByRole('button', { name: 'Look', exact: true }).click();
   await point(page, 'h5');
-  await expect(look(page)).toContainText('Wins something on f7');
+  await expect(look(page)).toContainText('Can give checkmate on f7.');
   await page.getByRole('button', { name: 'Look', exact: true }).click();
   await clickMove(page, 'h5f7');
   await page.getByRole('button', { name: 'Why is it checkmate?' }).click();

@@ -85,13 +85,16 @@ export function createApi(db: Database, port: number) {
   const api = new Hono();
 
   // The server holds the user's ChatGPT session, so other websites must not be able to use it:
-  // refuse unknown hosts (DNS rebinding) and writes that come from another origin.
+  // refuse unknown hosts (DNS rebinding), writes that come from another origin, and requests that a
+  // page elsewhere makes the browser send. Only the sign-in comes back from another site.
   api.use(async (c, next) => {
     const url = new URL(c.req.url);
     const host = c.req.header('host') ?? '';
     if (!LOOPBACK.has(url.hostname) || host !== `${url.hostname}:${port}`)
       throw new HTTPException(403, { message: 'Open the app on this computer.' });
     if (!['GET', 'HEAD'].includes(c.req.method) && c.req.header('origin') !== `http://${host}`)
+      throw new HTTPException(403, { message: 'Cross-site request refused.' });
+    if (c.req.header('sec-fetch-site') === 'cross-site' && url.pathname.startsWith('/api/') && url.pathname !== CALLBACK_PATH)
       throw new HTTPException(403, { message: 'Cross-site request refused.' });
     await next();
     if (!c.res.headers.has('Cache-Control')) c.res.headers.set('Cache-Control', 'no-store');

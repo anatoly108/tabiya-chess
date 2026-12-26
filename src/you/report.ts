@@ -3,7 +3,7 @@
 import type { Color } from '../../shared/types.ts';
 import { epdOfFen } from '../chess/core.ts';
 import { typical } from '../rivals/report.ts';
-import { median, type HabitId, type Tally } from '../rivals/study.ts';
+import { median, mostCommon, type HabitId, type Speed, type Tally } from '../rivals/study.ts';
 import { CAUSES, STAGE, isTheirs, type CauseId, type GameFacts, type Slip } from './facts.ts';
 
 /** A slip and the game it is from. */
@@ -26,6 +26,8 @@ export type Opening = {
   lost: number;
   /** Winning chances after ten moves, on average. */
   afterTen: number | null;
+  /** How many were lost before ten moves were played. */
+  early: number;
 };
 export type Stage = { from: number; to: number | null; moves: number; /** Mistakes in 100 moves. */ rate: number };
 export type Step = { id: HabitId; /** How often, 0 to 1. */ you: number; next: number; /** Whether more is better. */ more: boolean; there: boolean };
@@ -34,7 +36,8 @@ export type Report = {
   /** The oldest first. */
   games: GameFacts[];
   record: { won: number; drawn: number; lost: number };
-  rating: { now: number; change: number } | null;
+  /** chess.com keeps a rating for each speed. This is the one for the speed the user plays most. */
+  rating: { now: number; change: number; since: string | null; speed: Speed | null } | null;
   accuracy: { now: number; before: number | null; /** How many games each of them is about. */ games: number } | null;
   /** The most expensive first, and what has no name last. */
   causes: Cause[];
@@ -65,6 +68,13 @@ const ENOUGH = 4;
 
 /** Opening names without the variation. */
 export const familyOf = (opening: string) => opening.split(/[:,]/)[0]!.trim();
+
+/** The games whose ratings can be compared with each other: those of the speed played most. */
+export function ratedOf(games: readonly GameFacts[]): GameFacts[] {
+  const rated = games.filter((game) => game.rating !== null);
+  const usual = mostCommon(rated.map((game) => game.speed));
+  return rated.filter((game) => game.speed === usual);
+}
 
 function causesOf(games: readonly GameFacts[]): Cause[] {
   const latestFirst = [...games].reverse();
@@ -158,19 +168,20 @@ function openingsOf(games: readonly GameFacts[]): Opening[] {
         drawn: count('drawn'),
         lost: count('lost'),
         afterTen: chances.length ? mean(chances) : null,
+        early: group.filter((game) => game.result === 'lost' && game.afterTen === null).length,
       };
     })
     .sort((a, b) => b.games - a.games);
 }
 
-/** `facts` in any order. Null when there is not enough to say anything. */
+/** `facts` in any order, the latest first where the games do not say when they were played. Null when there is not enough to say anything. */
 export function reportOf(facts: readonly GameFacts[]): Report | null {
-  const games = [...facts].sort((a, b) => a.at.localeCompare(b.at)).slice(-LATEST);
+  const games = [...facts].reverse().sort((a, b) => a.at.localeCompare(b.at)).slice(-LATEST);
   if (games.length < FEWEST) return null;
   const causes = causesOf(games);
   const count = (result: GameFacts['result']) => games.filter((game) => game.result === result).length;
-  const rated = games.flatMap(({ rating }) => rating ?? []);
-  const now = rated.at(-1) ?? null;
+  const rated = ratedOf(games);
+  const now = rated.at(-1)?.rating ?? null;
   const accuracies = games.flatMap(({ accuracy }) => accuracy ?? []);
   const span = stretch(accuracies.length);
   const apart = span >= ENOUGH;
@@ -181,7 +192,7 @@ export function reportOf(facts: readonly GameFacts[]): Report | null {
   return {
     games,
     record: { won: count('won'), drawn: count('drawn'), lost: count('lost') },
-    rating: now === null ? null : { now, change: now - rated[0]! },
+    rating: now === null ? null : { now, change: now - rated[0]!.rating!, since: rated[0]!.playedOn, speed: rated[0]!.speed },
     accuracy: accuracies.length
       ? { now: mean(apart ? last(accuracies, span) : accuracies), before: apart ? mean(last(accuracies.slice(0, -span), span)) : null, games: apart ? span : accuracies.length }
       : null,

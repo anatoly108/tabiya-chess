@@ -5,7 +5,7 @@ import { turnOf, type Color } from '../chess/core.ts';
 import { extend, lastFen, makePly, newLine, type GameLine } from '../chess/game.ts';
 import { liveEngine } from '../engine/browser.ts';
 import { play, soundFor } from '../ui/sound.ts';
-import { answerLength, judgeMove, type Exercise } from './exercise.ts';
+import { answerLength, judgeMove, type Exercise, type Verdict } from './exercise.ts';
 
 export type ExerciseState = {
   exercise: Exercise;
@@ -14,12 +14,8 @@ export type ExerciseState = {
   fen: string;
   lastMove: string | null;
   status: 'leading' | 'your-turn' | 'checking' | 'replying' | 'wrong' | 'solved' | 'revealed';
-  /** The last wrong move, in UCI. */
-  wrong: string | null;
-  /** The best answer to it, and what follows. */
-  answer: string[];
-  /** That move forces checkmate all the same, but only in this many moves. */
-  slow: number | null;
+  /** The last wrong move, in UCI, and what is the matter with it. */
+  wrong: { uci: string; why: Verdict } | null;
   /** Moves still to play until checkmate, once the first one is found. */
   left: number | null;
   /** 0 none, 1 which piece, 2 the move. */
@@ -44,11 +40,9 @@ export function useExercise(exercise: Exercise | null, onDone?: (outcome: Outcom
   const start = useMemo(() => (exercise ? newLine(exercise.fen) : null), [exercise]);
   const [line, setLine] = useState(start);
   const [status, setStatus] = useState<ExerciseState['status']>(exercise?.lead ? 'leading' : 'your-turn');
-  const [wrong, setWrong] = useState<string | null>(null);
+  const [wrong, setWrong] = useState<ExerciseState['wrong']>(null);
   const [hint, setHint] = useState<0 | 1 | 2>(0);
   const [clean, setClean] = useState(true);
-  const [slow, setSlow] = useState<number | null>(null);
-  const [answer, setAnswer] = useState<string[]>([]);
   const [left, setLeft] = useState<number | null>(null);
   /** The moves expected from the start, which change when the user goes another way. */
   const [plan, setPlan] = useState<string[]>(exercise?.solution ?? []);
@@ -64,7 +58,6 @@ export function useExercise(exercise: Exercise | null, onDone?: (outcome: Outcom
     setLine(start);
     setPlan(exercise?.solution ?? []);
     setWrong(null);
-    setSlow(null);
     setLeft(null);
     setHint(0);
   };
@@ -119,7 +112,6 @@ export function useExercise(exercise: Exercise | null, onDone?: (outcome: Outcom
     setLine(moved);
     setStatus('checking');
     setHint(0);
-    setSlow(null);
     play(soundFor(ply.san));
     void judgeMove(exercise, played, uci, liveEngine, signal)
       .then((verdict) => {
@@ -130,9 +122,7 @@ export function useExercise(exercise: Exercise | null, onDone?: (outcome: Outcom
             play('wrong');
             setClean(false);
           }
-          setSlow(verdict.slow);
-          setAnswer(verdict.answer);
-          setWrong(ply.uci);
+          setWrong({ uci: ply.uci, why: verdict });
           setStatus('wrong');
           // Leave the wrong move on the board long enough to be seen.
           setTimeout(() => !signal.aborted && setLine(line), 550);
@@ -171,8 +161,6 @@ export function useExercise(exercise: Exercise | null, onDone?: (outcome: Outcom
     lastMove: status === 'leading' ? null : (line.plies.at(-1)?.uci ?? exercise.lead?.uci ?? null),
     status,
     wrong,
-    answer,
-    slow,
     left,
     hint,
     clean,
@@ -186,7 +174,6 @@ export function useExercise(exercise: Exercise | null, onDone?: (outcome: Outcom
     reveal: () => {
       setClean(false);
       setWrong(null);
-      setSlow(null);
       setPlan(exercise.solution);
       setStatus('revealed');
       report('shown');

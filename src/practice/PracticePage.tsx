@@ -1,4 +1,4 @@
-import { ArrowRight, CalendarCheck, Crosshair, Grid2x2, HandCoins, History, Route, ShieldAlert, ShieldQuestion, Target, Trophy } from 'lucide-react';
+import { ArrowRight, CalendarCheck, Check, Crosshair, Grid2x2, HandCoins, History, RotateCcw, Route, ShieldAlert, ShieldQuestion, Target, Trophy } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import type { Mistake } from '../../shared/types.ts';
 import { opposite } from '../chess/core.ts';
@@ -15,6 +15,7 @@ import { CardSession } from './CardSession.tsx';
 import { DonePage } from './DonePage.tsx';
 import { KINDS, dealCards, due, inReach, type Card } from './cards.ts';
 import { PATTERNS, patternById } from './patterns.ts';
+import { keepToday, readToday, type Progress } from './today.ts';
 import { MATES } from '../data/mates.ts';
 import { DRILLS, type DrillId } from './vision.ts';
 import { VisionPage } from './VisionPage.tsx';
@@ -49,6 +50,8 @@ function Decks() {
     navigate('/');
   };
   const waiting = due(mistakes).length;
+  const [today] = useState(readToday);
+  const left = today ? today.cards.length - today.index : 0;
   const learned = Object.entries(openings)
     .flatMap(([key, progress]) => {
       const lesson = lessonById(key);
@@ -62,12 +65,15 @@ function Decks() {
         <h1>Practice</h1>
       </header>
 
-      <Link to="/practice/today" className="today">
-        <CalendarCheck aria-hidden />
+      <Link to="/practice/today" className={`today${today && !left ? ' done' : ''}`}>
+        {today && !left ? <Check aria-hidden /> : <CalendarCheck aria-hidden />}
         <span>
-          <strong>Today’s ten</strong>
+          <strong>{!today ? 'Today’s ten' : left ? 'Go on with today’s ten' : 'Done for today'}</strong>
           <small>
-            {waiting ? `${Math.min(waiting, 6)} from your own games, the rest are patterns` : 'Patterns that come up in every game'}
+            {today && !left ? `${today.results.filter(Boolean).length} of ${today.cards.length} at the first try. There are more if you feel like it.`
+              : today ? `${left === 1 ? 'One is' : `${left} are`} left`
+              : waiting ? `${Math.min(waiting, 6)} from your own games, the rest are patterns`
+              : 'Patterns that come up in every game'}
           </small>
         </span>
         <ArrowRight aria-hidden />
@@ -175,7 +181,7 @@ function Decks() {
               <Link key={pattern.id} to={`/practice/${pattern.id}`} className="deck">
                 <strong>{pattern.name}</strong>
                 <small>{pattern.idea}</small>
-                <span className="meter" aria-label={`${solved} of 90 solved`}><i style={{ width: `${(solved / 90) * 100}%` }} /></span>
+                <Meter part={solved} of={90} word="solved" />
               </Link>
             );
           })}
@@ -209,27 +215,41 @@ function Decks() {
   );
 }
 
-/** How well the deck is known: each position moves from left to right as it is remembered. */
-function Boxes({ mistakes, tone }: { mistakes: Mistake[]; tone: string }) {
-  if (!mistakes.length) return null;
-  const known = mistakes.filter((m) => m.box >= 3).length;
+/** How much of a deck is done, as a bar and in numbers. */
+function Meter({ part, of, word, tone }: { part: number; of: number; word: string; tone?: string }) {
   return (
-    <span className="meter" aria-label={`${known} of ${mistakes.length} remembered`}>
-      <i style={{ width: `${(known / mistakes.length) * 100}%`, background: tone }} />
+    <span className="deck-meter">
+      <span className="meter" aria-hidden><i style={{ width: `${(part / of) * 100}%`, background: tone }} /></span>
+      <small>{part} of {of} {word}</small>
     </span>
   );
 }
+
+/** How well the deck is known: a position counts once it was solved three times, days apart. */
+const Boxes = ({ mistakes, tone }: { mistakes: Mistake[]; tone: string }) =>
+  mistakes.length ? <Meter part={mistakes.filter((m) => m.box >= 3).length} of={mistakes.length} word="known by heart" tone={tone} /> : null;
 
 function Session({ deck }: { deck: string }) {
   const { loaded } = useLibrary();
   const [cards, setCards] = useState<Card[] | null>(null);
   const [round, setRound] = useState(0);
+  /** Where today's ten were left, or null for a session that starts at the beginning. */
+  const [begin, setBegin] = useState<Progress | null>(null);
+  /** How often the ones that were missed came up once more. */
+  const [again, setAgain] = useState(0);
+  const daily = deck === 'today';
   /** Mistakes of one kind, chosen on the page about the user's own chess. */
   const habit = habitDeck(deck);
 
   useEffect(() => {
     if (!loaded) return;
     let live = true;
+    const kept = deck === 'today' ? readToday() : null;
+    if (kept && kept.index < kept.cards.length) {
+      setBegin(kept);
+      setCards(kept.cards);
+      return;
+    }
     const chosen = habitDeck(deck);
     const deal = async () => {
       const report = chosen || deck === 'today' ? await readYou().catch(() => null) : null;
@@ -238,7 +258,11 @@ function Session({ deck }: { deck: string }) {
       if (chosen) return dealHabit(chosen, report, mistakes, done, longest);
       return dealCards(deck, mistakes, new Set(report?.focus ? toFix(report, report.focus, mistakes, longest).map(({ id }) => id) : []));
     };
-    void deal().then((list) => live && setCards(list));
+    void deal().then((list) => {
+      if (!live) return;
+      setBegin(null);
+      setCards(list);
+    });
     return () => {
       live = false;
     };
@@ -249,17 +273,25 @@ function Session({ deck }: { deck: string }) {
   if (!cards) return <div className="page" aria-busy="true" />;
   return (
     <CardSession
-      key={round}
+      key={`${round} ${again}`}
       cards={cards}
-      title={habit ? deckName(habit) : deck === 'today' ? 'Today’s ten' : (KINDS.find((k) => k.kind === deck)?.name ?? patternById(deck)?.name ?? 'Practice')}
+      begin={begin ?? undefined}
+      onProgress={daily && !again ? (progress) => keepToday({ ...progress, cards }) : undefined}
+      again={again > 0}
+      title={habit ? deckName(habit) : daily ? 'Today’s ten' : (KINDS.find((k) => k.kind === deck)?.name ?? patternById(deck)?.name ?? 'Practice')}
       back={habit ? '/you' : taught ? `/learn/mates/${deck}` : '/practice'}
-      finish={(right) => (
+      finish={(right, missed) => (
         <div className="page finished">
           <Trophy aria-hidden />
           <h1>{cards.length ? `${right} of ${cards.length} at the first try` : 'Nothing to practise here'}</h1>
           <p>{!cards.length ? 'Import some games, or pick a pattern instead.' : !cards.some((c) => c.from === 'game') ? 'The ones you missed stay in the deck until you solve them.' : right === cards.length ? 'Your own positions come back later, to make sure they stick.' : 'The ones you missed will come back sooner.'}</p>
           <div className="row">
-            {cards.length > 0 && <button className="button primary" onClick={() => { setCards(null); setRound(round + 1); }}>Keep going</button>}
+            {missed.length > 0 && (
+              <button className="button primary" autoFocus onClick={() => { setBegin(null); setCards(missed); setAgain(again + 1); }}>
+                <RotateCcw aria-hidden /> {missed.length === 1 ? 'The one I missed' : `The ${missed.length} I missed`}
+              </button>
+            )}
+            {cards.length > 0 && <button className={`button${missed.length ? '' : ' primary'}`} onClick={() => { setCards(null); setAgain(0); setRound(round + 1); }}>{daily ? 'Ten more' : 'Keep going'}</button>}
             {taught && <Link to="/learn/mates" className="button">All checkmates</Link>}
             {habit && <Link to="/you" className="button">Your chess</Link>}
             <Link to="/practice" className="button">All practice</Link>

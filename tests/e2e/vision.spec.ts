@@ -1,6 +1,7 @@
 import { makeSquare, parseSquare } from 'chessops/util';
 import { fenAfter, legalMoves, positionFromFen, sanOf } from '../../src/chess/core.ts';
-import { covers, shortestRoute, take, winnable } from '../../src/practice/vision.ts';
+import { exchange } from '../../src/chess/trades.ts';
+import { covers, shortestRoute, winnable } from '../../src/practice/vision.ts';
 import { expect, test, type Page } from './app.ts';
 import { chessComGame, clickMove, clickSquare, fenOnBoard, pieceOn } from './board.ts';
 
@@ -83,7 +84,8 @@ test('is it safe there, and what is in danger', async ({ page }) => {
     const name = await page.locator('.task .move-link').innerText();
     const { uci } = legalMoves(positionFromFen(fen)).find((m) => m.san === name)!;
     const to = uci.slice(2, 4);
-    const safe = take(positionFromFen(fenAfter(fen, [uci])), parseSquare(to)!).gain <= 0;
+    const after = positionFromFen(fenAfter(fen, [uci]));
+    const safe = !exchange(after, parseSquare(to)!, after.turn);
     // The first answer is wrong on purpose.
     const answer = round ? safe : !safe;
     if (round === 1) await page.keyboard.press(answer ? 'ArrowLeft' : 'ArrowRight');

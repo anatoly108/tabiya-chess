@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { makeSquare } from 'chessops/util';
+import { makeSquare, parseSquare } from 'chessops/util';
 import { fenAfter, legalMoves, positionFromFen } from '../src/chess/core.ts';
 import { movesToWin } from '../src/chess/tables.ts';
 import { ENDINGS, adviceFor, boxOf, finishAfter, finishAfterReply, keySquares, replyTo, type Ending } from '../src/learn/endgames.ts';
@@ -69,6 +69,39 @@ describe('endgame lessons', () => {
       expect(movesToWin(hold)).toBeNull();
       expect(legalMoves(positionFromFen(hold)).some(({ uci }) => movesToWin(fenAfter(hold, [uci])) !== null)).toBe(true);
     }
+  });
+
+  it('says nothing about a move that is not so', () => {
+    const said = (id: Ending['id'], fen: string) => adviceFor(ending(id), fen)!.text;
+    // A move to the side, kings next to each other on a row, and a king that is still behind its pawn.
+    expect(said('hold', '8/k7/8/8/8/KP6/8/8 b - - 0 1')).not.toContain('Straight back');
+    expect(said('hold', '8/6k1/3K4/5P2/8/8/8/8 b - - 0 1')).not.toContain('cannot step forward');
+    expect(said('pawn', '8/k7/8/8/8/8/3P4/7K w - - 0 1')).toBe('Your king comes closer. It has to get in front of the pawn.');
+    // The rook could make the box smaller here.
+    expect(said('rook', '8/8/8/7R/3k4/8/1K6/8 w - - 6 4')).not.toContain('cannot get smaller safely');
+    expect(said('queen', '8/8/8/3Q4/k7/8/8/2K5 w - - 6 4')).not.toContain('knight’s jump');
+
+    for (const lesson of ENDINGS)
+      for (let seed = 1; seed <= 25; seed++) {
+        const random = seeded(seed * 2671);
+        const fen = lesson.deal(random);
+        const { uci, text } = adviceFor(lesson, fen)!;
+        const [from, to] = [parseSquare(uci.slice(0, 2))!, parseSquare(uci.slice(2, 4))!];
+        const { board } = positionFromFen(fen);
+        const lone = board.kingOf(lesson.id === 'hold' ? 'white' : 'black')!;
+        if (text.startsWith('Straight back')) expect([to & 7, to > from], fen).toEqual([from & 7, true]);
+        if (text.includes('cannot step forward')) expect(to & 7, fen).toBe(lone & 7);
+        if (text.startsWith('The king goes ahead')) expect(to >> 3, fen).toBeGreaterThan(board.pawn.first()! >> 3);
+        if (text.includes('knight’s jump')) expect(board.getRole(from), fen).toBe('queen');
+      }
+  });
+
+  it('wants a piece that can give checkmate', () => {
+    const last = '8/2P5/2K5/8/8/8/8/k7 w - - 0 1';
+    const turned = (piece: string) => finishAfter(ending('pawn'), fenAfter(last, [`c7c8${piece}`]), 1);
+    expect(turned('q')).toEqual({ won: true, text: 'A new queen. You know how to win from here.' });
+    expect(turned('r')).toMatchObject({ won: true });
+    expect(turned('n')).toEqual({ won: false, text: 'A king and a knight cannot give checkmate. Turn the pawn into a queen.' });
   });
 
   it('names the slip', () => {

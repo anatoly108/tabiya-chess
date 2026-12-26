@@ -2,7 +2,8 @@ import { describe, expect, it } from 'vitest';
 import { epdOfFen, inWords, legalMoves, parseSanLine, numberedLine, positionFromFen, INITIAL_FEN } from '../src/chess/core.ts';
 import { endOf, epds, extend, lastFen, newLine } from '../src/chess/game.ts';
 import { detectSide, exportPgn, importPgn, toNewGame } from '../src/chess/pgn.ts';
-import { describe as sentence, describeMove, describePlan, exchange, loosePieces, materialSwing, moveFacts, scan } from '../src/chess/tactics.ts';
+import { describe as sentence, describeMove, describePlan, loosePieces, materialSwing, moveFacts, scan } from '../src/chess/tactics.ts';
+import { bestTake, exchange } from '../src/chess/trades.ts';
 import { LESSONS } from '../src/data/repertoire.ts';
 import { lineFromSan, loadBook } from './helpers.ts';
 import { parseSquare } from 'chessops/util';
@@ -201,7 +202,7 @@ describe('tactics', () => {
   it('only says a capture wins something when the line keeps it', () => {
     // 4.dxe5 in the Philidor: Black takes on f3 first and has the pawn back.
     const fen = lastFen(lineFromSan('e4 e5 Nf3 d6 d4 Bg4'));
-    expect(describeMove(fen, 'd4e5')).toBe('Wins the pawn on e5.');
+    expect(describeMove(fen, 'd4e5')).toBe('Takes the pawn on e5.');
     expect(sentence(fen, ['d4e5', 'g4f3', 'd1f3', 'd6e5'])).toBe('Takes the pawn on e5.');
   });
 
@@ -223,6 +224,24 @@ describe('tactics', () => {
     const { attacks } = scan(positionFromFen(lastFen(lineFromSan('e4 e5 Qh5 Nc6 Bc4 Nf6'))));
     expect(attacks.every((move) => move.attacks.length > 0)).toBe(true);
     expect(attacks.length).toBeLessThan(6);
+  });
+
+  it('looks at the whole board before it calls a capture good', () => {
+    const answer = (fen: string, uci: string) => {
+      const { checks, captures } = scan(positionFromFen(fen));
+      const { net, but } = [...checks, ...captures].find((move) => move.uci === uci)!;
+      return [net > 0 ? 'wins' : 'loses', but?.san ?? null];
+    };
+    // Each takes something, and a queen or the king falls somewhere else.
+    expect(answer('rnbqkbnr/ppp1pp1p/6p1/3p3Q/4P3/8/PPPP1PPP/RNB1KBNR w KQkq - 0 3', 'e4d5')).toEqual(['loses', 'gxh5']);
+    expect(answer('rn1qkbnr/ppp2ppp/8/3pp3/4P1b1/2N2N2/PPPP1PPP/R1BQKB1R w KQkq - 2 4', 'f3e5')).toEqual(['loses', 'Bxd1']);
+    expect(answer('r1bqkb1r/pppp1Np1/2n2n1p/4p3/2B1P3/8/PPPP1PPP/RNBQK2R b KQkq - 0 5', 'f6e4')).toEqual(['loses', 'Nxd8']);
+    expect(answer('4r2k/p1p1q1pp/1Pp5/3P1p2/1P2R3/P1Q5/1B3PPP/5RK1 b - - 0 25', 'e7e4')).toEqual(['loses', 'Qxg7#']);
+    // The pawn that seems to protect the knight is pinned.
+    expect(answer('1k1r1b1r/p1p1pppp/Qp6/4N3/3P4/3KP3/3B3q/8 b - - 1 23', 'h2e5')).toEqual(['wins', null]);
+    // Nothing to take: the king that takes the pawn leaves the queen alone.
+    for (const fen of ['8/8/8/8/2krQ3/8/7p/7K w - - 0 48', '4r2k/p1p3pp/1Pp1q3/3P1p2/1P2r3/P1Q5/1B3PPP/4RRK1 b - - 0 24', 'r2qkb1r/ppp2Npp/3p1n2/8/2BnP1b1/3P4/PPP2PPP/RNBQK2R w KQkq - 1 7'])
+      expect(bestTake(positionFromFen(fen))).toBeNull();
   });
 
   it('scans checks, captures and attacks', () => {

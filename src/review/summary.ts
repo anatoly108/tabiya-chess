@@ -1,7 +1,7 @@
 import type { Color, GameSummary, MistakeKind, NewMistake, ReviewUpdate } from '../../shared/types.ts';
-import { INITIAL_FEN, positionFromFen, turnOf } from '../chess/core.ts';
+import { INITIAL_FEN, turnOf } from '../chess/core.ts';
 import { fenAt, moveNumber, type GameLine } from '../chess/game.ts';
-import { moveFacts } from '../chess/tactics.ts';
+import { leavesFree, losesPiece } from '../chess/tactics.ts';
 import { isSide, type Label, type MoveReview, type Review } from './analyse.ts';
 
 export const kindOf = (move: MoveReview): MistakeKind | null =>
@@ -95,14 +95,9 @@ export function habitsFor(line: GameLine, review: Review, side: Color): Habit[] 
     habits.push({ id: 'develop', good: out >= 3, text: `${out} of 4 knights and bishops out by move 10`, ply: null });
   }
 
-  // A gift: the opponent's best answer simply takes material.
-  const gifts = mine.filter((ply) => {
-    const answer = review.positions[ply + 1]?.line[0];
-    const move = review.moves[ply]!;
-    if (!answer || move.before - move.after < 5) return false;
-    const facts = moveFacts(positionFromFen(fenAt(line, ply + 1)), answer);
-    return !!facts?.capture && facts.gain >= 2;
-  });
+  const costly = mine.filter((ply) => review.moves[ply]!.before - review.moves[ply]!.after >= 5);
+  // A gift: the opponent's best answer simply takes a piece.
+  const gifts = costly.filter((ply) => losesPiece(fenAt(line, ply), line.plies[ply]!.uci, review.positions[ply + 1]?.line[0]));
   habits.push({
     id: 'gifts',
     good: gifts.length === 0,
@@ -110,13 +105,7 @@ export function habitsFor(line: GameLine, review: Review, side: Color): Habit[] 
     ply: gifts[0] ?? null,
   });
 
-  const missed = mine.filter((ply) => {
-    const best = review.positions[ply]!.line[0];
-    const move = review.moves[ply]!;
-    if (!best || best === line.plies[ply]!.uci || move.before - move.after < 5) return false;
-    const facts = moveFacts(positionFromFen(fenAt(line, ply)), best);
-    return !!facts?.capture && facts.gain >= 2;
-  });
+  const missed = costly.filter((ply) => leavesFree(fenAt(line, ply), line.plies[ply]!.uci, review.positions[ply]!.line[0]));
   habits.push({
     id: 'free',
     good: missed.length === 0,

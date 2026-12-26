@@ -5,16 +5,17 @@ import { importPgn, type ImportedGame } from '../chess/pgn.ts';
 import { api } from '../state/api.ts';
 import { useLibrary } from '../state/library.ts';
 import { ratingIn } from './met.ts';
-import { speedOf, studyPlayer, type Speed, type Study } from './study.ts';
+import { VERSION, speedOf, studyPlayer, type Speed, type Study } from './study.ts';
 
 export type Known = { study: Study; studiedAt: number };
-type Progress = { name: string; /** Games looked at so far; null while they are on their way. */ done: number | null; total: number };
+type Progress = { /** Games looked at so far; null while they are on their way. */ done: number | null; total: number };
 
 type Store = {
   /** By name, in lower case. */
   players: Record<string, Known>;
   loaded: boolean;
-  progress: Progress | null;
+  /** Who is being studied right now, by name in lower case. */
+  reading: Record<string, Progress>;
   load: () => Promise<void>;
   /** Fetches the player's latest games and studies them. */
   study: (name: string) => Promise<Study>;
@@ -49,32 +50,37 @@ export const useRivals = create<Store>((set) => {
   const running = new Map<string, Promise<Study>>();
 
   async function read(name: string): Promise<Study> {
-    set({ progress: { name, done: null, total: 0 } });
+    const key = name.toLowerCase();
+    const report = (progress: Progress) => set((s) => ({ reading: { ...s.reading, [key]: progress } }));
+    report({ done: null, total: 0 });
     try {
       const games = await latestGames(name);
       const study = await studyPlayer(name, games, async (done, total) => {
         if (done % 3) return;
-        set({ progress: { name, done, total } });
+        report({ done, total });
         // Leaves the browser time to draw.
         await new Promise((resolve) => setTimeout(resolve));
       });
       if (!study) throw new Error(`${name} has no games to look at yet.`);
       const saved = await api.savePlayer(study.name, study);
-      set((s) => ({ players: { ...s.players, [name.toLowerCase()]: toKnown(saved) } }));
+      set((s) => ({ players: { ...s.players, [key]: toKnown(saved) } }));
       return study;
     } finally {
-      set({ progress: null });
-      running.delete(name.toLowerCase());
+      set((s) => ({ reading: Object.fromEntries(Object.entries(s.reading).filter(([other]) => other !== key)) }));
+      running.delete(key);
     }
   }
 
   return {
     players: {},
     loaded: false,
-    progress: null,
+    reading: {},
     load: () =>
       (loading ??= api.players().then(
-        (list) => set({ loaded: true, players: Object.fromEntries(list.map((player) => [player.name.toLowerCase(), toKnown(player)])) }),
+        (list) => {
+          const current = list.map(toKnown).filter(({ study }) => study.version === VERSION);
+          set((s) => ({ loaded: true, players: { ...Object.fromEntries(current.map((known) => [known.study.name.toLowerCase(), known])), ...s.players } }));
+        },
         (error: Error) => {
           loading = null;
           throw error;

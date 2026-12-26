@@ -178,7 +178,7 @@ export const MATE_GROUPS: { name: string; about: string; mates: MatePattern[] }[
         id: 'cornerMate',
         name: 'Corner mate',
         idea: 'The rook owns the g-file, and the king sits in the corner behind its pawn. The knight hops in with check.',
-        remember: 'The king is in the corner and cannot move: any check wins. Look at your knights first.',
+        remember: 'The king is in the corner and cannot move, so look at every check. Look at your knights first.',
         fen: '7k/7p/8/4N3/8/8/5P1P/5KR1 w - - 0 1',
         solution: ['e5f7'],
       },

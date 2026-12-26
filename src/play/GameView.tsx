@@ -2,19 +2,20 @@ import {
   ArrowLeft, ArrowLeftRight, Copy, Download, Eye, Flag, GitBranchPlus, GitFork, Handshake, History, Lightbulb, MessageCircleQuestion,
   MoreHorizontal, Plus, RotateCcw, Trash2, Undo2,
 } from 'lucide-react';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { CoachPanel } from '../coach/CoachPanel.tsx';
 import { contextKey, type CoachContext } from '../coach/facts.ts';
 import { INITIAL_FEN, opposite, parseSanLine, positionFromFen, turnOf, type Color } from '../chess/core.ts';
 import { epds, fenAt, lastFen, moveLabel, type GameEnd, type GameLine } from '../chess/game.ts';
-import { describe, describeMove, type Previous } from '../chess/tactics.ts';
+import { describe, type Previous } from '../chess/tactics.ts';
 import { THREADS, liveEngine } from '../engine/browser.ts';
 import { LookCard } from '../look/LookCard.tsx';
 import { WhyMate } from '../look/WhyMate.tsx';
+import { sentences, trouble } from '../review/explain.ts';
 import { navigate } from '../state/router.ts';
 import { Board, type Shape } from '../ui/Board.tsx';
 import { Switch, ask, copyText, letGo, pgnFileName, saveFile, toast, useKeys } from '../ui/bits.tsx';
-import { MoveName, stopPointing, usePointed } from '../ui/MoveName.tsx';
+import { MoveName, Say, stopPointing, usePointed } from '../ui/MoveName.tsx';
 import { MoveList, PlayerStrip, StepButtons } from '../ui/table.tsx';
 import { useClocks } from './clock.ts';
 import { SavedGames } from './SavedGames.tsx';
@@ -70,7 +71,7 @@ export function GameView({ session }: { session: Session }) {
   const shapes: Shape[] = [];
   if (preview) shapes.push({ from: preview.uci.slice(0, 2), to: preview.uci.slice(2, 4), kind: preview.kind });
   else if (pause?.kind === 'left-line') shapes.push({ from: line.plies.at(-1)!.uci.slice(2, 4), kind: 'played' });
-  else if (pause?.kind === 'blunder') shapes.push({ from: line.plies.at(-1)!.uci.slice(2, 4), kind: 'threat' });
+  else if (pause) shapes.push({ from: line.plies.at(-1)!.uci.slice(2, 4), kind: 'threat' });
   else if (showing) shapes.push({ from: lessonMove.uci.slice(0, 2), to: lessonMove.uci.slice(2, 4), kind: 'best' });
   else if (hint && hint.fen === fen)
     shapes.push({ from: hint.uci.slice(0, 2), ...(hint.step === 2 ? { to: hint.uci.slice(2, 4) } : {}), kind: 'hint' });
@@ -214,8 +215,8 @@ export function GameView({ session }: { session: Session }) {
                   <h3>That is the whole line.</h3>
                   {session.target.lesson ? (
                     <>
-                      <p>The idea to remember: {session.target.lesson.yourPlan}</p>
-                      {session.target.lesson.watchOut && <p className="watch-out">{session.target.lesson.watchOut}</p>}
+                      <p>The idea to remember: <Say said={[session.target.lesson.yourPlan]} /></p>
+                      {session.target.lesson.watchOut && <p className="watch-out"><Say said={[session.target.lesson.watchOut]} /></p>}
                     </>
                   ) : (
                     <p>From here you play on your own.</p>
@@ -227,7 +228,7 @@ export function GameView({ session }: { session: Session }) {
                   <p>
                     {hint.step === 1
                       ? `Look at your ${positionFromFen(fen).board.getRole(squareIndex(hint.uci))} on ${hint.uci.slice(0, 2)}.`
-                      : <><MoveName move={{ fen, uci: hint.uci, kind: 'hint' }} /> {describe(fen, hint.line, moveBefore(line, ply)) ?? 'It improves your position more than anything else.'}</>}
+                      : <><MoveName move={{ fen, uci: hint.uci, kind: 'hint' }} /> <Say said={[describe(fen, hint.line, moveBefore(line, ply)) ?? 'It improves your position more than anything else.']} /></>}
                   </p>
                   <div className="row">
                     {hint.step === 1 && <button className="button" onClick={() => void askHint()}>Show the move</button>}
@@ -235,7 +236,7 @@ export function GameView({ session }: { session: Session }) {
                   </div>
                 </div>
               )}
-              {tool === 'look' && !(live && pause) && <LookCard fen={fen} user={session.user} last={moveBefore(line, ply)} />}
+              {tool === 'look' && <LookCard fen={fen} user={session.user} last={moveBefore(line, ply)} />}
             </div>
             <MoveList
               line={line}
@@ -373,27 +374,27 @@ function LessonCard({
       {ply < 2 && target?.lesson && show && (
         <dl className="lesson-about">
           <dt>Their idea</dt>
-          <dd>{target.lesson.theirPlan}</dd>
+          <dd><Say said={[target.lesson.theirPlan]} /></dd>
           <dt>Your idea</dt>
-          <dd>{target.lesson.yourPlan}</dd>
+          <dd><Say said={[target.lesson.yourPlan]} /></dd>
         </dl>
       )}
       {last && usersTurn && (
         <p className="their-move">
-          <MoveName move={last} /> {lastNote}
+          <MoveName move={last} /> {lastNote && <Say said={[lastNote]} />}
         </p>
       )}
       {usersTurn &&
         (show ? (
           <p className="your-move">
-            {move} {next.note ?? 'The next move of this line.'}
+            {move} <Say said={[next.note ?? 'The next move of this line.']} />
           </p>
         ) : (
           <p className="your-move">
-            {!hint ? 'Your move. What comes next?' : hint.step === 1 ? `Look at the piece on ${hint.uci.slice(0, 2)}.` : <>{move} {next.note ?? 'The next move of this line.'}</>}
+            {!hint ? 'Your move. What comes next?' : hint.step === 1 ? <Say said={[`Look at the piece on ${hint.uci.slice(0, 2)}.`]} /> : <>{move} <Say said={[next.note ?? 'The next move of this line.']} /></>}
           </p>
         ))}
-      {!usersTurn && <p className="their-move">{last && lastNote ? <><MoveName move={last} /> {lastNote}</> : 'Your opponent is moving.'}</p>}
+      {!usersTurn && <p className="their-move">{last && lastNote ? <><MoveName move={last} /> <Say said={[lastNote]} /></> : 'Your opponent is moving.'}</p>}
     </div>
   );
 }
@@ -411,7 +412,7 @@ function PauseCard({ session }: { session: Session }) {
     return (
       <div className="card bad">
         <h3>{played} leaves the line.</h3>
-        <p>{revealed ? <>The line goes {expected ? <MoveName move={{ fen: last.fen, uci: expected, kind: 'best' }} /> : pause.expected}. {note}</> : 'It may still be playable, but it is not the move you are learning.'}</p>
+        <p>{revealed ? <>The line goes {expected ? <MoveName move={{ fen: last.fen, uci: expected, kind: 'best' }} /> : pause.expected}. {note && <Say said={[note]} />}</> : 'It may still be playable, but it is not the move you are learning.'}</p>
         <div className="row">
           <button className="button primary" onClick={takeBack}>Try again</button>
           {!revealed && <button className="button" onClick={() => setRevealed(true)}>Tell me</button>}
@@ -420,22 +421,35 @@ function PauseCard({ session }: { session: Session }) {
       </div>
     );
   }
-  const why = pause.answer ? describeMove(lastFen(line), pause.answer, moveBefore(line, line.plies.length)) : null;
+  const choices = (keep: string, extra?: ReactNode) => (
+    <div className="row">
+      <button className="button primary" onClick={takeBack}>Take it back</button>
+      {extra}
+      <button className="button" onClick={keepMove}>{keep}</button>
+    </div>
+  );
+  if (pause.kind === 'stalemate')
+    return (
+      <div className="card bad">
+        <h3>Wait. After {played} they have no move left.</h3>
+        <p>Their king is not in check, so that is stalemate, and the game is a draw. You are ahead: leave the king a square, or give check.</p>
+        {choices('Take the draw')}
+      </div>
+    );
+  const { reply = [], mateIn = null, better = [] } = pause;
+  const danger = trouble(last.fen, last.uci, reply, mateIn);
+  // The move itself does no harm, but it lets something big go.
+  const chance = !danger.length && better[0] ? { fen: last.fen, uci: better[0], kind: 'best' as const } : null;
   return (
     <div className="card bad">
-      <h3>Wait. Look at {played} again.</h3>
+      <h3>{chance ? <>Wait. There is something much better than {played}.</> : <>Wait. Look at {played} again.</>}</h3>
       <p>
-        {revealed && pause.answer
-          ? <>Your opponent can answer <MoveName move={{ fen: lastFen(line), uci: pause.answer, kind: 'threat' }} />. {why ?? 'It leaves you much worse off.'}</>
-          : why
-            ? 'What are their checks, captures and attacks now?'
-            : 'The danger is not a capture this time. What would they love to play next?'}
+        {!revealed ? (chance ? 'Look at every check, capture and attack of your own.' : 'What are their checks, captures and attacks now?')
+          : chance ? <Say said={sentences([chance, '.'], describe(last.fen, better, moveBefore(line, line.plies.length - 1)))} />
+          : danger.length ? <Say said={danger} />
+          : 'It leaves you much worse off.'}
       </p>
-      <div className="row">
-        <button className="button primary" onClick={takeBack}>Take it back</button>
-        {!revealed && pause.answer && <button className="button" onClick={() => setRevealed(true)}>What did I miss?</button>}
-        <button className="button" onClick={keepMove}>Keep it</button>
-      </div>
+      {choices('Keep it', !revealed && <button className="button" onClick={() => setRevealed(true)}>{chance ? 'Show me' : 'What did I miss?'}</button>)}
     </div>
   );
 }
@@ -449,6 +463,15 @@ const REASONS: Record<GameEnd['reason'], string> = {
   repetition: 'by repetition',
   'fifty-moves': 'by the fifty-move rule',
   insufficient: 'because neither side can mate',
+};
+
+/** Why a game is a draw, for somebody who sees it for the first time. */
+const DRAWS: Partial<Record<GameEnd['reason'], string>> = {
+  stalemate: 'There was no legal move left, and the king was not in check. That is always a draw, however far ahead one side is.',
+  repetition: 'The same position came up for the third time.',
+  'fifty-moves': 'Fifty moves went by without a capture or a move of a pawn.',
+  insufficient: 'What is left on the board is not enough for a checkmate.',
+  timeout: 'The time ran out, but the other side has nothing left to give checkmate with.',
 };
 
 function ResultCard({
@@ -488,8 +511,9 @@ function ResultCard({
     <div className={`card result ${end.winner === null ? 'drawn' : won ? 'won' : 'lost'}`}>
       <h2>{title}</h2>
       <p>{REASONS[end.reason]}</p>
-      <button className="button primary" onClick={() => void review()} disabled={busy || !worthKeeping(game)}>Review game</button>
-      {end.reason === 'checkmate' && <WhyMate fen={lastFen(game.line)} user={session.user} />}
+      {end.winner === null && DRAWS[end.reason] && <p>{DRAWS[end.reason]}</p>}
+      <button className="button primary" onClick={() => void review()} disabled={busy || !worthKeeping(session, game)}>Review game</button>
+      {(end.reason === 'checkmate' || end.reason === 'stalemate') && <WhyMate fen={lastFen(game.line)} user={session.user} />}
       <div className="row">
         {!game.parent && (
           <>

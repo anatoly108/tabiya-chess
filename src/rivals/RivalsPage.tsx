@@ -97,10 +97,11 @@ const DAY = 86_400_000;
 const said = (n: number) => n.toLocaleString('en-GB').replace(',', ' ');
 
 function RivalPage({ name }: { name: string }) {
-  const { players, loaded, progress, load, study: look } = useRivals();
+  const { players, loaded, reading, load, study: look } = useRivals();
   const known = players[name.toLowerCase()];
+  const progress = reading[name.toLowerCase()];
   const [error, setError] = useState<string | null>(null);
-  const games = useLibrary((s) => s.games);
+  const { games, loaded: gamesLoaded } = useLibrary();
   const met = useMemo(() => opponentsIn(games).find((o) => o.name.toLowerCase() === name.toLowerCase()), [games, name]);
 
   const read = () => {
@@ -116,7 +117,9 @@ function RivalPage({ name }: { name: string }) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [loaded, name]);
 
-  if (known) return <Report study={known.study} studiedAt={known.studiedAt} met={met ?? null} onRefresh={read} refreshing={progress !== null} error={error} />;
+  // The user's own games say which colour comes next, and how strong the two are.
+  if (known && !gamesLoaded) return <div className="page finished" aria-busy="true" />;
+  if (known) return <Report study={known.study} studiedAt={known.studiedAt} met={met ?? null} onRefresh={read} refreshing={progress !== undefined} error={error} />;
   return (
     <div className="page finished">
       <h1>{name}</h1>
@@ -202,7 +205,7 @@ function Report({
             <p><strong>{won}<small> won</small></strong><strong>{lost}<small> lost</small></strong>{drawn > 0 && <strong>{drawn}<small> drawn</small></strong>}</p>
           </div>
           <p className="hint">
-            From {study.games === 1 ? 'one game' : `their last ${study.games} games`}{study.from && study.to ? `, ${dayOf(study.from)} to ${dayWithin(study.to)}` : ''}.
+            From {study.games === 1 ? 'one game' : `their last ${study.games} games`}{study.from && study.to ? `, ${study.from === study.to ? dayWithin(study.to) : `${dayOf(study.from)} to ${dayWithin(study.to)}`}` : ''}.
             {Date.now() - studiedAt > 7 * DAY && ` Looked at ${dayWithin(new Date(studiedAt).toISOString().slice(0, 10))}.`}
           </p>
           {error && <p className="field-error" role="alert">{error}</p>}
@@ -212,12 +215,12 @@ function Report({
             <h2>How they play</h2>
             {traits.length ? (
               <ul className="traits">
-                {traits.slice(0, 5).map(({ id, title, text, examples }) => (
+                {traits.slice(0, 5).map(({ id, title, text, examples, shows }) => (
                   <li key={id}>
                     <strong>{title}</strong>
                     <p>
                       {text}
-                      {examples.length > 0 && <> See {examples.slice(0, 3).map((move, i) => <span key={i}>{i ? ', ' : ''}<MoveName move={{ ...move, kind: id === 'free' || id === 'mate' ? 'best' : 'played' }} /></span>)}.</>}
+                      {examples.length > 0 && <> See {examples.slice(0, 3).map((move, i) => <span key={i}>{i ? ', ' : ''}<MoveName move={{ ...move, kind: shows }} /></span>)}.</>}
                     </p>
                   </li>
                 ))}
@@ -299,7 +302,7 @@ function Met({ games }: { games: GameSummary[] }) {
         return (
           <li key={game.id}>
             <Link to={`/review/${game.id}`} className="text-link">
-              {result === 'won' ? 'You won' : result === 'lost' ? 'You lost' : 'You drew'} with {game.side === 'white' ? 'White' : 'Black'}
+              {{ won: 'You won', lost: 'You lost', drawn: 'You drew', open: 'Not finished,' }[result]} with {game.side === 'white' ? 'White' : 'Black'}
             </Link>{' '}
             <small>{dayOf(game.playedOn)}</small>
           </li>

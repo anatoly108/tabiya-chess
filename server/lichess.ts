@@ -43,6 +43,8 @@ const page = z.object({
 type Entry = z.infer<typeof entry>;
 
 const kept = new Map<string, { at: number; body: string }>();
+/** Rounds that are finished, and since when that is known. */
+const over = new Map<string, number>();
 let queue: Promise<unknown> = Promise.resolve();
 let quietUntil = 0;
 
@@ -68,10 +70,10 @@ async function fetchOne(path: string): Promise<string> {
 }
 
 /** An answer no older than `age` says, and an older one rather than none when Lichess is away. */
-async function get(path: string, age: (body: string) => number): Promise<string> {
+async function get(path: string, age: (body: string, at: number) => number): Promise<string> {
   const fresh = () => {
     const old = kept.get(path);
-    return old && Date.now() - old.at < age(old.body) ? old.body : null;
+    return old && Date.now() - old.at < age(old.body, old.at) ? old.body : null;
   };
   const asked = queue.then(async () => {
     const known = fresh();
@@ -102,12 +104,12 @@ function read<S extends z.ZodType>(schema: S, body: string): z.infer<S> {
 
 const stateOf = ({ ongoing, finished }: z.infer<typeof round>): RoundState => (ongoing ? 'live' : finished ? 'over' : 'soon');
 
-const roundOf = (r: z.infer<typeof round>): TournamentRound => ({
-  id: r.id,
-  name: r.name.trim(),
-  state: stateOf(r),
-  startsAt: r.startsAt ?? null,
-});
+function roundOf(r: z.infer<typeof round>): TournamentRound {
+  const state = stateOf(r);
+  if (state !== 'over') over.delete(r.id);
+  else if (!over.has(r.id)) over.set(r.id, Date.now());
+  return { id: r.id, name: r.name.trim(), state, startsAt: r.startsAt ?? null };
+}
 
 const describe = (t: z.infer<typeof tour>): Omit<Tournament, 'round' | 'next'> => ({
   id: t.id,
@@ -161,5 +163,5 @@ export async function tournament(name: string): Promise<TournamentPage> {
 
 /** Every game of a round as PGN, with clocks and what Stockfish thought of each position. */
 export const roundPgn = (name: string): Promise<string> =>
-  // As long as a game has no result, there may be new moves in it.
-  get(`/round/${id.parse(name)}.pgn`, (body) => (body && !body.includes('[Result "*"]') ? 24 * 60 * MINUTE : 15_000));
+  // Boards can be added as long as the round is on, even when every game there is has a result.
+  get(`/round/${id.parse(name)}.pgn`, (_, at) => (at > (over.get(name) ?? Infinity) ? 24 * 60 * MINUTE : 15_000));

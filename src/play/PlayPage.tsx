@@ -4,5 +4,5 @@ import { SetupView } from './SetupView.tsx';
 
 export function PlayPage() {
   const session = usePlay((s) => s.session);
-  return session ? <GameView session={session} /> : <SetupView />;
+  return session ? <GameView key={session.order[0]} session={session} /> : <SetupView />;
 }

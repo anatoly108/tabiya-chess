@@ -4,10 +4,10 @@ import type { GameSummary } from '../../shared/types.ts';
 import { fenAfter, positionFromFen, type Color } from '../chess/core.ts';
 import { makePly } from '../chess/game.ts';
 import { importPgn } from '../chess/pgn.ts';
-import { moveFacts } from '../chess/tactics.ts';
+import { answerTo, moveFacts } from '../chess/tactics.ts';
 import { classicLine, loadClassics } from '../learn/classics.ts';
 import { Rows, usePicture, usePointAt } from '../look/LookCard.tsx';
-import { pointAt, type Mark, type Picture, type Row } from '../look/pictures.ts';
+import { comesTo, pointAt, type Mark, type Picture, type Row } from '../look/pictures.ts';
 import { api } from '../state/api.ts';
 import { useLibrary } from '../state/library.ts';
 import { useSettings } from '../state/settings.ts';
@@ -403,9 +403,8 @@ function MovesRound({ round, frame }: RoundProps<'moves'>) {
   const shapes = shown || !lead.ready ? [] : [...arrows(found, 'best'), ...(over ? arrows(missed, 'idea') : [])];
   const pos = useMemo(() => positionFromFen(fen), [fen]);
   const rows = answer.map((uci): Row => {
-    const { mate, gain, capture } = moveFacts(pos, uci)!;
-    const worth = mate ? 'is checkmate.' : gain > 0 ? 'wins material.' : gain < 0 ? 'loses material.' : capture ? 'is an even trade.' : 'is safe.';
-    return { tone: missed.includes(uci) ? 'bare' : 'chance', said: [{ fen, uci, kind: 'best' }, ` ${worth}`] };
+    const facts = moveFacts(pos, uci)!;
+    return { tone: missed.includes(uci) ? 'bare' : 'chance', said: [{ fen, uci, kind: 'best' }, ' ', ...comesTo(fen, { ...facts, but: answerTo(pos, facts) }, side), '.'] };
   });
   return (
     <Stage

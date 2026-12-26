@@ -1,6 +1,7 @@
 // What each kind of mistake is called, what to ask before a move to avoid it, and where to train it.
 import { videoById, type Video } from '../data/videos.ts';
 import type { HabitId } from '../rivals/study.ts';
+import { count } from '../words.ts';
 import type { CauseId } from './facts.ts';
 import type { Opening, Report, Stage } from './report.ts';
 
@@ -77,7 +78,6 @@ export const HABIT_NAMES: Partial<Record<HabitId, { name: string; of: string }>>
 };
 
 const percent = (share: number) => Math.round(share * 100);
-export const times = (n: number) => (n === 0 ? 'never' : n === 1 ? 'once' : n === 2 ? 'twice' : `${n} times`);
 
 /** The one thing to take away from all the mistakes, when there is one. */
 export function lessonOf({ theirs, causes }: Pick<Report, 'theirs' | 'causes'>): string | null {
@@ -92,6 +92,7 @@ export function lessonOf({ theirs, causes }: Pick<Report, 'theirs' | 'causes'>):
 export function stageAdvice(stages: readonly Stage[]): { worst: Stage; text: string } | null {
   if (stages.length < 2) return null;
   const worst = stages.reduce((a, b) => (b.rate > a.rate ? b : a));
+  if (!worst.rate) return null;
   const text =
     worst.from === 1 ? 'The first ten moves cost you the most. Get to know one opening for each colour, and bring out a new piece with every move.'
     : worst.from === 11 ? 'It goes wrong most often right after the opening, when nothing is known by heart any more. That is the moment to slow down.'
@@ -100,7 +101,7 @@ export function stageAdvice(stages: readonly Stage[]): { worst: Stage; text: str
   return { worst, text };
 }
 
-const time = (seconds: number) => (seconds < 60 ? `${Math.round(seconds)} seconds` : seconds < 90 ? 'about a minute' : `about ${Math.round(seconds / 60)} minutes`);
+const time = (seconds: number) => (seconds < 59.5 ? count(Math.max(1, Math.round(seconds)), 'second') : seconds < 90 ? 'about a minute' : `about ${Math.round(seconds / 60)} minutes`);
 
 /** Whether the mistakes come from playing too fast. */
 export function clockAdvice({ thought, left, theirs }: Pick<Report, 'thought' | 'left' | 'theirs'>): string | null {
@@ -114,10 +115,11 @@ export function clockAdvice({ thought, left, theirs }: Pick<Report, 'thought' | 
 }
 
 /** Whether an opening is the problem, or what comes after it. */
-export function openingAdvice({ games, won, drawn, afterTen }: Pick<Opening, 'games' | 'won' | 'drawn' | 'afterTen'>): string | null {
+export function openingAdvice({ games, won, drawn, afterTen, early }: Pick<Opening, 'games' | 'won' | 'drawn' | 'afterTen' | 'early'>): string | null {
+  if (early >= 2 && early >= games / 3) return `${early === games ? 'All of them were' : `${early} of them were`} lost before move ten. This is one to learn.`;
   if (afterTen === null) return null;
   const score = (won + drawn / 2) / games;
-  if (games >= 3 && afterTen >= 60 && score <= 0.4) return 'The opening is not the problem: you come out of it well, and the games are lost later.';
+  if (games >= 3 && !early && afterTen >= 60 && score <= 0.4) return 'The opening is not the problem: you come out of it well, and the games are lost later.';
   if (games >= 2 && afterTen <= 40) return 'You come out of it worse. This is one to learn.';
   return null;
 }

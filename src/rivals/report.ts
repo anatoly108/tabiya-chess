@@ -1,5 +1,6 @@
 // Says in plain words how a player plays and what to do about it, from the study of their games.
 import type { Lean } from '../bot/person.ts';
+import { count, times } from '../words.ts';
 import { HABITS, type Example, type HabitId, type Study, type Tally } from './study.ts';
 
 /**
@@ -14,7 +15,7 @@ const TYPICAL: Record<HabitId, number[]> = {
   trade: [0.18, 0.33, 0.37, 0.37],
   check: [0.2, 0.19, 0.19, 0.19],
   free: [0.5, 0.61, 0.67, 0.7],
-  hang: [0.18, 0.12, 0.1, 0.09],
+  hang: [0.15, 0.06, 0.045, 0.045],
   mate: [0.52, 0.74, 0.76, 0.8],
 };
 
@@ -47,11 +48,11 @@ export type Finding = {
   /** What to do about it. */
   tip: string | null;
   examples: Example[];
+  /** Whether the examples were played, or could have been. */
+  shows: 'played' | 'best';
 };
 
-const count = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
-
-type Wording = (tally: Tally, more: boolean) => Omit<Finding, 'id' | 'examples'> | null;
+type Wording = (tally: Tally, more: boolean) => Omit<Finding, 'id' | 'examples' | 'shows'> | null;
 const WORDING: Record<HabitId, Wording> = {
   queen: ({ yes, of }, more) =>
     more
@@ -78,14 +79,14 @@ const WORDING: Record<HabitId, Wording> = {
         }
       : {
           title: 'Avoids trades',
-          text: `Rarely trades pieces: ${yes} times in ${of} chances.`,
+          text: `Rarely trades pieces: ${times(yes)} in ${count(of, 'chance')}.`,
           tip: 'They do not like to trade. Once you are a piece up, offer trades: moving away again and again costs them time.',
         },
   check: ({ yes, of }, more) =>
     more
       ? {
           title: 'Loves a check',
-          text: `Gives check ${yes} times out of ${of} chances, more than most.`,
+          text: `Gives check ${times(yes)} in ${count(of, 'chance')}, more than most.`,
           tip: 'They check whenever they can. Look for an answer that also brings a piece into the game, and do not panic.',
         }
       : null,
@@ -133,15 +134,17 @@ export function findings(study: Study): Finding[] {
     const z = surprise(id, habits[id], rating);
     if (!standsOut(id, habits[id], rating, z)) continue;
     const said = WORDING[id](habits[id], z > 0);
-    if (said) out.push({ id, ...said, examples: z > 0 || id !== 'castle' ? examples[id] : [], weight: Math.abs(z) });
+    // Of a piece they leave, the move that wins it is the one to look at.
+    if (said) out.push({ id, ...said, examples: examples[id][z > 0 ? 'did' : 'didNot'], shows: z > 0 && id !== 'hang' ? 'played' : 'best', weight: Math.abs(z) });
   }
   if (pace !== null && (pace <= 5 || pace >= 14))
     out.push({
       id: 'time',
       title: pace <= 5 ? 'Plays fast' : 'Takes their time',
-      text: `Usually about ${Math.round(pace)} seconds for a move.`,
+      text: `Usually about ${count(Math.max(1, Math.round(pace)), 'second')} for a move.`,
       tip: pace <= 5 ? 'Do not let their speed hurry you. Fast moves are where the mistakes come from.' : null,
       examples: [],
+      shows: 'played',
       weight: 1.5,
     });
   const flagged = losses.time;
@@ -152,6 +155,7 @@ export function findings(study: Study): Finding[] {
       text: `Lost ${flagged} of ${count(record.lost, 'game')} on the clock.`,
       tip: 'They get short of time. Keep pieces on the board and keep asking questions.',
       examples: [],
+      shows: 'played',
       weight: 2,
     });
   else if (record.won >= 5 && wins.mate / record.won >= 0.75)
@@ -161,6 +165,7 @@ export function findings(study: Study): Finding[] {
       text: `Won ${wins.mate} of ${count(record.won, 'game')} by checkmate.`,
       tip: null,
       examples: [],
+      shows: 'played',
       weight: 1.2,
     });
   return out.sort((a, b) => b.weight - a.weight).map(({ weight: _, ...finding }) => finding);

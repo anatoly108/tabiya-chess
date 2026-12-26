@@ -123,15 +123,16 @@ export function storyOf(fen: string, choices: readonly Choice[], verdicts: Reado
 
   if (good.length > 1) {
     const together = people(good.reduce((sum, c) => sum + share(c), 0), 'choose');
-    return [`${good.length === choices.length ? 'All' : good.length} of these moves are good. ${players}`, ...slip, `${together} a good one${same}.`];
+    return [`${good.length === choices.length ? 'All' : good.length} of these moves are good. ${players}`, ...slip, `${together} one of them${same}.`];
   }
   const [from, top] = [usualFrom(choices, best), best.shares.at(-1)!];
   const grows =
     from !== null
       ? from > rating ? `From about ${from} on, it is the usual move.` : 'It is the usual move at this level.'
-      : top >= share(best) + 0.05 ? `At ${HIGHEST}, ${Math.round(top * 100)} do.` : 'It is hard to see at any level.';
+      : top >= share(best) + 0.05 ? `At ${HIGHEST}, ${Math.round(top * 100)} do.`
+      : Math.max(share(best), top) < 0.2 ? 'It is hard to see at any level.' : '';
   return [
     players, ...slip, `${people(share(best), 'find')} `, { fen, uci: best.uci, kind: 'best' },
-    `, the best move${same || (mine === best && tag === 'played' ? ', which was played' : '')}. ${grows}`,
+    `, the best move${same || (mine === best && tag === 'played' ? ', which was played' : '')}.${grows && ` ${grows}`}`,
   ];
 }

@@ -1,10 +1,11 @@
 import { afterAll, describe, expect, it } from 'vitest';
-import { analyseGame } from '../src/review/analyse.ts';
+import { analyseGame, type Review } from '../src/review/analyse.ts';
 import { habitsFor, mistakesFor, countsFor } from '../src/review/summary.ts';
 import { EnginePool } from '../src/engine/pool.ts';
 import { nodeEngine } from '../src/engine/node.ts';
 import type { UciEngine } from '../src/engine/uci.ts';
 import { lineFromSan, loadBook } from './helpers.ts';
+import { reviewedGame, type Thought } from './reviewed.ts';
 
 const engines: UciEngine[] = [];
 const pool = new EnginePool(() => {
@@ -14,6 +15,20 @@ const pool = new EnginePool(() => {
 }, 3);
 afterAll(() => engines.forEach((engine) => engine.dispose()));
 const book = loadBook();
+
+describe('habits', () => {
+  const said = (moves: string, thoughts: Record<number, Thought>) =>
+    habitsFor(lineFromSan(moves), reviewedGame(moves, 'white', thoughts).review as Review, 'white').flatMap(({ id, text }) => (id === 'gifts' || id === 'free' ? [text] : []));
+
+  it('counts pieces that were really given away', () => {
+    const trade = 'e4 e5 Nf3 Nc6 Bc4 Nf6 Ng5 d5 exd5 Nxd5 Bxd5 Qxd5 Nf3 Bg4 Nxe5 Nxe5';
+    // First an even trade, then a knight for nothing. The best move had been to save the knight.
+    expect(said(trade, { 10: { cp: 150, line: 'Nxf7 Kxf7' }, 11: { cp: -40, line: 'Qxd5 O-O' }, 14: { line: 'O-O Bxf3' }, 15: { cp: -450, line: 'Nxe5 f3' } })).toEqual(['Left 1 piece to be taken', 'Took every free piece']);
+    // Both ways of taking back win the same.
+    const back = 'e4 e5 Nf3 d6 d4 Bg4 dxe5 Bxf3 gxf3 dxe5 Qxd8+ Kxd8';
+    expect(said(back, { 8: { cp: 250, line: 'Qxf3 dxe5' }, 9: { cp: 80, line: 'dxe5 Qxd8+' } })).toEqual(['Left no pieces hanging', 'Took every free piece']);
+  });
+});
 
 describe('game review', { timeout: 60_000 }, () => {
   it('finds the mate in one that was missed, and the blunder that allowed it', async () => {

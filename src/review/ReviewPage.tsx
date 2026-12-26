@@ -22,7 +22,7 @@ import { PlayOn } from '../rivals/PlayOn.tsx';
 import { opponentsIn } from '../rivals/met.ts';
 import { api } from '../state/api.ts';
 import { useLibrary } from '../state/library.ts';
-import { useRoute } from '../state/router.ts';
+import { navigate, useRoute } from '../state/router.ts';
 import { useSettings } from '../state/settings.ts';
 import { Board, type Badge, type Shape } from '../ui/Board.tsx';
 import { Link, Segmented, copyText, pgnFileName, saveFile, toast, useKeys } from '../ui/bits.tsx';
@@ -30,6 +30,7 @@ import { Glyph, LABELS, isError } from '../ui/labels.tsx';
 import { MoveButton, MoveName, Say, stopPointing, usePointed } from '../ui/MoveName.tsx';
 import { EvalBar, EvalGraph, MoveList, PlayerStrip, StepButtons } from '../ui/table.tsx';
 import { TRIED, talkAbout, useWalk } from '../ui/useWalk.ts';
+import { count } from '../words.ts';
 import { finished, type Label, type Review } from './analyse.ts';
 import { Choices } from './Choices.tsx';
 import { explain } from './explain.ts';
@@ -55,6 +56,10 @@ export function ReviewPage({ id }: { id: string | null }) {
     };
   }, [id, reviewed]);
 
+  // The same line for as long as it is the same game: an exercise in it would start over with a new one.
+  const pgn = game?.pgn;
+  const line = useMemo(() => (pgn ? importPgn(pgn).games[0]?.line : undefined), [pgn]);
+
   if (!id) return <ReviewStart />;
   if (error)
     return (
@@ -65,7 +70,6 @@ export function ReviewPage({ id }: { id: string | null }) {
       </div>
     );
   if (!game) return <div className="page" aria-busy="true" />;
-  const line = importPgn(game.pgn).games[0]?.line;
   return line ? <ReviewBoard game={game} line={line} /> : null;
 }
 
@@ -107,6 +111,13 @@ function ReviewBoard({ game, line }: { game: StoredGame; line: GameLine }) {
   const book = useBook();
   const walk = useWalk(line, Number(search.get('ply')) || 0);
   const { ply, variation, shown: shownLine, onMain } = walk;
+  // A reload, or the way back here, finds the same move on the board.
+  const place = variation ? Math.min(ply, variation.base) : ply;
+  useEffect(() => {
+    if (place === (Number(search.get('ply')) || 0)) return;
+    const timer = setTimeout(() => navigate(`/review/${game.id}${place ? `?ply=${place}` : ''}`, { replace: true }), 250);
+    return () => clearTimeout(timer);
+  }, [place, search, game.id]);
   const [trying, setTrying] = useState<number | null>(null);
   const [tab, setTab] = useState<Tab>('moments');
   const [autoAsk, setAutoAsk] = useState(false);
@@ -163,7 +174,11 @@ function ReviewBoard({ game, line }: { game: StoredGame; line: GameLine }) {
   const move = review && !attempt && onMain && ply > 0 ? review.moves[ply - 1]! : null;
   // The analysis of the whole game and the comparison of choices need the computer more.
   const live = useLiveScore(attempt || (review && onMain) ? null : fen, !review || tab === 'choices');
-  const score: Score | null = attempt ? null : review && onMain ? review.positions[ply]!.score : (live?.score ?? null);
+  // The better move is drawn on the position it belongs to, so the board steps back for it.
+  const bestMove = move && showBest ? review!.positions[ply - 1]!.line[0] : null;
+  /** How many moves were made up to the position on the board. */
+  const seenPly = bestMove ? ply - 1 : ply;
+  const score: Score | null = attempt ? null : review && onMain ? review.positions[seenPly]!.score : (live?.score ?? null);
 
   /** Back to looking at the position, whatever was open. */
   const settle = () => {
@@ -185,7 +200,8 @@ function ReviewBoard({ game, line }: { game: StoredGame; line: GameLine }) {
   /** Any move can be tried on the board; the game itself is never changed. */
   const explore = (uci: string) => {
     if (attempt) return attempt.move(uci);
-    if (!walk.explore(uci)) return;
+    const at = fenAt(shownLine, seenPly);
+    if (bestMove ? !walk.follow({ fen: at, played: null, best: null }, { from: at, line: [uci] }) : !walk.explore(uci)) return;
     setShowBest(false);
     setPinned(null);
   };
@@ -237,8 +253,6 @@ function ReviewBoard({ game, line }: { game: StoredGame; line: GameLine }) {
     badge = { square: lastPly.uci.slice(2, 4), glyph: LABELS[move.label].glyph, tone: LABELS[move.label].tone };
     if (move.label === 'good' || move.label === 'excellent') badge = null;
   }
-  // The better move is drawn on the position it belongs to, so the board steps back for it.
-  const bestMove = move && showBest ? review!.positions[ply - 1]!.line[0] : null;
   if (bestMove && lastPly) {
     badge = null;
     if (tab !== 'choices') {
@@ -256,7 +270,6 @@ function ReviewBoard({ game, line }: { game: StoredGame; line: GameLine }) {
         : (shownLine.plies[bestMove ? ply - 2 : ply - 1]?.uci ?? null);
 
   /** What the look card is about: the position on the board, and the move that led to it. */
-  const seenPly = bestMove ? ply - 1 : ply;
   const seen = useMemo(() => {
     if (!attempt) return { fen: fenAt(shownLine, seenPly), last: lastMoveAt(shownLine, seenPly) };
     const { line: tried, exercise: at } = attempt;
@@ -315,7 +328,7 @@ function ReviewBoard({ game, line }: { game: StoredGame; line: GameLine }) {
       detail={review ? `${Math.round(review.accuracy[color])}% accuracy` : null}
       fen={boardFen}
       active={!attempt && turnOf(boardFen) === color}
-      clock={clockAt(shownLine, ply, color)}
+      clock={clockAt(shownLine, seenPly, color)}
     />
   );
   const rival = opponentsIn([{ ...game, side }])[0]?.name ?? null;
@@ -330,7 +343,7 @@ function ReviewBoard({ game, line }: { game: StoredGame; line: GameLine }) {
           fen={boardFen}
           orientation={orientation}
           lastMove={boardLast}
-          movable={preview || bestMove || asked ? null : attempt ? (attempt.status === 'your-turn' || attempt.status === 'wrong' ? attempt.side : null) : 'both'}
+          movable={preview || asked ? null : attempt ? (attempt.status === 'your-turn' || attempt.status === 'wrong' ? attempt.side : null) : 'both'}
           onMove={explore}
           shapes={shapes}
           badge={badge}
@@ -408,7 +421,7 @@ function ReviewBoard({ game, line }: { game: StoredGame; line: GameLine }) {
           </div>
         ) : tab === 'look' ? (
           <div className="panel-scroll">
-            <LookCard fen={seen.fen} user={side} last={seen.last} without={attempt && !over ? ['threat'] : []} />
+            <LookCard fen={seen.fen} user={side} last={seen.last} quiet={!!attempt && !over} />
           </div>
         ) : tab === 'ask' ? (
           <div className="panel-scroll">
@@ -461,8 +474,8 @@ function ReviewBoard({ game, line }: { game: StoredGame; line: GameLine }) {
       </aside>
       {playingOn && (
         <PlayOn
-          from={{ startFen: shownLine.startFen, plies: shownLine.plies.slice(0, ply) }}
-          color={side ?? turnOf(fen)}
+          from={{ startFen: shownLine.startFen, plies: shownLine.plies.slice(0, seenPly) }}
+          color={side ?? turnOf(boardFen)}
           opponent={rival}
           onClose={() => setPlayingOn(false)}
         />
@@ -492,22 +505,24 @@ function Progress({ id }: { id: string }) {
 
 const isName = (name: string) => !/^(white|black|\?|unknown)$/i.test(name);
 
-/** The way out when the app, or the user, picked the wrong player. */
+/** The way out when the app, or the user, picked the wrong player: first for this game only. */
 function SideNote({ game, side }: { game: StoredGame; side: Color }) {
-  const setSide = useLibrary((s) => s.setSide);
+  const { setSide, claim } = useLibrary();
   const { addName, removeName, settings } = useSettings();
   const other = opposite(side);
-  const change = () => {
-    const wrong = settings.names.find((name) => name.toLowerCase() === game[side].toLowerCase());
-    if (wrong) {
-      removeName(wrong);
-      if (isName(game[other])) addName(game[other]);
-    }
-    setSide(game.id, other).catch((error: Error) => toast(error.message, true));
+  const known = (name: string) => settings.names.find((own) => own.toLowerCase() === name.toLowerCase());
+  const fail = (error: Error) => toast(error.message, true);
+  /** Another name is known as the user's own, although they were this player. */
+  const wrong = !known(game[side]) && isName(game[side]) ? known(game[other]) : undefined;
+  const rename = () => {
+    removeName(wrong!);
+    addName(game[side]);
+    claim(game[side]).then((more) => toast(more ? `Found you in ${count(more, 'more game', 'more games')}` : `You are ${game[side]} from now on`), fail);
   };
   return (
     <p className="hint side-note">
-      You are {game[side]}, playing {side}. <button className="text-link" onClick={change}>I was {other}</button>
+      You are {game[side]}, playing {side}. <button className="text-link" onClick={() => void setSide(game.id, other).catch(fail)}>I was {other}</button>
+      {wrong && <> <button className="text-link" onClick={rename}>I am always {game[side]}, never {wrong}</button></>}
     </p>
   );
 }
@@ -520,7 +535,7 @@ function WhoAreYou({ game }: { game: StoredGame }) {
     if (!isName(game[color])) return;
     addName(game[color]);
     const more = await claim(game[color]);
-    if (more) toast(`Found you in ${more} more ${more === 1 ? 'game' : 'games'}`);
+    if (more) toast(`Found you in ${count(more, 'more game', 'more games')}`);
   };
   return (
     <div className="card">

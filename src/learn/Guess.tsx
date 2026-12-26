@@ -17,7 +17,9 @@ import { inShort, type Show } from './show.ts';
 type Found = 'same' | 'good' | 'missed';
 
 /** The user finds the moves of one side, one after the other, and hears about each. */
-export function Guess({ show, back, onWatch, end }: { show: Show; back: string; onWatch: (ply?: number) => void; /** Where to go after the result. */ end?: ReactNode }) {
+export function Guess({ show: latest, back, onWatch, end }: { show: Show; back: string; onWatch: (ply?: number) => void; /** Where to go after the result. */ end?: ReactNode }) {
+  // New moves of a game that is still being played wait until this is over.
+  const [show] = useState(latest);
   const { line, guess, hero, name, notes } = show;
   const recordLesson = useSettings((s) => s.recordLesson);
   const [index, setIndex] = useState(0);

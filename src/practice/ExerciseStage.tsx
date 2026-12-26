@@ -94,7 +94,7 @@ export function ExerciseStage({
           {!state && waiting}
           {state && <ExerciseCard state={state} task={task} by={by} about={about} onAsk={asked || !context ? undefined : () => setAsking(state.exercise.id)} after={after} />}
           {looking && state ? (
-            <LookCard fen={state.fen} user={side} last={lastOf(state)} without={over ? [] : ['threat']} />
+            <LookCard fen={state.fen} user={side} last={lastOf(state)} quiet={!over} />
           ) : (
             over && state && <WhyMate key={state.fen} fen={state.fen} user={side} open={explain} />
           )}

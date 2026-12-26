@@ -8,5 +8,6 @@ export const useLook = create<{
   watching: boolean;
   /** The square under the pointer, or of the piece in hand. */
   at: string | null;
-  picture: { fen: string; squares: Record<string, Mark>; shapes: Shape[] } | null;
-}>(() => ({ watching: false, at: null, picture: null }));
+  /** What is there to be drawn, the newest last. The board shows the last one. */
+  pictures: { id: string; fen: string; squares: Record<string, Mark>; shapes: Shape[] }[];
+}>(() => ({ watching: false, at: null, pictures: [] }));

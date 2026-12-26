@@ -75,18 +75,31 @@ test('asks one thing at a time, and nothing twice', async () => {
   expect(most).toBe(1);
 });
 
-test('looks again while games are being played, and keeps a finished round', async () => {
-  answers['/round/bbbbbbbb.pgn'] = roundPgn();
-  await lichess.roundPgn('bbbbbbbb');
-  await lichess.roundPgn('bbbbbbbb');
-  expect(asked).toHaveLength(1);
+test('looks again until the round is over, and keeps it from then on', async () => {
+  const page = (state: 'live' | 'over') => JSON.stringify({ tour: event('aaaaaaaa', 'Village Open', 3, {}).tour, rounds: [round('Round 1', state)], group: null });
+  const pgns = () => asked.filter((path) => path.endsWith('.pgn')).length;
+  answers['/aaaaaaaa'] = page('live');
+  answers['/round/abcdefgh.pgn'] = roundPgn();
+  await lichess.tournament('aaaaaaaa');
+  await lichess.roundPgn('abcdefgh');
+  await lichess.roundPgn('abcdefgh');
+  expect(pgns()).toBe(1);
+  // Every game so far has a result, but there may be more to come.
   later(0.5);
-  answers['/round/bbbbbbbb.pgn'] = roundPgn().replaceAll('*', '1-0');
-  expect(await lichess.roundPgn('bbbbbbbb')).not.toContain('"*"');
-  expect(asked).toHaveLength(2);
+  answers['/round/abcdefgh.pgn'] = roundPgn().replaceAll('*', '1-0');
+  expect(await lichess.roundPgn('abcdefgh')).not.toContain('"*"');
+  later(2);
+  await lichess.roundPgn('abcdefgh');
+  expect(pgns()).toBe(3);
+  // What was fetched before the end is not the last word.
+  answers['/aaaaaaaa'] = page('over');
+  await lichess.tournament('aaaaaaaa');
+  later(0.5);
+  await lichess.roundPgn('abcdefgh');
+  expect(pgns()).toBe(4);
   later(60);
-  await lichess.roundPgn('bbbbbbbb');
-  expect(asked).toHaveLength(2);
+  await lichess.roundPgn('abcdefgh');
+  expect(pgns()).toBe(4);
 });
 
 test('stays quiet for a minute when Lichess asks for it', async () => {

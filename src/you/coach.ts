@@ -5,7 +5,8 @@ import { describe, describeAnswer } from '../chess/tactics.ts';
 import { VIDEOS, lengthOf, urlOf } from '../data/videos.ts';
 import { PATTERNS } from '../practice/patterns.ts';
 import { DRILLS } from '../practice/vision.ts';
-import { ADVICE, HABIT_NAMES, times } from './advice.ts';
+import { times } from '../words.ts';
+import { ADVICE, HABIT_NAMES } from './advice.ts';
 import { isTheirs, type CauseId } from './facts.ts';
 import { distinct, examplesOf, familyOf, type Opening, type Report, type Seen } from './report.ts';
 
@@ -76,7 +77,7 @@ export function notesOn(report: Report, own: readonly Exercise[], practised: str
 
   const lines = [
     `Games: the last ${games.length}, from ${date(games[0]!.playedOn)} to ${date(games.at(-1)!.playedOn)}. ${resultOf(record)}.`,
-    rating ? `Rating: ${rating.now} now, ${rating.now - rating.change} at the start of these games.` : '',
+    rating ? `Rating${rating.speed ? ` in ${rating.speed} games` : ''}: ${rating.now} now, ${rating.now - rating.change} at the start of these games.` : '',
     accuracy ? `Accuracy: ${Math.round(accuracy.now)}% on average${accuracy.before === null ? '' : ` in the last ${accuracy.games} games, ${Math.round(accuracy.before)}% in the ${accuracy.games} before`}.` : '',
     practised ?? '',
     '',

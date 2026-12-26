@@ -17,6 +17,8 @@ export type TournamentGame = {
   white: Player;
   black: Player;
   result: string;
+  /** Still being played. */
+  live: boolean;
   line: GameLine;
   /** What Stockfish thought of each position, the first one included. */
   scores: (Score | null)[];
@@ -40,8 +42,11 @@ function playerOf(headers: Record<string, string>, side: 'White' | 'Black'): Pla
   };
 }
 
-/** Every game of a round that can be shown here. `others` counts the ones that follow other rules. */
-export function readRound(pgn: string): { games: TournamentGame[]; others: number } {
+/**
+ * Every game of a round that can be shown here. `others` counts the ones that follow other rules.
+ * A game without a result is still going on, unless the round is over.
+ */
+export function readRound(pgn: string, over = false): { games: TournamentGame[]; others: number } {
   const { games, skipped } = importPgn(pgn);
   return {
     games: games.map(({ headers, result, line, scores: said, remarks }, i) => {
@@ -54,6 +59,7 @@ export function readRound(pgn: string): { games: TournamentGame[]; others: numbe
         white: playerOf(headers, 'White'),
         black: playerOf(headers, 'Black'),
         result,
+        live: result === '*' && !over,
         line,
         scores,
         better: remarks.map((text) => /(\S+) was best/.exec(text)?.[1] ?? null),
@@ -132,8 +138,8 @@ function effectIn(game: TournamentGame, ply: number): string | null {
   const said = describe(fenAt(game.line, ply), followUp(game, ply), lastMoveAt(game.line, ply));
   const mate = mateAfter(game, ply);
   if (mate === null || /checkmate/i.test(said ?? '')) return said;
-  const first = said?.split(/(?= It wins )/)[0];
-  return `${first && !first.startsWith('It wins ') ? `${first} ` : ''}Checkmate follows ${mate === 1 ? 'on the next move' : `in ${mate} more moves`}.`;
+  const first = said?.split(/ (?:It wins|More falls) /)[0];
+  return `${first && !/^(It|The check) wins /.test(first) ? `${first} ` : ''}Checkmate follows ${mate === 1 ? 'on the next move' : `in ${mate} more moves`}.`;
 }
 
 /** How much a moment turned the game around. */
@@ -171,8 +177,9 @@ const count = (n: number) => `${n} ${n === 1 ? 'move' : 'moves'}`;
 
 export function storyOf(game: TournamentGame): string {
   const { line, result, white, black } = game;
-  if (result === '*') return `${white.name} and ${black.name} are playing this right now. New moves appear by themselves.`;
+  if (game.live) return `${white.name} and ${black.name} are playing this right now. New moves appear by themselves.`;
   const length = count(Math.ceil(line.plies.length / 2));
+  if (result === '*') return `${length[0]!.toUpperCase()}${length.slice(1)}, and nobody wrote down how it ended.`;
   const winner = winnerOf(game);
   if (!winner) {
     const start = `A draw after ${length}.`;
@@ -201,7 +208,8 @@ export function storyOf(game: TournamentGame): string {
 export function endingOf(game: TournamentGame): { text: string; gaveUp: boolean } {
   const { line, result, white, black, scores } = game;
   const end = endOf(line);
-  if (result === '*') return { text: 'This is where the game stands now. New moves appear by themselves.', gaveUp: false };
+  if (game.live) return { text: 'This is where the game stands now. New moves appear by themselves.', gaveUp: false };
+  if (result === '*') return { text: 'The moves stop here, without a result.', gaveUp: false };
   if (end?.reason === 'checkmate') return { text: 'Checkmate on the board. That is rare among strong players: most give up before it comes to that.', gaveUp: false };
   const winner = winnerOf(game);
   if (!winner) {
@@ -273,7 +281,7 @@ export function showGame(game: TournamentGame, about: string): Show {
     turn: decisive(game),
     lesson: text,
     ask: gaveUp ? `Why did ${theirs.short} give up here, and how does ${mine.short} win?` : null,
-    live: game.result === '*',
+    live: game.live,
     note: `This is a tournament game, ${white.name} (${detail(white)}) against ${black.name} (${detail(black)}), ${about}. The student is watching it and plays neither side.`,
   };
 }

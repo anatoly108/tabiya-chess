@@ -88,7 +88,7 @@ export function Board({
   const coordinates = atTheEdge ?? wanted;
   const spot = usePointed((s) => s.spot);
   // A picture belongs to one position. While another one is on the board, there is nothing to draw.
-  const picture = useLook((s) => (s.picture?.fen === fen ? s.picture : null));
+  const picture = useLook(({ pictures }) => (pictures.at(-1)?.fen === fen ? pictures.at(-1)! : null));
   const looking = useLook((s) => s.watching);
 
   const position = useRef(fen);

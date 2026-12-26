@@ -4,7 +4,8 @@ import type { Position } from 'chessops/chess';
 import { makeSquare } from 'chessops/util';
 import type { Color, Role } from 'chessops/types';
 import { legalMoves, numberedLine, opposite, positionFromFen, sanLine, sanOf, turnOf } from '../chess/core.ts';
-import { balance, describe, loosePieces, materialSwing, moveFacts, passMove, scan, type Previous } from '../chess/tactics.ts';
+import { describe, loosePieces, materialSwing, moveFacts, passMove, scan, type Previous } from '../chess/tactics.ts';
+import { balance } from '../chess/trades.ts';
 import type { EnginePool } from '../engine/pool.ts';
 import { describeScore, formatScore, toWhite, winChance, type Score } from '../review/score.ts';
 

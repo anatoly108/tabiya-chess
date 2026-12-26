@@ -1,14 +1,14 @@
 import { Crown, Eye, Grid2x2, ShieldOff, Siren, StepForward } from 'lucide-react';
-import { useEffect, useMemo, useState, type ReactNode } from 'react';
+import { useEffect, useId, useMemo, useState, type ReactNode } from 'react';
 import { fenOf, opposite, positionFromFen, turnOf } from '../chess/core.ts';
-import { describeLine, passMove, scan, type MoveFacts, type Previous, type Scan } from '../chess/tactics.ts';
+import { describeLine, passMove, scan, type Previous, type Scan } from '../chess/tactics.ts';
 import { liveEngine } from '../engine/browser.ts';
 import type { EngineLine } from '../engine/uci.ts';
 import { useSettings } from '../state/settings.ts';
 import type { Shape } from '../ui/Board.tsx';
 import { letGo } from '../ui/bits.tsx';
 import { MoveName, Say, usePointed, type Said } from '../ui/MoveName.tsx';
-import { changePicture, controlPicture, kingPicture, loosePicture, pointAt, type Eyes, type Picture, type Row } from './pictures.ts';
+import { changePicture, comesTo, controlPicture, kingPicture, loosePicture, pointAt, type Eyes, type Picture, type Row } from './pictures.ts';
 import { useLook } from './store.ts';
 
 export const LENSES = [
@@ -38,38 +38,42 @@ function draw(lens: Lens, fen: string, last: Previous, user: Eyes): Picture {
   }
 }
 
-/** Shows a picture on the board for as long as the component that asks for it is there. */
+/** Shows a picture on the board for as long as the component that asks for it is there. The one before it comes back after that. */
 export function usePicture(fen: string, { squares, shapes }: Pick<Picture, 'squares' | 'shapes'>) {
+  const id = useId();
   useEffect(() => {
-    useLook.setState({ picture: { fen, squares, shapes } });
-  }, [fen, squares, shapes]);
-  useEffect(() => () => useLook.setState({ picture: null }), []);
+    useLook.setState(({ pictures }) => ({ pictures: [...pictures.filter((p) => p.id !== id), { id, fen, squares, shapes }] }));
+  }, [id, fen, squares, shapes]);
+  useEffect(() => () => useLook.setState(({ pictures }) => ({ pictures: pictures.filter((p) => p.id !== id) })), [id]);
 }
 
-/** What is going on where the pointer is on the board. `watch` is whether to look at all. */
-export function usePointAt(fen: string, user: Eyes, watch = true): Picture | null {
+/** What is going on where the pointer is on the board. */
+export function usePointAt(fen: string, user: Eyes, quiet = false): Picture | null {
   const at = useLook((s) => s.at);
   const pointed = usePointed((s) => s.move);
   useEffect(() => {
-    if (!watch) return;
     useLook.setState({ watching: true });
     return () => useLook.setState({ watching: false, at: null });
-  }, [watch]);
+  }, []);
   // What was pointed at has moved on together with the position.
   useEffect(() => useLook.setState({ at: null }), [fen]);
-  return useMemo(() => (at && !pointed ? pointAt(fen, at, user) : null), [fen, at, user, pointed]);
+  return useMemo(() => (at && !pointed ? pointAt(fen, at, user, quiet) : null), [fen, at, user, pointed, quiet]);
 }
+
+/** The ways to look that would give the answer of an exercise away. */
+const ANSWERS: Lens[] = ['threat', 'loose'];
 
 /**
  * Different ways to look at the position on the board. Whatever is chosen, pointing at a piece or a
- * square on the board says what is going on there.
+ * square on the board says what is going on there. During an exercise it is `quiet`: it shows what
+ * there is, and leaves it to the user to say what is good.
  */
-export function LookCard({ fen, user, last, without = [] }: { fen: string; user: Eyes; last: Previous; without?: Lens[] }) {
+export function LookCard({ fen, user, last, quiet = false }: { fen: string; user: Eyes; last: Previous; quiet?: boolean }) {
   const chosen = useSettings((s) => s.settings.lens);
   const change = useSettings((s) => s.change);
-  const lenses = LENSES.filter(({ id }) => !without.includes(id));
+  const lenses = LENSES.filter(({ id }) => !quiet || !ANSWERS.includes(id));
   const lens = lenses.some(({ id }) => id === chosen) ? chosen : lenses[0]!.id;
-  const piece = usePointAt(fen, user);
+  const piece = usePointAt(fen, user, quiet);
   const pointed = usePointed((s) => s.move);
   const [arrows, setArrows] = useState<Shape[]>([]);
   useEffect(() => setArrows([]), [fen, lens]);
@@ -98,9 +102,9 @@ export function LookCard({ fen, user, last, without = [] }: { fen: string; user:
         {piece ? (
           <Rows picture={piece} />
         ) : lens === 'scan' ? (
-          <ScanRows fen={fen} user={user ?? turnOf(fen)} onShow={setArrows} />
+          <ScanRows fen={fen} user={user} quiet={quiet} onShow={setArrows} />
         ) : lens === 'threat' ? (
-          <Threat fen={fen} user={user ?? turnOf(fen)} onShow={setArrows} />
+          <Threat fen={fen} user={user} last={last} onShow={setArrows} />
         ) : (
           <Rows picture={whole} />
         )}
@@ -124,18 +128,21 @@ export const Rows = ({ picture: { title, rows } }: { picture: Pick<Picture, 'tit
   </>
 );
 
+const NAME = { white: 'White', black: 'Black' };
+
 /** Checks, captures, attacks: the scan worth doing before every move. */
-function ScanRows({ fen, user, onShow }: { fen: string; user: 'white' | 'black'; onShow: (shapes: Shape[]) => void }) {
+function ScanRows({ fen, user, quiet, onShow }: { fen: string; user: Eyes; quiet: boolean; onShow: (shapes: Shape[]) => void }) {
   const pos = useMemo(() => positionFromFen(fen), [fen]);
+  const first = user ?? pos.turn;
   // Nobody can skip a turn while in check, so there is nothing to scan for the other side then.
-  const checked = pos.isCheck() && !pos.isEnd() ? (pos.turn === user ? 'you' : 'them') : null;
+  const checked = pos.isCheck() && !pos.isEnd();
   const sides = useMemo(
     () =>
-      [user, opposite(user)].map((side) => {
+      [first, opposite(first)].map((side) => {
         const view = pos.turn === side ? pos : passMove(pos);
         return view && { fen: fenOf(view), ...scan(view) };
       }),
-    [pos, user],
+    [pos, first],
   );
   const [open, setOpen] = useState<string | null>(null);
   useEffect(() => setOpen(null), [fen]);
@@ -149,12 +156,18 @@ function ScanRows({ fen, user, onShow }: { fen: string; user: 'white' | 'black';
   const group = open ? sides[Number(side)] : null;
   return (
     <>
-      {checked && <p>{checked === 'you' ? 'You are in check. Move the king, block, or take the attacker.' : 'They are in check and have to answer it.'}</p>}
+      {checked && (
+        <p>
+          {user === null ? `${NAME[pos.turn]} is in check and has to answer it.`
+            : pos.turn === user ? 'You are in check. Move the king, block, or take the attacker.'
+            : 'They are in check and have to answer it.'}
+        </p>
+      )}
       {sides.map(
         (found, i) =>
           found && (
-            <div key={i} className="look-row" role="group" aria-label={i ? 'Their options' : 'Your options'}>
-              <span>{i ? 'Them' : 'You'}</span>
+            <div key={i} className="look-row" role="group" aria-label={user === null ? `The options of ${NAME[i ? opposite(first) : first]}` : i ? 'Their options' : 'Your options'}>
+              <span>{user === null ? NAME[i ? opposite(first) : first] : i ? 'Them' : 'You'}</span>
               {kinds.map(({ id, one, many }) => {
                 const moves = found[id];
                 const key = `${i} ${id}`;
@@ -177,28 +190,27 @@ function ScanRows({ fen, user, onShow }: { fen: string; user: 'white' | 'black';
           ),
       )}
       {group && (
-        <p className="look-moves">
-          {group[kind].map((facts) => (
-            <span key={facts.uci}><MoveName move={{ fen: group.fen, uci: facts.uci, kind: side === '1' ? 'threat' : 'hint' }} /> <small>{worthOf(facts)}</small></span>
+        <ul className={`look-moves${quiet ? ' names' : ''}`}>
+          {group[kind].map((option) => (
+            <li key={option.uci}>
+              <MoveName move={{ fen: group.fen, uci: option.uci, kind: side === '1' ? 'threat' : 'hint' }} />
+              {!quiet && <small><Say said={comesTo(group.fen, option, user)} /></small>}
+            </li>
           ))}
-        </p>
+        </ul>
       )}
     </>
   );
 }
 
-const worthOf = ({ mate, gain, capture, attacks }: MoveFacts): string =>
-  mate ? 'checkmate' : gain > 0 ? 'wins material' : gain < 0 ? 'loses material' : capture ? 'even trade' : attacks[0] ? `on ${attacks[0].square}` : '';
-
 type Found = { fen: string; line: string[]; mate: number | null };
 
 /** What the opponent would like to do, found by letting them move now. */
-function Threat({ fen, user, onShow }: { fen: string; user: 'white' | 'black'; onShow: (shapes: Shape[]) => void }) {
+function Threat({ fen, user: eyes, last, onShow }: { fen: string; user: Eyes; last: Previous; onShow: (shapes: Shape[]) => void }) {
+  const user = eyes ?? turnOf(fen);
   const pos = useMemo(() => positionFromFen(fen), [fen]);
-  const view = useMemo(() => {
-    const seen = pos.turn === user ? passMove(pos) : pos;
-    return seen && !seen.isEnd() ? fenOf(seen) : null;
-  }, [pos, user]);
+  const seen = useMemo(() => (pos.turn === user ? passMove(pos) : pos), [pos, user]);
+  const view = useMemo(() => (seen && !seen.isEnd() ? fenOf(seen) : null), [seen]);
   const [found, setFound] = useState<Found | 'failed' | null>(null);
 
   useEffect(() => {
@@ -225,16 +237,22 @@ function Threat({ fen, user, onShow }: { fen: string; user: 'white' | 'black'; o
   }, [view]);
 
   let text: ReactNode;
-  if (!view) text = pos.isEnd() ? 'The game is over.' : 'You are in check. That comes first.';
+  const [them, you] = eyes === null ? [NAME[opposite(user)], NAME[user]] : ['they', 'you'];
+  if (!view)
+    text =
+      pos.isEnd() ? 'The game is over.'
+      : !seen ? `${eyes === null ? `${you} is` : 'You are'} in check. That comes first.`
+      : `${eyes === null ? `${them} has` : 'They have'} no move at all. Leave it so, and the game is a draw by stalemate.`;
   else if (found === 'failed') text = 'The engine did not answer. Try again in a moment.';
   else if (found?.fen !== view) text = 'Looking at what they want to do';
   else {
     const said: Said = [{ fen: view, uci: found.line[0]!, kind: 'threat' }, '. '];
-    const does = describeLine(view, found.line);
+    const does = describeLine(view, found.line, pos.turn === user ? null : last);
     if (found.mate === 1) said.push('That would be checkmate.');
     else if (found.mate) said.push(`It leads to checkmate in ${found.mate} moves.`);
-    else said.push(does ?? 'It threatens nothing by force. You are free to follow your own plan.');
-    text = <><Say said={[pos.turn === user ? 'If they could move now: ' : 'They would like to play ']} /><Say said={said} /></>;
+    else said.push(does ?? `It threatens nothing by force. ${eyes === null ? `${you} is` : 'You are'} free to follow ${eyes === null ? 'a plan' : 'your own plan'}.`);
+    const start = pos.turn === user ? `If ${them} could move now: ` : eyes === null ? `${them} would like to play ` : 'They would like to play ';
+    text = <><Say said={[start]} /><Say said={said} /></>;
   }
   return <p>{text}</p>;
 }

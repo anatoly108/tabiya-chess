@@ -71,7 +71,7 @@ describe('what there is to say', () => {
   it('says what a good move does, and what is wrong with a bad one', () => {
     const about = (uci: string, line: string[], score: { cp: number } | { mate: number }, verdict: Label) =>
       words(aboutMove(WAYWARD, uci, { score, line: [uci, ...line] }, verdict, 'black', null));
-    expect(about('b8c6', ['f1c4'], { cp: 0 }, 'best')).toBe('Brings the knight into the game.');
+    expect(about('b8c6', ['f1c4'], { cp: 0 }, 'best')).toBe('Brings the knight into the game and protects the pawn on e5.');
     expect(about('g7g6', ['h5e5', 'f8e7', 'e5h8'], { cp: 500 }, 'blunder')).toBe('White can answer Qxe5+. Wins the pawn on e5 with check. It also attacks the rook on h8.');
     expect(about('e8e7', ['h5e5'], { mate: 1 }, 'blunder')).toBe('It allows Qxe5#, checkmate.');
   });
@@ -93,10 +93,21 @@ describe('what there is to say', () => {
     expect(words(storyOf(WAYWARD, choices, verdicts, { uci: 'b8c6', tag: 'Fischer' }, 600))).toMatch(/^Of 100 players rated 600, 30 find Nc6, the best move, as Fischer did\./);
   });
 
+  it('does not call a move hard to see when many find it', () => {
+    const story = (find: (rating: number) => number, at: number) => {
+      const some = choicesFrom(views(WAYWARD, { Nc6: find, g6: () => 0.5 }), at, ['e8e7', 'b8c6']);
+      return words(storyOf(WAYWARD, some, verdicts, null, at));
+    };
+    const slowly = (rating: number) => 0.05 + (rating / 2200) * 0.37;
+    expect(story(slowly, 600)).toMatch(/find Nc6, the best move\. At 2200, 42 do\.$/);
+    expect(story(slowly, 2200)).toBe('Of 100 players rated 2200, 42 find Nc6, the best move.');
+    expect(story(() => 0.06, 600)).toMatch(/It is hard to see at any level\.$/);
+  });
+
   it('takes good moves together when there is more than one', () => {
     const two: Record<string, Label> = { ...verdicts, g7g6: 'good' };
     expect(words(storyOf(WAYWARD, choices, two, { uci: 'e8e7', tag: 'you' }, 600))).toBe(
-      '2 of these moves are good. Of 100 players rated 600, hardly any play Ke7, as you did, and 75 choose a good one.',
+      '2 of these moves are good. Of 100 players rated 600, hardly any play Ke7, as you did, and 75 choose one of them.',
     );
   });
 

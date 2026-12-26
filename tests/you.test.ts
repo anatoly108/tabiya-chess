@@ -23,6 +23,20 @@ describe('why a move went wrong', () => {
     expect(new Set(kinds.map(([, cause]) => cause))).toEqual(new Set(CAUSES));
   });
 
+  it('does not take a trade for a loss, nor for a chance', () => {
+    // The bishop took a knight before the queen took it. There was a better move, but nothing was left behind.
+    const italian = 'e4 e5 Nf3 Nc6 Bc4 Nf6 Ng5 d5 exd5 Nxd5 Bxd5 Qxd5';
+    expect(only(reviewedGame(italian, 'white', { 10: { cp: 150, line: 'Nxf7 Kxf7' }, 11: { cp: -40, line: 'Qxd5 O-O' } })).cause).toBe('other');
+    const caro = 'e4 c6 d4 d5 Nc3 dxe4 Nxe4 Nf6 Nxf6+ gxf6';
+    expect(only(reviewedGame(caro, 'white', { 8: { cp: 150, line: 'Ng3 h5' }, 9: { cp: -40, line: 'gxf6 Nf3' } })).cause).toBe('other');
+    // Another capture that wins as much was no chance either.
+    const both = 'e4 e5 Nf3 d6 d4 Bg4 dxe5 Bxf3 gxf3';
+    expect(only(reviewedGame(both, 'white', { 8: { cp: 250, line: 'Qxf3 dxe5' }, 9: { cp: 80, line: 'dxe5 Qxd8+' } })).cause).toBe('other');
+    // Not taking back is one.
+    expect(only(reviewedGame('e4 e5 Nf3 d6 d4 Bg4 dxe5 Bxf3 a3 Bxd1', 'white', { 8: { cp: 250, line: 'Qxf3 dxe5' }, 9: { cp: -700, line: 'Bxd1 Kxd1' } })).cause).toBe('hang');
+    expect(only(reviewedGame('e4 e5 Nf3 d6 d4 Bg4 dxe5 Bxf3 Qd2 Bxe4', 'white', { 8: { cp: 250, line: 'Qxf3 dxe5' }, 9: { cp: -350, line: 'Bxe4 Nc3' } })).cause).toBe('free');
+  });
+
   it('knows whether the piece went there itself, what was better and what they could do', () => {
     const hang = only(MISTAKES.hang());
     expect(hang).toMatchObject({ ply: 4, uci: 'f3e5', better: 'd2d4', moved: true, mateIn: null });
@@ -73,7 +87,19 @@ describe('the report', () => {
       MISTAKES.other({ day: day(1), time: '23:00:00', rating: 600 }),
     );
     expect(reportOf(games)!.games.map(({ rating }) => rating)).toEqual([600, 610, 640]);
-    expect(reportOf(games)!.rating).toEqual({ now: 640, change: 40 });
+    expect(reportOf(games)!.rating).toEqual({ now: 640, change: 40, since: day(1), speed: 'rapid' });
+    // Without a time of day the last one in the list is the oldest: that is the order they are read in.
+    const undated = [640, 610, 600].map((rating) => ({ ...games[0]!, at: day(2), rating }));
+    expect(reportOf(undated)!.games.map(({ rating }) => rating)).toEqual([600, 610, 640]);
+  });
+
+  it('does not compare the ratings of different speeds', () => {
+    const games = read(
+      ...[600, 620, 640].map((rating, i) => MISTAKES.other({ day: day(i + 2), rating })),
+      MISTAKES.other({ day: day(1), rating: 350, control: '60' }),
+      MISTAKES.other({ day: day(9), rating: 400, control: '180+2' }),
+    );
+    expect(reportOf(games)!.rating).toEqual({ now: 640, change: 40, since: day(2), speed: 'rapid' });
   });
 
   it('ranks what costs the most, says whether it gets better and keeps the rest last', () => {
@@ -122,14 +148,17 @@ describe('the report', () => {
       MISTAKES.other({ opening: null }),
     );
     expect(reportOf(games)!.openings).toEqual([
-      { name: 'Italian Game', side: 'white', games: 2, won: 1, drawn: 0, lost: 1, afterTen: null },
-      { name: 'Italian Game', side: 'black', games: 1, won: 0, drawn: 0, lost: 1, afterTen: null },
+      { name: 'Italian Game', side: 'white', games: 2, won: 1, drawn: 0, lost: 1, afterTen: null, early: 1 },
+      { name: 'Italian Game', side: 'black', games: 1, won: 0, drawn: 0, lost: 1, afterTen: null, early: 1 },
     ]);
     expect(familyOf('Queen\'s Gambit Declined: Exchange Variation, Positional Variation')).toBe('Queen\'s Gambit Declined');
-    expect(openingAdvice({ games: 7, won: 1, drawn: 0, afterTen: 64 })).toMatch(/not the problem/);
-    expect(openingAdvice({ games: 5, won: 2, drawn: 0, afterTen: 35 })).toMatch(/one to learn/);
-    expect(openingAdvice({ games: 1, won: 0, drawn: 0, afterTen: 5 })).toBeNull();
-    expect(openingAdvice({ games: 9, won: 0, drawn: 0, afterTen: null })).toBeNull();
+    expect(openingAdvice({ games: 7, won: 1, drawn: 0, afterTen: 64, early: 0 })).toMatch(/not the problem/);
+    expect(openingAdvice({ games: 5, won: 2, drawn: 0, afterTen: 35, early: 0 })).toMatch(/one to learn/);
+    expect(openingAdvice({ games: 1, won: 0, drawn: 0, afterTen: 5, early: 1 })).toBeNull();
+    expect(openingAdvice({ games: 9, won: 0, drawn: 9, afterTen: null, early: 0 })).toBeNull();
+    // Games that never got to move ten do not show up in the average.
+    expect(openingAdvice({ games: 7, won: 1, drawn: 0, afterTen: 64, early: 1 })).toBeNull();
+    expect(openingAdvice({ games: 7, won: 1, drawn: 0, afterTen: 64, early: 4 })).toBe('4 of them were lost before move ten. This is one to learn.');
   });
 });
 
@@ -147,6 +176,7 @@ describe('the advice', () => {
     const stages = [{ from: 1, to: 10, moves: 90, rate: 9 }, { from: 11, to: 20, moves: 80, rate: 22 }, { from: 41, to: null, moves: 30, rate: 12 }];
     expect(stageAdvice(stages)).toMatchObject({ worst: { from: 11 }, text: expect.stringContaining('right after the opening') });
     expect(stageAdvice(stages.slice(0, 1))).toBeNull();
+    expect(stageAdvice(stages.map((stage) => ({ ...stage, rate: 0 })))).toBeNull();
     expect(stageAdvice([stages[0]!, { ...stages[2]!, rate: 40 }])!.text).toContain('late in the game');
   });
 
@@ -155,6 +185,7 @@ describe('the advice', () => {
     expect(clockAdvice(facts(12, 4))).toContain('moving too fast');
     expect(clockAdvice(facts(12, 24))).toBe('Your big mistakes took 24 seconds, your good moves 12 seconds. So it is not haste. Spend part of that time on their next move. You usually finish with about 3 minutes on the clock, so there is time for it.');
     expect(clockAdvice(facts(12, 24, 20))).not.toContain('on the clock');
+    expect(clockAdvice(facts(4, 1))).toMatch(/^Your big mistakes took 1 second, your good moves 4 seconds\./);
     expect(clockAdvice(facts(12, 13))).toBeNull();
     expect(clockAdvice({ thought: null, left: 100, theirs: 1 })).toBeNull();
   });

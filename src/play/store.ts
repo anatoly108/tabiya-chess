@@ -34,7 +34,16 @@ export type LiveGame = {
 /** Something that holds the bot's reply until the user decides. */
 export type Pause =
   | { kind: 'left-line'; expected: string; played: string }
-  | { kind: 'blunder'; san: string; answer: string | null };
+  | {
+      kind: 'blunder';
+      /** The other side's best answer and what follows, and in how many moves it is checkmate. */
+      reply?: string[];
+      mateIn?: number | null;
+      /** What was better, the user's move first. */
+      better?: string[];
+    }
+  /** The user is ahead, and the move leaves the other side without any. */
+  | { kind: 'stalemate' };
 
 export type Session = {
   setup: Setup;
@@ -77,6 +86,11 @@ const STORAGE = 'tabiya-game';
 /** How far back moves can be taken: a parallel game keeps the position it was copied from. */
 export const floorOf = (session: Session, game: LiveGame) =>
   game.parent ? game.fork : (session.origin?.plies.length ?? 0);
+
+/** The part of a game that was played here. What came before a takeover is somebody else's. */
+export function ownPart({ origin }: Session, { line }: LiveGame): GameLine {
+  return origin?.plies.length ? { startFen: lastFen(origin), plies: line.plies.slice(origin.plies.length) } : line;
+}
 
 /** How many moves two games share from the start. */
 export function sharedMoves(a: GameLine, b: GameLine): number {
@@ -236,7 +250,8 @@ export const usePlay = create<PlayStore>((set, get) => {
       const { session } = get();
       if (!session) return;
       const { length } = activeGame(session).line.plies;
-      set({ viewing: ply === null || ply >= length ? null : Math.max(0, ply) });
+      const to = Math.max(0, ply ?? length);
+      set({ viewing: to >= length ? null : to });
     },
 
     split() {

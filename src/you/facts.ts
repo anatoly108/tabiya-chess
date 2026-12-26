@@ -1,13 +1,13 @@
 // What one analysed game says about the user: where it went wrong and why, and how they played.
 import type { Color, StoredGame } from '../../shared/types.ts';
-import { INITIAL_FEN, positionFromFen } from '../chess/core.ts';
+import { INITIAL_FEN } from '../chess/core.ts';
 import { fenAt, moveNumber, sideAt, type GameLine } from '../chess/game.ts';
 import { importPgn } from '../chess/pgn.ts';
-import { materialSwing, moveFacts } from '../chess/tactics.ts';
+import { leavesFree, losesPiece, materialSwing } from '../chess/tactics.ts';
 import { outcome, type GameOutcome } from '../games/outcome.ts';
 import type { Label, Review } from '../review/analyse.ts';
 import { winChance } from '../review/score.ts';
-import { HABITS, habitsIn, secondsPerMove, type HabitId, type Tally } from '../rivals/study.ts';
+import { HABITS, habitsIn, secondsPerMove, speedIn, type HabitId, type Speed, type Tally } from '../rivals/study.ts';
 
 /**
  * Why a move was a mistake. The first three are things the opponent could do next, the three after
@@ -46,6 +46,7 @@ export type GameFacts = {
   result: GameOutcome;
   opening: string | null;
   rating: number | null;
+  speed: Speed | null;
   accuracy: number | null;
   slips: Slip[];
   /** For moves 1 to 10, 11 to 20 and so on: how many the user made, and how many were mistakes. */
@@ -68,19 +69,19 @@ export const STAGE = 10;
 export function slipAt(line: GameLine, review: Review, ply: number): Slip | null {
   const move = review.moves[ply]!;
   if (!SLIPS.has(move.label)) return null;
-  const { uci, fen: after } = line.plies[ply]!;
+  const { uci } = line.plies[ply]!;
   const fen = fenAt(line, ply);
   const best = review.positions[ply]!.line;
   const reply = review.positions[ply + 1]!.line;
-  const answer = reply[0] ? moveFacts(positionFromFen(after), reply[0]) : null;
-  const better = best[0] && best[0] !== uci ? moveFacts(positionFromFen(fen), best[0]) : null;
+  const better = best[0] && best[0] !== uci ? best[0] : null;
   const cause = ((): CauseId => {
     if (move.missedMate !== null) return 'mate';
     if (move.allowedMate !== null) return 'mated';
-    if (answer?.capture && answer.gain >= 2) return 'hang';
-    if (better?.capture && better.gain >= 2) return 'free';
-    if (materialSwing(after, reply) >= 2) return 'trick';
-    if (better && materialSwing(fen, best) >= 2) return 'chance';
+    if (losesPiece(fen, uci, reply[0])) return 'hang';
+    if (leavesFree(fen, uci, best[0])) return 'free';
+    const comesTo = materialSwing(fen, [uci, ...reply]);
+    if (comesTo <= -2) return 'trick';
+    if (better && materialSwing(fen, best) - Math.max(0, comesTo) >= 2) return 'chance';
     return 'other';
   })();
   return {
@@ -89,10 +90,10 @@ export function slipAt(line: GameLine, review: Review, ply: number): Slip | null
     ply,
     fen,
     uci,
-    better: better ? best[0]! : null,
+    better,
     reply,
     mateIn: move.missedMate ?? move.allowedMate,
-    moved: cause === 'hang' && answer!.to === uci.slice(2, 4),
+    moved: cause === 'hang' && reply[0]!.slice(2, 4) === uci.slice(2, 4),
   };
 }
 
@@ -114,6 +115,7 @@ export function readGame(game: StoredGame): GameFacts | null {
     result: outcome(game),
     opening,
     rating: game.ratings[side],
+    speed: speedIn(headers['TimeControl']),
     accuracy: game.accuracy?.[side] ?? null,
     slips: [],
     stages: [],

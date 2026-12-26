@@ -302,8 +302,8 @@ export function adviceFor({ id }: Ending, fen: string, before: readonly string[]
     return {
       uci: move.uci,
       text: move.to === pawn ? 'The pawn is alone. Take it.'
-        : faced(move) ? 'Face to face with the white king. Now it cannot step forward.'
-        : ahead(move) ? (move.to > mine ? 'Straight back, and still in front of the pawn.' : 'Stay in front of the pawn.')
+        : faced(move) ? (sameFile(move.to, board.kingOf('white')!) ? 'Face to face with the white king. Now it cannot step forward.' : 'Side by side, with one square between the kings. The white king cannot come any closer.')
+        : ahead(move) ? (move.to > mine && sameFile(move.to, mine) ? 'Straight back, and still in front of the pawn.' : 'Stay in front of the pawn.')
         : 'The only way to stay close to the pawn.',
     };
   }
@@ -321,7 +321,8 @@ export function adviceFor({ id }: Ending, fen: string, before: readonly string[]
         : move.from === pawn ? (keys.includes(mine) ? 'Your king holds the way open. The pawn can come.' : 'Now the pawn goes. Their king has to react.')
         : keys.includes(move.to) ? 'Your king reaches a marked square. From here on the pawn cannot be stopped.'
         : faces(move.to, lone) ? 'Face to face, and it is their turn. They have to step aside.'
-        : 'The king goes ahead of the pawn.',
+        : pawn !== undefined && squareRank(move.to) > squareRank(pawn) ? 'The king goes ahead of the pawn.'
+        : 'Your king comes closer. It has to get in front of the pawn.',
     };
   }
 
@@ -371,13 +372,14 @@ export function adviceFor({ id }: Ending, fen: string, before: readonly string[]
   return {
     uci: move.uci,
     text: move.from !== mine && move.next.isCheck() ? (faces(mine, lone) ? 'The kings stand face to face. A check from the side pushes theirs back.' : 'Check. The king has to leave this line.')
-      : move.box < size ? `The box gets smaller, ${move.box} squares instead of ${size}${id === 'queen' && jump(move.to, lone) ? '. The queen stands a knight’s jump away from the king' : ''}.`
-      : move.from === mine ? 'The box cannot get smaller safely. Bring your king closer.'
+      : move.box < size ? `The box gets smaller, ${move.box} squares instead of ${size}${id === 'queen' && move.from !== mine && jump(move.to, lone) ? '. The queen stands a knight’s jump away from the king' : ''}.`
+      : move.from === mine ? (safe.some(({ box }) => box < size) ? 'Bring your king closer. That is quicker now than a smaller box.' : 'The box cannot get smaller safely. Bring your king closer.')
       : move.box === size ? `A waiting move. The ${name} keeps the wall, and their king has to give way.`
       : `The ${name} looks for a safe place first.`,
   };
 }
 
+const sameFile = (a: Square, b: Square) => squareFile(a) === squareFile(b);
 /** One square between the kings, in a straight line. */
 const faces = (a: Square, b: Square) =>
   (squareFile(a) === squareFile(b) && Math.abs(squareRank(a) - squareRank(b)) === 2) ||
@@ -406,7 +408,10 @@ export function finishAfter({ id }: Ending, fen: string, moves: number): Finish 
     return { won: false, text: `The king takes the ${pos.board.getRole(taken)} on ${makeSquare(taken)}. Nothing protected it.` };
   }
   if (id === 'pawn') {
-    if (!pos.board.pawn.size()) return { won: true, text: 'A new queen. You know how to win from here.' };
+    if (!pos.board.pawn.size()) {
+      const made = pos.board.getRole([...pos.board.white].find((square) => !pos.board.king.has(square))!)!;
+      return movesToWin(fen) === null ? { won: false, text: `A king and a ${made} cannot give checkmate. Turn the pawn into a queen.` } : { won: true, text: `A new ${made}. You know how to win from here.` };
+    }
     if (!stillWon(fen)) return { won: false, text: 'The win is gone. Black can hold the draw now.' };
   }
   return moves >= LONGEST ? { won: false, text: 'That is fifty moves, and a draw. Look at the method again.' } : null;

@@ -1,6 +1,6 @@
 import { ArrowRight, Check, Dumbbell, Radio, Search, Trophy } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import type { Tournament, TournamentLists, TournamentRound } from '../../shared/types.ts';
+import type { RoundState, Tournament, TournamentLists, TournamentRound } from '../../shared/types.ts';
 import { numberedLine, sanOf, turnOf } from '../chess/core.ts';
 import { fenAt, moveLabel } from '../chess/game.ts';
 import { BIG_EVENTS, type BigEvent } from '../data/events.ts';
@@ -14,6 +14,7 @@ import { Guess } from './Guess.tsx';
 import { inShort } from './show.ts';
 import { daysOf, momentCard, pickMoments, readRound, showGame, splitName, thinking, whenIs, winnerOf, type TournamentGame } from './tournaments.ts';
 import { Viewer } from './Viewer.tsx';
+import { count } from '../words.ts';
 
 const HOME = '/learn/tournaments';
 
@@ -62,13 +63,20 @@ function useAsked<T>(key: string | null, ask: () => Promise<T>, again?: (value: 
   };
 }
 
-const useLists = () => useAsked('lists', api.tournaments);
+const MINUTE = 60_000;
+const useLists = () => useAsked('lists', api.tournaments, () => 5 * MINUTE);
 
-/** The games of a round. While some are still being played, new moves are fetched now and then. */
-function useRound(id: string | null) {
-  const { value, error, retry } = useAsked(id && `round ${id}`, () => api.round(id!), ({ pgn }) => (pgn.includes('[Result "*"]') ? 20_000 : null));
+/** When to look again whether something has started: at the time it should, and now and then if it is late. */
+function untilStart(starts: (number | null)[]): number | null {
+  const waits = starts.flatMap((at) => (at === null ? [] : [at - Date.now()])).filter((wait) => wait > -180 * MINUTE && wait < 24 * 60 * MINUTE);
+  return waits.length ? Math.max(MINUTE, Math.min(...waits) + 5_000) : null;
+}
+
+/** The games of a round. While it is going on, new moves are fetched now and then. */
+function useRound(id: string | null, state: RoundState | undefined) {
+  const { value, error, retry } = useAsked(id && `round ${id}`, () => api.round(id!), () => (state === 'live' ? 20_000 : null));
   const pgn = value?.pgn;
-  const round = useMemo(() => (pgn === undefined ? null : readRound(pgn)), [pgn]);
+  const round = useMemo(() => (pgn === undefined ? null : readRound(pgn, state === 'over')), [pgn, state]);
   return { round, error, retry };
 }
 
@@ -223,9 +231,11 @@ function shortNames(rounds: TournamentRound[]): string[] {
 
 export function TournamentPage({ id }: { id: string }) {
   const { search } = useRoute();
-  const { value: event, error, retry } = useAsked(`event ${id}`, () => api.tournament(id), ({ rounds }) => (rounds.some((r) => r.state === 'live') ? 60_000 : null));
+  const { value: event, error, retry } = useAsked(`event ${id}`, () => api.tournament(id), ({ rounds }) =>
+    rounds.some((r) => r.state === 'live') ? MINUTE : untilStart(rounds.filter((r) => r.state === 'soon').map((r) => r.startsAt)),
+  );
   const wanted = event && (event.rounds.find((r) => r.id === search.get('round')) ?? roundToOpen(event.rounds));
-  const { round, error: roundError, retry: retryRound } = useRound(wanted && wanted.state !== 'soon' ? wanted.id : null);
+  const { round, error: roundError, retry: retryRound } = useRound(wanted && wanted.state !== 'soon' ? wanted.id : null, wanted?.state);
 
   if (!event)
     return error ? (
@@ -286,14 +296,14 @@ type Filter = 'all' | 'find' | 'live';
 function Boards({ games, others, here }: { games: TournamentGame[]; others: number; here: string }) {
   const [filter, setFilter] = useState<Filter>('all');
   const [name, setName] = useState('');
-  const live = games.filter((g) => g.result === '*').length;
+  const live = games.filter((g) => g.live).length;
   const find = games.filter((g) => g.moments.length).length;
   const moments = pickMoments(games).length;
   if (!games.length)
     return <p className="hint">{others ? 'These games start from mixed-up positions (Chess960). Tabiya shows ordinary chess only.' : 'No moves yet. They appear here as soon as the games start.'}</p>;
   const words = name.trim().toLowerCase();
   const visible = games.filter(
-    (g) => (filter === 'all' || (filter === 'live' ? g.result === '*' : g.moments.length > 0)) && (!words || `${g.white.name} ${g.black.name}`.toLowerCase().includes(words)),
+    (g) => (filter === 'all' || (filter === 'live' ? g.live : g.moments.length > 0)) && (!words || `${g.white.name} ${g.black.name}`.toLowerCase().includes(words)),
   );
   return (
     <>
@@ -333,8 +343,8 @@ function Boards({ games, others, here }: { games: TournamentGame[]; others: numb
 const howItStands = (game: TournamentGame) => {
   const moves = Math.ceil(game.line.plies.length / 2);
   const winner = winnerOf(game);
-  if (game.result === '*') return `Live, move ${moves}. ${thinking(game).short} to move`;
-  return `${winner ? `${game[winner].short} won` : 'Draw'}, ${moves} moves`;
+  if (game.live) return `Live, move ${moves}. ${thinking(game).short} to move`;
+  return `${winner ? `${game[winner].short} won` : game.result === '*' ? 'No result' : 'Draw'}, ${count(moves, 'move')}`;
 };
 
 /** The position where there is something to find, or else how the game stands. */
@@ -356,7 +366,7 @@ export function GameTile({ game, to }: { game: TournamentGame; to: string }) {
         <span className="either">
           <small className="tile-about" aria-hidden={pointed && key !== null}>
             {howItStands(game)}
-            {found ? <span className="tile-done"><Check aria-hidden /> {found.right} of {found.of} found</span> : guess.length > 0 && <em>{guess.length} {guess.length === 1 ? 'move' : 'moves'} to find</em>}
+            {found ? <span className="tile-done"><Check aria-hidden /> {found.right} of {found.of} found</span> : guess.length > 0 && <em>{count(guess.length, 'move')} to find</em>}
           </small>
           {key !== null && <small aria-hidden={!pointed}><b>{moveLabel(line, key)}{line.plies[key]!.san}</b> {does}</small>}
         </span>
@@ -415,7 +425,7 @@ const featured = ({ now, over }: TournamentLists) => {
 export function FreshGames() {
   const { value: lists } = useLists();
   const event = lists && featured(lists);
-  const { round } = useRound(event?.round?.id ?? null);
+  const { round } = useRound(event?.round?.id ?? null, event?.round?.state);
   const games = round?.games ?? [];
   const best = [...games.filter((g) => g.moments.length), ...games.filter((g) => !g.moments.length)].slice(0, 6);
   if (!event || !best.length) return null;

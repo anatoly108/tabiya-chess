@@ -58,6 +58,8 @@ export type GameSummary = {
   side: Color | null;
   /** What the players were rated in the game's headers. */
   ratings: { white: number | null; black: number | null };
+  /** The clock it was played with, as in the headers: "600+5". */
+  control: string | null;
   reviewed: boolean;
   /** How hard Stockfish looked: positions per move, in thousands. 0 before the first analysis. */
   strength: number;
@@ -72,7 +74,7 @@ export type StoredGame = GameSummary & {
   review: unknown;
 };
 
-export type NewGame = Omit<GameSummary, 'id' | 'addedAt' | 'reviewed' | 'strength' | 'accuracy' | 'counts' | 'ratings'> & {
+export type NewGame = Omit<GameSummary, 'id' | 'addedAt' | 'reviewed' | 'strength' | 'accuracy' | 'counts' | 'ratings' | 'control'> & {
   pgn: string;
   /** Players, date and moves. The same game imported twice is recognised by this. */
   identity: string;

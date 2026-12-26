@@ -2,7 +2,8 @@ import type { Position } from 'chessops/chess';
 import { parseSquare, squareFile, squareRank } from 'chessops/util';
 import { legalMoves, opposite, positionFromFen, type Color } from '../chess/core.ts';
 import { lastFen, type GameLine } from '../chess/game.ts';
-import { VALUE, moveFacts } from '../chess/tactics.ts';
+import { moveFacts } from '../chess/tactics.ts';
+import { VALUE } from '../chess/trades.ts';
 import { MAX_UCI_ELO, MIN_UCI_ELO, type EngineLine, type UciEngine } from '../engine/uci.ts';
 
 export type Style = 'balanced' | 'attacking' | 'solid';

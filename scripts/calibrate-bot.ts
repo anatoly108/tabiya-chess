@@ -4,7 +4,7 @@
 import { BEGINNER_NODES, noisyChoice, engineMove } from '../src/bot/bot.ts';
 import { endOf, extend, lastFen, newLine } from '../src/chess/game.ts';
 import { legalMoves, positionFromFen } from '../src/chess/core.ts';
-import { balance } from '../src/chess/tactics.ts';
+import { balance } from '../src/chess/trades.ts';
 import { nodeEngine } from '../src/engine/node.ts';
 type P = number | 'sf';
 const pairs = JSON.parse(process.argv[2]!) as [P, P][]; const games = Number(process.argv[3]);

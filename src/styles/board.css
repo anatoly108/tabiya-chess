@@ -61,7 +61,7 @@ cg-container { border-radius: inherit; }
 .orientation-white coords coord:nth-child(odd), .orientation-black coords coord:nth-child(even) { color: var(--sq-light); }
 .orientation-white coords coord:nth-child(even), .orientation-black coords coord:nth-child(odd) { color: var(--sq-dark); }
 
-.board.asking cg-board { cursor: pointer; }
+.board.asking cg-board, .board.placing cg-board { cursor: pointer; }
 /* The square to find, over the empty middle of the board. It never catches a click. */
 .asked-square { position: absolute; inset: 0; display: grid; place-items: center; pointer-events: none; z-index: 5; }
 .asked-square b {

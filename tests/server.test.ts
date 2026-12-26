@@ -74,6 +74,18 @@ describe('access', () => {
     expect((await call('GET', '/api/games')).status).toBe(200);
   });
 
+  it('does nothing for a page elsewhere, except for the way back from signing in', async () => {
+    const fetched = vi.fn(async () => new Response('{}'));
+    vi.stubGlobal('fetch', fetched);
+    const from = (site: string) => ({ 'sec-fetch-site': site });
+    // An image or a link on any website could ask for these.
+    for (const path of ['/api/games', '/api/chesscom/somebody', '/api/tournaments']) expect((await call('GET', path, undefined, from('cross-site'))).status).toBe(403);
+    expect(fetched).not.toHaveBeenCalled();
+    expect((await call('GET', '/api/games', undefined, from('same-origin'))).status).toBe(200);
+    expect((await call('GET', '/api/games', undefined, from('none'))).status).toBe(200);
+    expect((await call('GET', '/api/chatgpt/callback?state=x', undefined, from('cross-site'))).status).not.toBe(403);
+  });
+
   it('answers bad input with a 400 and unknown paths with a 404', async () => {
     expect((await call('POST', '/api/games', { white: 1 })).status).toBe(400);
     expect((await call('GET', '/api/nothing')).status).toBe(404);
@@ -483,11 +495,12 @@ describe('players', () => {
   });
 
   it('reads the ratings from the game itself', async () => {
-    const rated = '[White "me"]\n[Black "them"]\n[WhiteElo "616"]\n[BlackElo "1204"]\n\n1. e4 *';
+    const rated = '[White "me"]\n[Black "them"]\n[WhiteElo "616"]\n[BlackElo "1204"]\n[TimeControl "600+5"]\n\n1. e4 *';
     await call('POST', '/api/games', { ...game('rated'), pgn: rated });
     await call('POST', '/api/games', game('plain'));
     const games = await json<GameSummary[]>(call('GET', '/api/games'));
     expect(games.map((g) => g.ratings)).toEqual(expect.arrayContaining([{ white: 616, black: 1204 }, { white: null, black: null }]));
+    expect(games.map((g) => g.control)).toEqual(expect.arrayContaining(['600+5', null]));
   });
 });
 

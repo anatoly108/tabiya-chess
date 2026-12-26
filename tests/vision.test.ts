@@ -1,11 +1,12 @@
 import { makeSquare, parseSquare } from 'chessops/util';
 import { describe, expect, it } from 'vitest';
 import { INITIAL_FEN, legalMoves, opposite, positionFromFen, sanOf, turnOf } from '../src/chess/core.ts';
+import { exchange } from '../src/chess/trades.ts';
 import { extend, newLine } from '../src/chess/game.ts';
 import { importPgn } from '../src/chess/pgn.ts';
 import { CLASSICS } from '../src/data/classics.ts';
 import {
-  ROUNDS, attacked, covers, deal, hop, inTheGame, plainDistance, reason, route, shortestRoute, shuffled, stepsOf, take, winnable,
+  ROUNDS, attacked, covers, deal, hop, inTheGame, plainDistance, reason, route, shortestRoute, shuffled, stepsOf, winnable,
   type Random, type Round, type Source,
 } from '../src/practice/vision.ts';
 import type { Said } from '../src/ui/MoveName.tsx';
@@ -27,7 +28,7 @@ describe('what can be won', () => {
     const fen = 'r1bqkbnr/pppp1ppp/8/4p2Q/2B1P3/8/PPPP1PPP/RNB1K1NR w KQkq - 0 1';
     expect(winnable(positionFromFen(fen), 'black')).toEqual(['e5', 'f7']);
     expect(words(reason(fen, 'e5', 'white'))).toBe('Nothing protects the pawn on e5, and your queen on h5 can take it.');
-    expect(words(reason(fen, 'f7', 'white'))).toMatch(/^The pawn on f7 is attacked twice and protected only once\./);
+    expect(words(reason(fen, 'f7', 'white'))).toBe('Only the king on e8 protects the pawn on f7, and a king may not step into check. Your bishop on c4 can take it.');
     expect(words(reason(fen, 'h7', 'white'))).toBe('The pawn on h7 is protected by the rook on h8. Taking it would cost more than it gives.');
     expect(words(reason(fen, 'a7', 'white'))).toBe('Nothing of yours attacks the pawn on a7.');
     expect(attacked(fen, 'black')).toEqual(['h7']);
@@ -37,8 +38,29 @@ describe('what can be won', () => {
     expect(words(reason('4k3/8/8/3p4/4Q3/5P2/8/4K3 b - - 0 1', 'e4', 'white'))).toBe('Your queen on e4 is protected, but the pawn on d5 is worth less.');
     // The knight on e4 is held by the rook on e8, so the pawn on c5 is safe from it.
     const pinned = 'k3r3/8/8/2p5/4N3/8/8/4K3 w - - 0 1';
-    expect(take(positionFromFen(pinned), parseSquare('c5')!).gain).toBe(0);
-    expect(words(reason(pinned, 'c5', 'white'))).toBe('Your knight on e4 looks at the pawn on c5, but cannot take it.');
+    expect(exchange(positionFromFen(pinned), parseSquare('c5')!, 'white')).toBe(0);
+    expect(words(reason(pinned, 'c5', 'white'))).toBe('Your knight on e4 looks at the pawn on c5, but cannot take it: it is pinned to the king.');
+    // The knight on c6 would protect the pawn on e5, were it not for the bishop on b5.
+    const held = '4k3/1p6/2n5/1B2p3/8/5N2/8/4K3 w - - 0 1';
+    expect(winnable(positionFromFen(held), 'black')).toEqual(['e5']);
+    expect(words(reason(held, 'e5', 'white'))).toBe('The pawn on e5 is not protected, and your knight on f3 can take it. The knight on c6 cannot protect it: it is pinned to the king.');
+  });
+
+  it('names what cannot take back, and counts who stands behind the others', () => {
+    const behind = '3r2k1/3r4/8/3p4/8/8/3R4/3R2K1 w - - 0 1';
+    expect(words(reason(behind, 'd5', 'white'))).toBe('The pawn on d5 is protected by the rook on d7. Taking it would cost more than it gives.');
+    expect(words(reason('3r2k1/8/8/3p4/8/8/3R4/3R2K1 w - - 0 1', 'd5', 'white'))).toBe('The pawn on d5 is attacked twice and protected only once. Your rook on d2 starts the trade.');
+  });
+
+  it('sees what stands behind another piece, and what takes back when it is worth more', () => {
+    // The pawn on e5 looks after the bishop on d4. The queens may trade: an even one.
+    const queens = 'r5k1/pp3ppp/3pb3/4p3/2QbP3/1q6/2R2PPP/2R3K1 b - - 1 19';
+    expect(words(reason(queens, 'd4', 'black'))).toBe('Your bishop on d4 is protected by the pawn on e5. Taking it would cost more than it gives.');
+    expect(words(reason(queens, 'b3', 'black'))).toBe('Your queen on b3 is protected by the bishop on e6. Taking it would be an even trade.');
+    expect(words(reason(queens, 'c4', 'black'))).toBe('The queen on c4 is protected, but your bishop on e6 is worth less.');
+    // Both rooks and the pawn stand on one line or beside it. All of them count.
+    expect(words(reason('5r1k/7p/p2p4/1p1BrRpP/3qP3/3P4/P5PK/5R2 w - - 0 29', 'f5', 'white'))).toBe('Your rook on f5 is protected by the rook on f1 and the pawn on e4. Taking it would be an even trade.');
+    expect(words(reason('r4b1r/ppk1nBq1/n1p1QBp1/7b/3PN3/2P4P/PP3Pp1/R3R1K1 w - - 0 23', 'e7', 'white'))).toBe('The knight on e7 is attacked twice and protected only once. Your bishop on f6 starts the trade.');
   });
 
   it('has nothing to say while a side is in check', () => {
@@ -73,7 +95,7 @@ describe('dealing the rounds', () => {
       const pos = positionFromFen(fen);
       pos.play({ from: parseSquare(uci.slice(0, 2))!, to: parseSquare(uci.slice(2, 4))! });
       const to = parseSquare(uci.slice(2, 4))!;
-      expect(take(pos, to).gain > 0).toBe(!safe);
+      expect(exchange(pos, to, pos.turn) > 0).toBe(!safe);
       // An answer nobody could get wrong would teach nothing.
       expect(pos.kingAttackers(to, pos.turn, pos.board.occupied).nonEmpty()).toBe(true);
     }
@@ -115,6 +137,9 @@ describe('dealing the rounds', () => {
     expect(words(inTheGame({ ...at, kind: 'pick', whose: 'white', answer: ['h5'] }))).toBe('In the game you played Nf3, and they took it.');
     expect(words(inTheGame({ ...at, kind: 'judge', uci: 'g1f3', safe: true }))).toBe('You played it in the game.');
     expect(inTheGame({ ...at, kind: 'judge', uci: 'b1c3', safe: true })).toBeNull();
+    // Here the pawn only stepped to the square the bishop had left.
+    const away = { line: extend(newLine('r3k2r/2p2ppp/p2qpn2/1p1pN3/1b1P4/PP2P3/1P1N1PPP/R1BQK2R b KQkq - 0 12'), ['b4a5', 'b3b4']), side: 'black' as const, game: { id: 'y', opponent: 'rival' } };
+    expect(inTheGame({ fen: away.line.startFen, side: 'black', lead: null, from: { source: away, ply: 0 }, kind: 'pick', whose: 'black', answer: ['b4'] })).toBeNull();
     // A famous game is not the user's.
     expect(inTheGame({ ...at, from: { source: { line, side: 'white' }, ply: 6 }, kind: 'pick', whose: 'black', answer: ['f7'] })).toBeNull();
   });

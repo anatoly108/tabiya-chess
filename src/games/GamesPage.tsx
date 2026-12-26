@@ -1,10 +1,11 @@
 import { Search, Swords, Target, Trash2 } from 'lucide-react';
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import type { GameSummary } from '../../shared/types.ts';
 import { SavedGames } from '../play/SavedGames.tsx';
 import { useSaved } from '../play/saved.ts';
 import { opponentsIn } from '../rivals/met.ts';
 import { useLibrary } from '../state/library.ts';
+import { navigate, useRoute } from '../state/router.ts';
 import { Dialog, Link, Segmented, dayOf, toast } from '../ui/bits.tsx';
 import { LABELS } from '../ui/labels.tsx';
 import { ChessCom } from './ChessCom.tsx';
@@ -15,8 +16,14 @@ type Filter = 'all' | 'imported' | 'played';
 
 export function GamesPage() {
   const { games, loaded, remove } = useLibrary();
-  const [filter, setFilter] = useState<Filter>('all');
-  const [query, setQuery] = useState('');
+  const { search } = useRoute();
+  const [filter, setFilter] = useState(() => (search.get('show') ?? 'all') as Filter);
+  const [query, setQuery] = useState(() => search.get('q') ?? '');
+  // What was looked for is still there after a look at one of the games.
+  useEffect(() => {
+    const wanted = new URLSearchParams({ ...(query.trim() && { q: query.trim() }), ...(filter !== 'all' && { show: filter }) });
+    if (`?${wanted}` !== (location.search || '?')) navigate(`/games${wanted.size ? `?${wanted}` : ''}`, { replace: true });
+  }, [query, filter]);
   const saved = useSaved((s) => s.games.length);
   const [allSaved, setAllSaved] = useState(false);
   const [deleting, setDeleting] = useState<GameSummary | null>(null);

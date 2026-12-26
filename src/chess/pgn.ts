@@ -2,6 +2,7 @@ import { ChildNode, Node, defaultGame, makePgn, parseComment, parsePgn, starting
 import { makeSanAndPlay, parseSan } from 'chessops/san';
 import type { Color, NewGame } from '../../shared/types.ts';
 import type { Score } from '../review/score.ts';
+import { parseFen } from 'chessops/fen';
 import { INITIAL_FEN, fenOf, uciOf } from './core.ts';
 import type { GameLine, Ply } from './game.ts';
 
@@ -39,6 +40,26 @@ const dateOf = (value: string | undefined) => {
   const [, year, month, day] = /^\s*(\d{4})(?:[.\-/](\d{2}))?(?:[.\-/](\d{2}))?/.exec(value ?? '') ?? [];
   return year ? [year, month, month && day].filter(Boolean).join('-') : null;
 };
+
+const MOVE = /^(?:\d+\.+)?(?:[KQRBN]?[a-h]?[1-8]?x?[a-h][1-8](?:=?[QRBN])?|[O0]-[O0](?:-[O0])?)[+#]?[!?]*$/;
+const BETWEEN_MOVES = /^(?:\d+\.*|\.+|\$\d+|[!?]+|1-0|0-1|1\/2-1\/2|\*)$/;
+
+/**
+ * What a pasted text is: games as chess programs write them, bare moves, one position (FEN), or only
+ * a link to a game. An article that mentions a move here and there is none of these.
+ */
+export function kindOfText(text: string): 'games' | 'moves' | 'position' | 'link' | null {
+  const plain = text.replace(/^\uFEFF/, '').trim();
+  if (/^\s*\[\s*\w+\s+"/m.test(plain)) return 'games';
+  if (/^(?:[pnbrqk1-8]+\/){7}[pnbrqk1-8]+(?:\s|$)/i.test(plain) && !plain.includes('\n')) return parseFen(plain).isOk ? 'position' : null;
+  if (/^https?:\/\/\S+$/.test(plain)) return 'link';
+  const words = plain
+    .replace(/\{[^}]*\}|;.*$/gm, ' ')
+    .split(/[\s()]+/)
+    .filter((word) => word && !BETWEEN_MOVES.test(word));
+  const moves = words.filter((word) => MOVE.test(word)).length;
+  return moves >= 2 && moves * 3 >= words.length * 2 ? 'moves' : null;
+}
 
 /** Reads every game in a PGN text. Games without moves are left out. */
 export function importPgn(text: string): { games: ImportedGame[]; skipped: string[] } {
@@ -171,14 +192,15 @@ export function toNewGame(game: ImportedGame, side: Color | null, opening: strin
   };
 }
 
-/** Works out which player is the user: a remembered name, or the one name in every game. */
+/** Works out which player is the user: a remembered name, or else the one name in every game. */
 export function detectSide(
   games: readonly ImportedGame[],
   names: readonly string[],
 ): { name: string | null; sideOf: (game: ImportedGame) => Color | null } {
   const mine = new Set(names.map((name) => name.toLowerCase()));
   let inferred: string | null = null;
-  if (games.length > 1 && !games.some((g) => mine.has(g.white.toLowerCase()) || mine.has(g.black.toLowerCase()))) {
+  // Somebody whose name is known already is looking at the games of another player.
+  if (games.length > 1 && !mine.size) {
     const first = games[0]!;
     const common = [first.white, first.black].filter((name) =>
       games.every((g) => [g.white, g.black].some((n) => n.toLowerCase() === name.toLowerCase())),

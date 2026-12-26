@@ -2,12 +2,14 @@
 // finished games. It watches the store, so it works the same after a reload.
 import { engineMove, type Style } from '../bot/bot.ts';
 import { personMove, thinkingTime } from '../bot/person.ts';
-import { INITIAL_FEN, opposite, parseSanLine, turnOf, type Color } from '../chess/core.ts';
-import { epds, fenAt, lastFen, resultOf, type GameEnd, type GameLine } from '../chess/game.ts';
+import type { Book } from '../chess/book.ts';
+import { INITIAL_FEN, opposite, parseSanLine, positionFromFen, turnOf, type Color } from '../chess/core.ts';
+import { endOf, epds, fenAt, lastFen, resultOf, type GameEnd, type GameLine } from '../chess/game.ts';
 import { exportPgn } from '../chess/pgn.ts';
+import { material } from '../chess/trades.ts';
 import { THREADS, botEngine, liveEngine } from '../engine/browser.ts';
 import { askPeople } from '../engine/people.ts';
-import { toWhite, winChance } from '../review/score.ts';
+import { mateFor, toWhite, winChance } from '../review/score.ts';
 import { leanOf } from '../rivals/report.ts';
 import { myRating, studyOf } from '../rivals/store.ts';
 import { useLibrary } from '../state/library.ts';
@@ -15,9 +17,9 @@ import { useSettings } from '../state/settings.ts';
 import { play, soundFor } from '../ui/sound.ts';
 import { toast } from '../ui/bits.tsx';
 import { commitClocks, resetClocks, startClocks } from './clock.ts';
-import { loadBook, nextInLine, playedLine } from './openings.ts';
+import { loadBook, nextInLine, playedLine, targetFor, type Target } from './openings.ts';
 import { keep, openSaved, startKeeping } from './saved.ts';
-import { activeGame, botName, headersFor, usePlay, type LiveGame, type Session } from './store.ts';
+import { activeGame, botName, headersFor, ownPart, usePlay, type LiveGame, type Pause, type Session } from './store.ts';
 
 /** What each style likes to steer for when the user did not pick an opening. */
 const FAVOURITES: Record<Style, Record<Color, string[]>> = {
@@ -100,8 +102,8 @@ async function chooseMove(session: Session, game: LiveGame, signal: AbortSignal)
 const accepted = new Set<string>();
 const keyOf = (game: LiveGame) => `${game.id}|${game.line.plies.map((p) => p.uci).join(' ')}`;
 
-/** Returns the bot's answer when the user's last move threw the game away. */
-async function findBlunder(line: GameLine, signal: AbortSignal): Promise<{ answer: string | null } | null> {
+/** What to stop the user for, when their last move threw the game away. */
+async function findBlunder(line: GameLine, signal: AbortSignal): Promise<Pause | null> {
   const count = line.plies.length;
   const side = opposite(turnOf(lastFen(line)));
   const ucis = line.plies.map((p) => p.uci);
@@ -112,14 +114,15 @@ async function findBlunder(line: GameLine, signal: AbortSignal): Promise<{ answe
       limit: { nodes: 150_000 * THREADS },
       signal,
     });
-    const first = lines[0]!;
-    return { chance: winChance(toWhite(first.score, turnOf(fenAt(line, ply))), side), first };
+    const { pv, score } = lines[0]!;
+    const white = toWhite(score, turnOf(fenAt(line, ply)));
+    return { chance: winChance(white, side), mateIn: mateFor(white, opposite(side)), pv };
   };
   const before = await evaluate(count - 1);
-  if (before.first.pv[0] === ucis.at(-1)) return null;
+  if (before.pv[0] === ucis.at(-1)) return null;
   const after = await evaluate(count);
   return before.chance - after.chance >= 18 && before.chance > 12
-    ? { answer: after.first.pv[0] ?? null }
+    ? { kind: 'blunder', reply: after.pv.slice(0, 12), mateIn: after.mateIn, better: before.pv.slice(0, 12) }
     : null;
 }
 
@@ -135,7 +138,7 @@ async function answer(session: Session, game: LiveGame, signal: AbortSignal) {
       const blunder = await findBlunder(line, signal);
       if (blunder) {
         play('wrong');
-        store().patchGame(game.id, { pause: { kind: 'blunder', san: last.san, answer: blunder.answer } });
+        store().patchGame(game.id, { pause: blunder });
         return;
       }
     }
@@ -215,16 +218,17 @@ function finish() {
 }
 
 /** A game that stopped after its first move teaches nothing, unless that move was mate. */
-export const worthKeeping = ({ line, end }: LiveGame) => line.plies.length >= 2 || end?.reason === 'checkmate';
+export const worthKeeping = (session: Session, game: LiveGame) => ownPart(session, game).plies.length >= 2 || game.end?.reason === 'checkmate';
 
 /** Puts a game in the database, where it is analysed in the background. Returns its id. */
 export async function store(id: string): Promise<string | null> {
   const { session, patchGame } = usePlay.getState();
   const game = session?.games[id];
-  if (!session || !game || !worthKeeping(game)) return null;
+  if (!session || !game || !worthKeeping(session, game)) return null;
   if (game.saved && useLibrary.getState().games.some((g) => g.id === game.saved)) return game.saved;
   const book = await loadBook().catch(() => null);
-  const opening = book?.nameOf(epds(game.line)) ?? null;
+  const line = ownPart(session, game);
+  const opening = line === game.line ? (book?.nameOf(epds(line)) ?? null) : null;
   const you = useSettings.getState().settings.names[0] ?? 'You';
   const bot = botName(session.setup);
   const { id: saved } = await useLibrary.getState().add({
@@ -234,10 +238,10 @@ export async function store(id: string): Promise<string | null> {
     result: resultOf(game.end),
     playedOn: session.startedOn.replaceAll('.', '-'),
     opening: opening?.name ?? null,
-    plies: game.line.plies.length,
+    plies: line.plies.length,
     side: session.user,
     // Parallel games stay out: the library holds what was really played.
-    pgn: exportPgn(headersFor(session, game, opening), game.line),
+    pgn: exportPgn(headersFor(session, game, opening), line),
     identity: keyOf(game),
   });
   patchGame(id, { saved });
@@ -246,6 +250,17 @@ export async function store(id: string): Promise<string | null> {
 
 // ---- What the user can do ------------------------------------------------------------------
 
+let book: Book | null = null;
+
+/** Another of the chosen openings that has the same moves so far. With several of them nobody told the user which one it is. */
+function sameSoFar({ setup, target, user }: Session, { plies }: GameLine): Target | null {
+  for (const key of setup.openings) {
+    const other = key === target?.key ? null : targetFor(key, book);
+    if (other && other.lesson?.bot !== user && plies.every(({ san }, i) => san === other.moves[i])) return other;
+  }
+  return null;
+}
+
 export function userMove(uci: string) {
   const { session, move, patchGame } = usePlay.getState();
   if (!session) return;
@@ -253,16 +268,26 @@ export function userMove(uci: string) {
   const expected = game.lesson === 'on' && !game.both ? nextInLine(game.line, session.target) : null;
   commitClocks();
   if (!move(uci)) return;
-  const played = activeGame(usePlay.getState().session!).line.plies.at(-1)!;
-  if (expected && played.san !== expected.san) {
+  const now = activeGame(usePlay.getState().session!);
+  const played = now.line.plies.at(-1)!;
+  const other = expected && played.san !== expected.san ? sameSoFar(session, now.line) : null;
+  if (other) usePlay.setState(({ session }) => ({ session: { ...session!, target: other } }));
+  else if (expected && played.san !== expected.san) {
     play('wrong');
     resetClocks();
-    const over = activeGame(usePlay.getState().session!).end !== null;
+    const over = now.end !== null;
     patchGame(game.id, {
       clean: false,
       ...(over ? { lesson: 'left' } : { pause: { kind: 'left-line', expected: expected.san, played: played.san } }),
     });
     if (over) finish();
+    return;
+  }
+  const pos = positionFromFen(lastFen(now.line));
+  if (now.end?.reason === 'stalemate' && session.setup.alarm && !game.both && material(pos, session.user) > material(pos, opposite(session.user))) {
+    play('wrong');
+    resetClocks();
+    patchGame(game.id, { end: null, pause: { kind: 'stalemate' } });
     return;
   }
   afterMove();
@@ -274,7 +299,9 @@ export function keepMove() {
   if (!session) return;
   const game = activeGame(session);
   accepted.add(keyOf(game));
-  patchGame(game.id, { pause: null, ...(game.pause?.kind === 'left-line' ? { lesson: 'left' } : {}) });
+  const end = endOf(game.line);
+  patchGame(game.id, { pause: null, end, ...(game.pause?.kind === 'left-line' ? { lesson: 'left' } : {}) });
+  if (end) finish();
 }
 
 export function takeBack() {
@@ -340,6 +367,7 @@ export async function continueGame(id: string): Promise<boolean> {
 
 export function startController() {
   void startKeeping();
+  void loadBook().then((loaded) => (book = loaded)).catch(() => undefined);
   usePlay.subscribe(schedule);
   startClocks((winner) => endGame({ winner, reason: 'timeout' }));
   schedule();

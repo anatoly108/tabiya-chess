@@ -4,7 +4,7 @@ import { useEffect, useMemo, useRef, type CSSProperties, type ReactNode } from '
 import type { Color, Role } from '../chess/core.ts';
 import { inWords, positionFromFen, turnOf } from '../chess/core.ts';
 import { fenAt, moveNumber, type GameLine } from '../chess/game.ts';
-import { VALUE } from '../chess/tactics.ts';
+import { VALUE } from '../chess/trades.ts';
 import type { Label, Review } from '../review/analyse.ts';
 import { formatScore, winChance, describeScore, type Score } from '../review/score.ts';
 import { PieceIcon } from './Board.tsx';

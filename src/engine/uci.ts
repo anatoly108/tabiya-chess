@@ -135,6 +135,8 @@ export class UciEngine {
         ? {}
         : { UCI_Elo: String(Math.min(MAX_UCI_ELO, Math.max(MIN_UCI_ELO, request.elo))) }),
     });
+    // Nobody may want the answer any more by the time the engine is ready.
+    signal?.throwIfAborted();
     const moves = request.moves?.length ? ` moves ${request.moves.join(' ')}` : '';
     this.transport.send(`position fen ${request.fen}${moves}`);
 

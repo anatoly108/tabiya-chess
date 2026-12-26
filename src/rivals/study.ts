@@ -2,12 +2,13 @@
 // they overlook. Only the board is needed for this, no engine, so sixty games take a few seconds.
 import type { Position } from 'chessops/chess';
 import { isNormal, type NormalMove } from 'chessops/types';
-import { makeUci, parseUci } from 'chessops/util';
+import { makeUci, parseSquare, parseUci } from 'chessops/util';
 import type { Color } from '../../shared/types.ts';
-import { epdOfFen, opposite, positionFromFen, turnOf } from '../chess/core.ts';
+import { epdOfFen, legalMove, opposite, positionFromFen, turnOf } from '../chess/core.ts';
 import { fenAt, type GameLine } from '../chess/game.ts';
 import type { ImportedGame } from '../chess/pgn.ts';
-import { VALUE, exchange, loosePieces } from '../chess/tactics.ts';
+import { loosePieces } from '../chess/tactics.ts';
+import { VALUE, exchange, takesOn } from '../chess/trades.ts';
 
 export type Speed = 'bullet' | 'blitz' | 'rapid' | 'daily';
 
@@ -18,10 +19,15 @@ export type HabitId = (typeof HABITS)[number];
 
 /** A move to look at on the board. */
 export type Example = { fen: string; uci: string };
+/** Moments in which they did something, and moments in which they could have. */
+export type Examples = { did: Example[]; didNot: Example[] };
 export type Ending = 'mate' | 'resign' | 'time' | 'other';
 
+/** Goes up when a study says something else than before, so that players are studied again. */
+export const VERSION = 2;
+
 export type Study = {
-  version: 1;
+  version: typeof VERSION;
   /** As it is written on chess.com. */
   name: string;
   games: number;
@@ -36,7 +42,7 @@ export type Study = {
   lines: Record<Color, OpeningLine[]>;
   habits: Record<HabitId, Tally>;
   /** Latest first. */
-  examples: Record<HabitId, Example[]>;
+  examples: Record<HabitId, Examples>;
   wins: Record<Ending, number>;
   losses: Record<Ending, number>;
   /** Seconds they usually take for a move, when the games were timed. */
@@ -55,6 +61,16 @@ export function speedOf(control: string | undefined): Speed {
   return total < 180 ? 'bullet' : total < 600 ? 'blitz' : 'rapid';
 }
 
+/** The same for a game that may not say. */
+export const speedIn = (control: string | null | undefined): Speed | null => (control && /\d/.test(control) ? speedOf(control) : null);
+
+/** What comes up most, and the first of them when several do as often. */
+export function mostCommon<T>(items: readonly T[]): T | undefined {
+  const often = new Map<T, number>();
+  for (const item of items) often.set(item, (often.get(item) ?? 0) + 1);
+  return [...often].sort((a, b) => b[1] - a[1])[0]?.[0];
+}
+
 export const sideOf = (game: ImportedGame, name: string): Color | null => {
   const mine = name.toLowerCase();
   return game.white.toLowerCase() === mine ? 'white' : game.black.toLowerCase() === mine ? 'black' : null;
@@ -65,7 +81,7 @@ const endingOf = (termination = ''): Ending =>
 
 /** Moves in UCI, and always a queen for a pawn that gets to the end. */
 type Look = {
-  mates: string[];
+  mates: Set<string>;
   checks: Set<string>;
   /** Trades of pieces that cost and win nothing. */
   trades: Set<string>;
@@ -76,7 +92,7 @@ type Look = {
 /** Everything on offer for the side to move that says something about a player. */
 function offers(pos: Position, recapture: number | null): Look {
   const me = pos.turn;
-  const look: Look = { mates: [], checks: new Set(), trades: new Set(), free: new Set() };
+  const look: Look = { mates: new Set(), checks: new Set(), trades: new Set(), free: new Set() };
   for (const [from, squares] of pos.allDests())
     for (const to of squares) {
       const move: NormalMove = pos.board.pawn.has(from) && (to < 8 || to > 55) ? { from, to, promotion: 'queen' } : { from, to };
@@ -85,7 +101,7 @@ function offers(pos: Position, recapture: number | null): Look {
       next.play(move);
       if (next.isCheck()) {
         look.checks.add(key);
-        if (next.isCheckmate()) look.mates.push(key);
+        if (next.isCheckmate()) look.mates.add(key);
       }
       const victim = pos.board.get(to);
       if (!victim || victim.color === me || to === recapture) continue;
@@ -114,6 +130,14 @@ export function secondsPerMove(line: GameLine, side: Color, control: string | un
   return spent;
 }
 
+/** The piece that can be won, taken with whatever costs the least. */
+function winning(pos: Position, square: string, fen: string): Example | undefined {
+  const [take] = takesOn(pos, parseSquare(square)!).sort((a, b) => VALUE[pos.board.getRole(a.move.from)!] - VALUE[pos.board.getRole(b.move.from)!]);
+  const uci = take && makeUci(take.move);
+  return uci && legalMove(pos, uci) ? { fen, uci } : undefined;
+}
+
+/** The example is what they did, or what they could have done instead. */
 export type Note = { id: HabitId; yes: boolean; example?: Example | undefined };
 
 /** What one game says about a player's habits: every chance they had, and whether they took it. */
@@ -124,7 +148,7 @@ export function habitsIn(line: GameLine, side: Color, startsNormally: boolean): 
   let queen: Example | null = null;
   let castled: Example | null = null;
   let before: { to: number; took: boolean } | null = null;
-  line.plies.forEach(({ uci, san }, ply) => {
+  line.plies.forEach(({ uci, san, fen: after }, ply) => {
     const fen = fenAt(line, ply);
     const move = parseUci(uci);
     if (!move || !isNormal(move)) return;
@@ -138,18 +162,23 @@ export function habitsIn(line: GameLine, side: Color, startsNormally: boolean): 
 
       const key = makeUci(move.promotion ? { ...move, promotion: 'queen' } : move);
       const look = offers(pos, before?.took ? before.to : null);
-      const mated = look.mates.includes(key);
-      if (look.mates.length) note('mate', mated, mated ? undefined : { fen, uci: look.mates[0]! });
+      const chance = (id: HabitId, moves: ReadonlySet<string>) => {
+        const [first] = moves;
+        if (first) note(id, moves.has(key), moves.has(key) ? here : { fen, uci: first });
+      };
+      if (look.mates.size) chance('mate', look.mates);
       else {
-        if (look.checks.size) note('check', look.checks.has(key), look.checks.has(key) ? here : undefined);
-        if (look.trades.size) note('trade', look.trades.has(key), look.trades.has(key) ? here : undefined);
-        if (look.free.size) note('free', look.free.has(key), look.free.has(key) ? undefined : { fen, uci: [...look.free][0]! });
+        chance('check', look.checks);
+        chance('trade', look.trades);
+        chance('free', look.free);
       }
       const next = pos.clone();
       next.play(move);
       if (!next.isEnd()) {
-        const loose = loosePieces(next, side).find((piece) => piece.gain >= 2);
-        note('hang', loose !== undefined, loose && here);
+        // The piece that has just taken something may be taken back: that is a trade.
+        const paid = took ? VALUE[pos.board.getRole(move.to)!] : 0;
+        const loose = loosePieces(next, side).find(({ square, gain }) => gain - (square === uci.slice(2, 4) ? paid : 0) >= 2);
+        note('hang', loose !== undefined, loose && winning(next, loose.square, after));
       }
     }
     before = { to: move.to, took };
@@ -175,7 +204,7 @@ export async function studyPlayer(
   if (!latest) return null;
 
   const study: Study = {
-    version: 1,
+    version: VERSION,
     name: latest.game[latest.side],
     games: played.length,
     speed: speedOf(latest.game.headers['TimeControl']),
@@ -186,7 +215,7 @@ export async function studyPlayer(
     book: {},
     lines: { white: [], black: [] },
     habits: empty(() => ({ yes: 0, of: 0 })),
-    examples: empty(() => []),
+    examples: empty(() => ({ did: [], didNot: [] })),
     wins: noEnds(),
     losses: noEnds(),
     pace: null,
@@ -214,8 +243,8 @@ export async function studyPlayer(
       const tally = study.habits[id];
       tally.of++;
       if (yes) tally.yes++;
-      // A piece they leave or a mate they miss is worth looking at, and so is what they like to do.
-      if (example && study.examples[id].length < EXAMPLES) study.examples[id].push(example);
+      const some = study.examples[id][yes ? 'did' : 'didNot'];
+      if (example && some.length < EXAMPLES) some.push(example);
     }
     await onProgress?.(i + 1, played.length);
   }

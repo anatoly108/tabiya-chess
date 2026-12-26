@@ -100,7 +100,7 @@ export const BIG_EVENTS: BigEvent[] = [
     players: 'Carlsen vs Firouzja',
     fen: '4b3/Q5pk/5p2/4p2p/2P1P2P/4NP2/3q2PK/8 w - - 1 60',
     move: 'e3f5',
-    idea: 'Queen and knight both aim at g7: checkmate comes next.',
+    idea: 'Queen and knight both aim at g7. That threatens checkmate.',
   },
   {
     id: 'mWEaMJtD',

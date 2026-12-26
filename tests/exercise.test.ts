@@ -38,6 +38,13 @@ describe('exercises', { timeout: 30_000 }, () => {
     expect(await judgeMove(stale, [], 'f7g6', engine)).toMatchObject({ ok: false });
   });
 
+  it('never takes the move from the game for the answer, and says what it allows', async () => {
+    // Everything is lost here, but only the king's step to h6 is checkmate on the next move.
+    const lost: Exercise = { id: 'x', fen: '3R4/1pp1N1pk/p3B3/1P2PPp1/2r5/P1n3B1/1KP4P/R7 b - - 1 35', solution: ['c3a4'], rule: 'best', mateIn: null, played: 'h7h6' };
+    expect(await judgeMove(lost, [], 'h7h6', engine)).toMatchObject({ ok: false, mated: 1, answer: ['d8h8'] });
+    expect(await judgeMove(lost, [], 'c4e4', engine)).toMatchObject({ ok: true });
+  });
+
   it('plays the whole checkmate only as far as the user wants to go', () => {
     const missed = { id: 'x', kind: 'missed-mate', mateIn: 4, fen: queen.fen, line: ['a2c4'] } as unknown as Mistake;
     expect(mistakeExercise(missed, 4).rule).toBe('mate');

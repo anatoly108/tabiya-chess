@@ -4,7 +4,7 @@ import type { Position } from 'chessops/chess';
 import { parseSquare } from 'chessops/util';
 import { INITIAL_FEN, epdOfFen, legalMove, opposite, positionFromFen } from '../chess/core.ts';
 import { endOf, extend, lastFen, type GameLine } from '../chess/game.ts';
-import { VALUE, exchange } from '../chess/tactics.ts';
+import { VALUE, exchange } from '../chess/trades.ts';
 import type { HumanMove, HumanView } from '../engine/maia.ts';
 
 /** How much more, or less, a player goes for something than others of their rating: 1 is the same. */

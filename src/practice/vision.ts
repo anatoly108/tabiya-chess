@@ -8,8 +8,10 @@ import { isNormal, type Role, type Square } from 'chessops/types';
 import { makeSquare, parseSquare } from 'chessops/util';
 import { fenOf, legalMove, legalMoves, opposite, positionFromFen, turnOf, type Color } from '../chess/core.ts';
 import { fenAt, lastMoveAt, type GameLine } from '../chess/game.ts';
-import { VALUE, loosePieces, moveFacts, passMove } from '../chess/tactics.ts';
-import { all, looking, piece, start } from '../look/pictures.ts';
+import { mateMoves, moveFacts, passMove } from '../chess/tactics.ts';
+import { MATED, VALUE, afterTake, bestTake, exchange, priceOf, takesOn } from '../chess/trades.ts';
+import { all, cheapest, fightFor, heldBack, looking, piece, start } from '../look/pictures.ts';
+import { times } from '../words.ts';
 import type { Said } from '../ui/MoveName.tsx';
 
 export type DrillId = 'free' | 'danger' | 'safe' | 'checks' | 'knight' | 'square';
@@ -52,33 +54,35 @@ export const pieceOn = (fen: string, square: string) => positionFromFen(fen).boa
 
 // ---- What can be won ---------------------------------------------------------------------------
 
-/** What the side to move wins by taking on a square, with legal moves only, and what it takes with. */
-export function take(pos: Position, square: Square): { gain: number; by: Square | null } {
-  const victim = pos.board.get(square);
-  let best = { gain: 0, by: null as Square | null };
-  if (!victim || victim.color === pos.turn || victim.role === 'king') return best;
-  for (const from of looking(pos, square, pos.turn)) {
-    if (!pos.dests(from).has(square)) continue;
-    const next = pos.clone();
-    const promotion: { promotion: Role } | object = pos.board.pawn.has(from) && (square < 8 || square > 55) ? { promotion: 'queen' as Role } : {};
-    next.play({ from, to: square, ...promotion });
-    const gain = VALUE[victim.role] - take(next, square).gain;
-    if (gain > best.gain) best = { gain, by: from };
-  }
-  return best;
-}
-
 /** The position with this side to move, or null when that cannot be. */
 const toMove = (pos: Position, side: Color) => (pos.turn === side ? pos : passMove(pos));
 
-/** The pieces of `color` that the other side can win right now. */
+/** The pieces of `color` that the other side can win right now, counting who can take on each square. */
 export function winnable(pos: Position, color: Color): string[] | null {
   const view = toMove(pos, opposite(color));
-  if (!view) return null;
-  const found = [...pos.board[color]].filter((square) => take(view, square).gain > 0).map(makeSquare).sort();
-  // The other ways of looking at the board count without pins. Where the two do not agree, there is nothing to learn.
-  const loose = loosePieces(pos, color).map((p) => p.square).sort();
-  return found.join() === loose.join() ? found : null;
+  return view && [...view.board[color]].filter((square) => exchange(view, square, view.turn) > 0).map(makeSquare).sort();
+}
+
+/** What the best capture on a square comes to when both sides go on taking, anywhere on the board. */
+function comesOut(pos: Position, square: Square): number {
+  const values = takesOn(pos, square).map((take) => {
+    const next = pos.clone();
+    next.play(take.move);
+    return mateMoves(next).length ? -MATED : afterTake(pos, take);
+  });
+  return Math.max(-Infinity, ...values);
+}
+
+/**
+ * Whether counting on the square gives the right answer. It does not when taking a free piece loses
+ * the queen somewhere else, or when a protector has another job. Such a position is no use here.
+ */
+function clear(pos: Position, color: Color): boolean {
+  const view = toMove(pos, opposite(color))!;
+  return [...view.board[color]].every((square) => {
+    const all = comesOut(view, square);
+    return all === -Infinity || all > 0 === exchange(view, square, view.turn) > 0;
+  });
 }
 
 /** The pieces of `color` that the other side could take now, but only at a loss. The most valuable come first. */
@@ -87,7 +91,7 @@ export function attacked(fen: string, color: Color): string[] {
   if (!view) return [];
   const worth = (square: Square) => VALUE[view.board.getRole(square)!];
   return [...view.board[color]]
-    .filter((square) => view.board.getRole(square) !== 'king' && looking(view, square, view.turn).nonEmpty() && !take(view, square).gain)
+    .filter((square) => view.board.getRole(square) !== 'king' && looking(view, square, view.turn).nonEmpty() && !exchange(view, square, view.turn))
     .sort((a, b) => worth(b) - worth(a))
     .map(makeSquare);
 }
@@ -100,24 +104,27 @@ export function reason(fen: string, name: string, user: Color): Said {
   const enemy = opposite(color);
   const [owner, taker] = color === user ? ['your', 'the'] : ['the', 'your'];
   const it = piece(pos, square, owner);
-  const attackers = [...looking(pos, square, enemy)];
-  const defenders = [...looking(pos, square, color)];
-  const view = toMove(pos, enemy);
-  const won = view ? take(view, square) : { gain: 0, by: null };
-  if (!attackers.length) return color === user ? ['Nothing attacks ', it, '.'] : ['Nothing of yours attacks ', it, '.'];
-  if (won.by !== null) {
-    const by = piece(pos, won.by, taker);
-    if (!defenders.length) return ['Nothing protects ', it, ', and ', by, ' can take it.'];
-    const cheap = VALUE[pos.board.getRole(won.by)!] < VALUE[role];
-    if (cheap) return start([it, ' is protected, but ', by, ' is worth less.']);
-    return start([it, ` is attacked ${times(attackers.length)} and protected ${attackers.length > defenders.length ? 'only ' : ''}${times(defenders.length)}. `, ...start([by, ' starts the trade.'])]);
+  const lookers = [...looking(pos, square, enemy)];
+  if (!lookers.length) return color === user ? ['Nothing attacks ', it, '.'] : ['Nothing of yours attacks ', it, '.'];
+  const { attackers, guards, held, kingOnly, sides, gain } = fightFor(pos, square);
+  if (!attackers.length)
+    return start([
+      ...all(lookers.map((from) => piece(pos, from, taker))), lookers.length > 1 ? ' look at ' : ' looks at ', it, ', but cannot take it',
+      held.length === lookers.length ? `: ${held.length > 1 ? 'they are' : 'it is'} pinned to the king.` : '.',
+    ]);
+  const by = piece(pos, cheapest(pos, attackers), taker);
+  const pinned = held.find((from) => pos.board.getColor(from) === color);
+  const but: Said = pinned === undefined ? [] : [' ', ...heldBack(pos, pinned, square, owner)];
+  if (!gain) {
+    const price = priceOf(toMove(pos, enemy) ?? pos, square, enemy);
+    return start([it, ' is protected by ', ...all(guards.map((from) => piece(pos, from))), price === 0 ? '. Taking it would be an even trade.' : '. Taking it would cost more than it gives.']);
   }
-  const able = view !== null && attackers.some((from) => view.dests(from).has(square));
-  if (!able) return start([...all(attackers.map((from) => piece(pos, from, taker))), attackers.length > 1 ? ' look at ' : ' looks at ', it, ', but cannot take it.']);
-  const cheapest = Math.min(...attackers.filter((from) => view!.dests(from).has(square)).map((from) => VALUE[pos.board.getRole(from)!]));
-  return start([it, ' is protected by ', ...all(defenders.map((from) => piece(pos, from))), cheapest === VALUE[role] ? '. Taking it would be an even trade.' : '. Taking it would cost more than it gives.']);
+  if (kingOnly) return ['Only ', piece(pos, pos.board.kingOf(color)!, owner), ' protects ', it, ', and a king may not step into check. ', ...start([by, ' can take it.'])];
+  if (!guards.length) return [...(pinned === undefined ? ['Nothing protects ', it, ', and '] : [...start([it]), ' is not protected, and ']), by, ' can take it.', ...but];
+  if (VALUE[pos.board.getRole(cheapest(pos, attackers))!] < VALUE[role]) return start([it, ' is protected, but ', by, ' is worth less.']);
+  if (sides.against > sides.for) return [...start([it]), ` is attacked ${times(sides.against)} and protected only ${times(sides.for)}. `, ...start([by, ' starts the trade.']), ...but];
+  return start([it, ' is protected by ', piece(pos, cheapest(pos, guards), owner), ', which would be lost when it takes back. ', ...start([by, ' starts the trade.'])]);
 }
-const times = (n: number) => (n === 1 ? 'once' : n === 2 ? 'twice' : `${n} times`);
 
 // ---- Dealing the rounds ------------------------------------------------------------------------
 
@@ -141,7 +148,14 @@ const COUNTS = [1, 1, 1, 0, 2, 1, 0, 1, 2, 1];
 /** Rounds of a series that may be about something missed in a game. */
 const MISSED = 5;
 
-type Found<T> = { like: T; round: Round; /** The user got this wrong in the game. */ missed?: boolean };
+type Found<T> = {
+  like: T;
+  round: Round;
+  /** The user got this wrong in the game. */
+  missed?: boolean;
+  /** A closer look, for the ones that are about to be dealt: is there a clean answer? */
+  sure?: () => boolean;
+};
 
 /**
  * Deals rounds out of games. `wanted` says for each round what it should be like, and `read` what
@@ -156,11 +170,18 @@ function dealFrom<T>(sources: readonly Source[], random: Random, wanted: readonl
     const found = read(spot);
     return found ? [{ ...found, spot }] : [];
   });
+  const known = new Map<Found<T>, boolean>();
+  const sure = (item: Found<T>) => {
+    if (!known.has(item)) known.set(item, item.sure?.() ?? true);
+    return known.get(item)!;
+  };
   const fill = (items: typeof all, most: number, fits: (like: T, wish: T) => boolean) => {
     let left = most;
-    for (const { spot, like, round } of items) {
+    for (const item of items) {
+      const { spot, like, round } = item;
       const slot = open.findIndex((wish, i) => !rounds[i] && fits(like, wish));
       if (slot < 0 || left === 0 || used.some((other) => other.source === spot.source && Math.abs(other.ply - spot.ply) < APART)) continue;
+      if (!sure(item)) continue;
       rounds[slot] = round;
       used.push(spot);
       left--;
@@ -174,6 +195,18 @@ function dealFrom<T>(sources: readonly Source[], random: Random, wanted: readonl
 }
 
 const played = ({ source, ply }: Spot): string | undefined => source.line.plies[ply]?.uci;
+/** Which of these squares the next move of the game takes something on. */
+const takenNext = ({ source, ply }: Spot, squares: string[]): string | undefined => {
+  const next = source.line.plies[ply + 1];
+  return next?.san.includes('x') ? squares.find((square) => square === next.uci.slice(2, 4)) : undefined;
+};
+
+/** How a move compares with the best thing there is to take. */
+function against(pos: Position, uci: string): 'mate' | 'better' | 'as good' | 'less' {
+  const { mate, net } = moveFacts(pos, uci)!;
+  const best = bestTake(pos)?.gain ?? 0;
+  return mate ? 'mate' : net > best ? 'better' : net === best ? 'as good' : 'less';
+}
 
 const pickRound = (spot: Spot, whose: 'mine' | 'theirs'): Found<number> | null => {
   const at = place(spot);
@@ -183,10 +216,10 @@ const pickRound = (spot: Spot, whose: 'mine' | 'theirs'): Found<number> | null =
   const color = whose === 'mine' ? at.side : opposite(at.side);
   const answer = winnable(pos, color);
   if (!answer || answer.length > 3) return null;
-  const takes = (ply: number) => answer.includes(played({ ...spot, ply })?.slice(2, 4) ?? '');
+  const move = played(spot);
   // Theirs: it was there to be taken. Yours: they took it on the next move.
-  const missed = answer.length > 0 && (whose === 'theirs' ? !takes(spot.ply) : takes(spot.ply + 1));
-  return { like: Math.min(2, answer.length), round: { ...at, kind: 'pick', whose: color, answer }, missed };
+  const missed = answer.length > 0 && (whose === 'theirs' ? !!move && against(pos, move) === 'less' : !!takenNext(spot, answer));
+  return { like: Math.min(2, answer.length), round: { ...at, kind: 'pick', whose: color, answer }, missed, sure: () => clear(pos, color) };
 };
 
 /** Whether a quiet move of a piece to a square that somebody looks at is safe. Null for any other move. */
@@ -199,8 +232,10 @@ function safety(pos: Position, uci: string): boolean | null {
   next.play(move);
   // A check has to be answered first, which is another question.
   if (next.isCheck() || looking(next, move.to, next.turn).isEmpty()) return null;
-  const lost = take(next, move.to).gain > 0;
-  return lost === !!moveFacts(pos, uci)?.risky ? !lost : null;
+  const lost = exchange(next, move.to, next.turn) > 0;
+  // A move that lets something else happen would teach the wrong thing, whatever the answer.
+  if (mateMoves(next).length || (!lost && bestTake(next))) return null;
+  return lost === comesOut(next, move.to) > 0 ? !lost : null;
 }
 
 function judgeRound(spot: Spot, random: Random, safe: boolean): Found<boolean> | null {
@@ -221,12 +256,15 @@ export function inTheGame(round: Round): Said | null {
   const move = played(round.from);
   if (!move || !round.from.source.game) return null;
   const it: Said = ['In the game you played ', { fen: round.fen, uci: move, kind: 'idea' }];
+  const one = round.kind === 'pick' && round.answer.length === 1;
   if (round.kind === 'judge') return move === round.uci ? ['You played it in the game.'] : null;
   if (round.kind !== 'pick' || !round.answer.length) return null;
-  const them = round.answer.length === 1 ? 'it' : 'one of them';
-  if (round.whose !== round.side) return round.answer.includes(move.slice(2, 4)) ? [...it, ', so you saw it.'] : [...it, `, and left ${round.answer.length === 1 ? 'it' : 'them'} there.`];
-  const reply = played({ ...round.from, ply: round.from.ply + 1 });
-  return reply && round.answer.includes(reply.slice(2, 4)) ? [...it, `, and they took ${them}.`] : null;
+  if (round.whose !== round.side) {
+    if (round.answer.includes(move.slice(2, 4))) return [...it, ', so you saw it.'];
+    const how = against(positionFromFen(round.fen), move);
+    return [...it, how === 'mate' ? ', which is checkmate.' : how === 'better' ? ', which wins even more.' : how === 'as good' ? ', which is just as good.' : `, and left ${one ? 'it' : 'them'} there.`];
+  }
+  return takenNext(round.from, round.answer) ? [...it, `, and they took ${one ? 'it' : 'one of them'}.`] : null;
 }
 
 /** Every move that gives check. None when a pawn is about to promote: one move of the hand would be four answers. */

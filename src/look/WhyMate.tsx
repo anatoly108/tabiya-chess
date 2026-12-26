@@ -4,15 +4,15 @@ import { positionFromFen } from '../chess/core.ts';
 import { Rows, usePicture } from './LookCard.tsx';
 import { kingPicture, type Eyes } from './pictures.ts';
 
-/** Explains a checkmate on the board: the check, and why each way out is closed. */
+/** Explains a checkmate or a stalemate on the board: the check, and why each way out is closed. */
 export function WhyMate({ fen, user, open: opened = false }: { fen: string; user: Eyes; /** Right away, without being asked. */ open?: boolean }) {
   const [open, setOpen] = useState(opened);
-  const mated = useMemo(() => positionFromFen(fen).isCheckmate(), [fen]);
-  if (!mated) return null;
+  const [mated, stuck] = useMemo(() => [positionFromFen(fen).isCheckmate(), positionFromFen(fen).isStalemate()], [fen]);
+  if (!mated && !stuck) return null;
   return open ? (
     <Explained fen={fen} user={user} />
   ) : (
-    <button className="button" onClick={() => setOpen(true)}><Crown aria-hidden /> Why is it checkmate?</button>
+    <button className="button" onClick={() => setOpen(true)}><Crown aria-hidden /> Why is it {mated ? 'checkmate' : 'stalemate'}?</button>
   );
 }
 

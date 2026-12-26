@@ -5,7 +5,7 @@ import { navigate } from '../state/router.ts';
 import { Segmented, dayOf, dayWithin } from '../ui/bits.tsx';
 import { HABIT_NAMES } from './advice.ts';
 import type { GameFacts } from './facts.ts';
-import type { Report, Stage, Step } from './report.ts';
+import { ratedOf, type Report, type Stage, type Step } from './report.ts';
 
 type Measure = 'accuracy' | 'rating';
 type Scale = { from: number; to: number; ticks: number[] };
@@ -31,12 +31,13 @@ const PERCENT: Scale = { from: 0, to: 100, ticks: [0, 25, 50, 75, 100] };
 
 /** A dot for every game, the oldest first. Point at one to see which it was, click to look at it again. */
 export function GameByGame({ games }: { games: GameFacts[] }) {
-  const measures = (['accuracy', 'rating'] as const).filter((m) => games.filter((game) => game[m] !== null).length >= 3);
+  const lists: Record<Measure, GameFacts[]> = { accuracy: games.filter((game) => game.accuracy !== null), rating: ratedOf(games) };
+  const measures = (['accuracy', 'rating'] as const).filter((m) => lists[m].length >= 3);
   const [measure, setMeasure] = useState<Measure>('accuracy');
   const [at, setAt] = useState<number | null>(null);
   const shown = measures.includes(measure) ? measure : measures[0];
   if (!shown) return null;
-  const list = games.filter((game) => game[shown] !== null);
+  const list = lists[shown];
   const values = list.map((game) => game[shown]!);
   const scale = shown === 'accuracy' ? PERCENT : scaleFor(values);
   const x = (i: number) => ((i + 0.5) / list.length) * 100;
@@ -67,7 +68,7 @@ export function GameByGame({ games }: { games: GameFacts[] }) {
       <header className="section-head">
         <div>
           <h2>Game by game</h2>
-          <small>{shown === 'accuracy' ? 'How close your moves were to the best ones.' : 'How your rating went up and down.'} Click a game to look at it again.</small>
+          <small>{shown === 'accuracy' ? 'How close your moves were to the best ones.' : `How your rating${list[0]!.speed ? ` in ${list[0]!.speed} games` : ''} went up and down.`} Click a game to look at it again.</small>
         </div>
         {measures.length > 1 && (
           <Segmented<Measure>

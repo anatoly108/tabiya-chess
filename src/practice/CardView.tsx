@@ -5,11 +5,13 @@ import { inWords, opposite, turnOf } from '../chess/core.ts';
 import { fenAt } from '../chess/game.ts';
 import { importPgn } from '../chess/pgn.ts';
 import type { CoachContext } from '../coach/facts.ts';
+import type { Review } from '../review/analyse.ts';
+import { sentences, whatWentWrong } from '../review/explain.ts';
 import { api } from '../state/api.ts';
 import { useLibrary } from '../state/library.ts';
 import { useSettings } from '../state/settings.ts';
 import { Link, dayWithin } from '../ui/bits.tsx';
-import { MoveName } from '../ui/MoveName.tsx';
+import { MoveName, Say, type Said } from '../ui/MoveName.tsx';
 import { ExerciseStage } from './ExerciseStage.tsx';
 import { patternOf, positionOf, type Card, type EventMoment } from './cards.ts';
 import { mistakeExercise, type Exercise } from './exercise.ts';
@@ -47,18 +49,23 @@ export function CardView({
   const longest = useSettings((s) => s.settings.mateLimit);
   const [lead, setLead] = useState<Exercise['lead'] | null>(card.from === 'game' ? null : undefined);
   const [history, setHistory] = useState<string[]>([]);
+  /** What was wrong with the move of the game. */
+  const [wrong, setWrong] = useState<Said>([]);
 
   // The move before a mistake is often the whole point, so fetch it from the game.
   useEffect(() => {
     if (card.from !== 'game') return;
     let live = true;
-    const { gameId, ply } = card.mistake;
+    const { gameId, ply, kind, played } = card.mistake;
     api
       .game(gameId)
       .then((game) => {
         const line = importPgn(game.pgn).games[0]?.line;
         if (!live) return;
         setHistory(line?.plies.slice(0, ply).map((p) => p.san) ?? []);
+        const review = game.review as Review | null;
+        // The game may have been analysed again since, but it still has the same moves.
+        if (kind === 'blunder' && line?.plies[ply]?.uci === played && review?.positions[ply + 1]) setWrong(whatWentWrong(line, review, ply));
         setLead(line && ply > 0 ? { fen: fenAt(line, ply - 1), uci: line.plies[ply - 1]!.uci } : undefined);
       })
       .catch(() => live && setLead(undefined));
@@ -115,6 +122,9 @@ export function CardView({
       after={<button className="button primary" onClick={onNext} autoFocus>{last ? 'Finish' : 'Next'} <ArrowRight aria-hidden /></button>}
       extra={
         <>
+          {wrong.length > 0 && card.from === 'game' && (
+            <p className="went"><Say said={sentences(['You played ', { fen: card.mistake.fen, uci: card.mistake.played, kind: 'played' }, '.'], wrong)} /></p>
+          )}
           {card.from === 'game' && known && (
             <Link className="text-link" to={`/review/${card.mistake.gameId}?ply=${card.mistake.ply + 1}`}>See it in the game</Link>
           )}
@@ -128,16 +138,14 @@ export function CardView({
             </div>
           )}
           {moment && <Link className="text-link" to={moment.to}>See it in the game</Link>}
-          {pattern && <p className="pattern-idea"><Sparkles aria-hidden />{pattern.idea}</p>}
+          {pattern && <p className="pattern-idea"><Sparkles aria-hidden /><span><strong>{pattern.name}.</strong> {pattern.idea}</span></p>}
         </>
       }
       foot={
-        (onPrevious || replay) && (
-          <>
-            <button className="button" onClick={onPrevious} disabled={!onPrevious}><ChevronLeft aria-hidden /> Previous</button>
-            {!over && <button className="button" onClick={onNext}>{last ? 'Finish' : 'Skip'}</button>}
-          </>
-        )
+        <>
+          <button className="button" onClick={onPrevious} disabled={!onPrevious}><ChevronLeft aria-hidden /> Previous</button>
+          {!over && <button className="button" onClick={onNext}>{last ? 'Finish' : 'Skip'}</button>}
+        </>
       }
     />
   );
@@ -180,7 +188,7 @@ function OwnTask({ mistake, longest }: { mistake: Mistake; longest: number }) {
       ? <>You had checkmate in {mistake.mateIn} and played {played}. {(mistake.mateIn ?? 1) > longest ? 'Find its first move.' : 'Find the mate.'}</>
       : mistake.kind === 'blunder'
         ? <>You played {played}. It went wrong. What is better?</>
-        : <>Your opponent just made a mistake. You played {played}. How do you punish it?</>;
+        : <>Your opponent just made a mistake, and you let it go: you played {played}. What punishes it?</>;
   return (
     <>
       <p>{task}</p>

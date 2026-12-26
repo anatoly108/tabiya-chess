@@ -1,0 +1,59 @@
+// What is said about a move. Every position comes from a real game, and what went wrong with it once is in the test.
+import { describe, expect, it } from 'vitest';
+import { sanOf } from '../src/chess/core.ts';
+import { extend, newLine } from '../src/chess/game.ts';
+import { describe as inWords } from '../src/chess/tactics.ts';
+import { judgeGame, type PositionEval } from '../src/review/analyse.ts';
+import { explain, trouble } from '../src/review/explain.ts';
+import type { Score } from '../src/review/score.ts';
+import type { Said } from '../src/ui/MoveName.tsx';
+
+const words = (said: Said) => said.map((part) => (typeof part === 'string' ? part : 'uci' in part ? sanOf(part.fen, part.uci) : part.text)).join('');
+/** A move with the best play after it, as the engine gives it. */
+const move = (fen: string, line: string) => inWords(fen, line.split(' '));
+
+describe('trades', () => {
+  it('are not called rescues, wins or attacks', () => {
+    expect(move('r1b1kb1r/pppqpppp/5n2/3P4/Q7/8/PP2PPPP/RNB1KBNR w KQkq - 3 6', 'a4d7 c8d7 b1c3 e7e6 d5e6 d7e6')).toBe('Trades queens on d7 with check.');
+    expect(move('r2q1rk1/ppp2ppp/2n2n2/1Bp1p2b/4P3/2NP1N1P/PPP1QPP1/R4RK1 b - - 2 10', 'h5f3 e2f3 c6d4 f3d1')).toBe('Trades the bishop for the knight on f3.');
+    // Both queens may take each other: that is no attack.
+    expect(move('r4rk1/1pp2pp1/p2q1n1p/2Q1p3/B2pP2B/3P1P2/PP2NP1P/R5K1 w - - 2 17', 'c5d6 c7d6 h4f6 g7f6')).toBe('Trades queens on d6.');
+  });
+
+  it('are not mixed up with a queen won for a rook', () => {
+    expect(move('3k1r2/2p3pp/pb2p3/1p1pN3/Pq1P4/4PQ2/1P1B1KPP/R6R b - - 2 21', 'f8f3 e5f3 b4b2 h1b1')).toBe('Wins the queen on f3 for a rook.');
+  });
+});
+
+describe('what a wrong move allows', () => {
+  const allows = (fen: string, uci: string, next: string, mate: number | null = null) => words(trouble(fen, uci, next.split(' '), mate));
+
+  it('is a checkmate, with every move of it', () => {
+    expect(allows('r1R3k1/pp3ppp/1q1p4/3bp3/3bP3/8/5PPP/2R3K1 b - - 1 21', 'a8c8', 'c1c8 b6d8 c8d8', 2)).toBe('It lets White force checkmate in 2: Rxc8+ Qd8 Rxd8#.');
+    expect(allows('5R2/pp3B2/nkp4r/7q/3Pb3/2P5/PP2KP2/3R4 w - - 2 44', 'e2e3', 'h5f3 e3d2 f3f2 d2c1 f2c2', 3)).toBe('It lets Black force checkmate in 3: Qf3+ Kd2 Qxf2+ Kc1 Qc2#.');
+  });
+
+  it('or a piece that can be taken', () => {
+    expect(allows('r2q1rk1/ppp3pp/4p1p1/1P1pP3/2nP2Pb/P1N2P1B/2P1Q2P/R1BK3R b - - 5 17', 'f8f4', 'c1f4 h4g5 f4g5 d8g5')).toBe('White can answer Bxf4. Wins the rook on f4.');
+  });
+});
+
+describe('a move that hardly changes who is winning', () => {
+  const said = (fen: string, uci: string, before: [Score, string], after: [Score, string]) => {
+    const line = extend(newLine(fen), [uci]);
+    const evals = [before, after].map(([score, best]): PositionEval => ({ score, line: best.split(' '), second: null }));
+    const review = judgeGame(line, evals, null);
+    return `${review.moves[0]!.label}: ${words(explain(line, { ...review, strength: 1 }, 0))}`;
+  };
+
+  it('still says that it gives the queen away', () => {
+    expect(said('r2k1Q2/ppp3p1/2nn2Np/2q1p3/2p5/1P6/P1PP1PPP/RNB2RK1 b - - 0 13', 'd6e8', [{ cp: 1104 }, 'd8d7 f8g7 d7c8 c1a3'], [{ cp: 1440 }, 'f8c5 e8d6 c1a3 e5e4']))
+      .toBe('excellent: White can answer Qxc5. Wins the queen on c5. It hardly changes who is winning, but it was avoidable.');
+  });
+
+  it('and that there was a queen to take', () => {
+    // The knight that takes the queen is taken back on a5, and the bishop takes the queen on f4.
+    expect(said('5k2/r7/p1np3p/3Np1p1/4Pqb1/1P1P4/1PPQ1PP1/R1B2RK1 w - - 3 21', 'd2a5', [{ cp: 1002 }, 'd5f4 g5f4 f2f3 g4e6 c2c3 e6b3 g1f2 f8g7'], [{ cp: 821 }, 'c6a5 c1f4 g5f4 f2f3 g4h3 a1a5 a7g7 f1f2']))
+      .toBe('good: Offers the queen on a5. There was more: Nxf4. Wins the queen on f4 for a knight.');
+  });
+});

@@ -81,12 +81,14 @@ type Row = Record<string, SQLOutputValue>;
 const json = <T>(value: SQLOutputValue | undefined): T | null =>
   typeof value === 'string' ? (JSON.parse(value) as T) : null;
 
-/** The number at the start of a header's text, or nothing when the header is missing. */
-const rating = (header: string) =>
-  `CASE WHEN instr(pgn, '[${header} "') THEN CAST(substr(pgn, instr(pgn, '[${header} "') + ${header.length + 3}, 5) AS INTEGER) END`;
+/** The first characters of a header's text, or nothing when the header is missing. */
+const header = (name: string, length: number) =>
+  `CASE WHEN instr(pgn, '[${name} "') THEN substr(pgn, instr(pgn, '[${name} "') + ${name.length + 3}, ${length}) END`;
+const rating = (name: string) => `CAST(${header(name, 5)} AS INTEGER)`;
 
 const SUMMARY = `id, source, added_at, white, black, result, played_on, opening, plies, side,
   ${rating('WhiteElo')} AS white_rating, ${rating('BlackElo')} AS black_rating,
+  ${header('TimeControl', 20)} AS control,
   review IS NOT NULL AS reviewed, strength, accuracy, counts`;
 
 const summary = (row: Row): GameSummary => ({
@@ -101,6 +103,7 @@ const summary = (row: Row): GameSummary => ({
   plies: row['plies'] as number,
   side: row['side'] as GameSummary['side'],
   ratings: { white: (row['white_rating'] as number) || null, black: (row['black_rating'] as number) || null },
+  control: (row['control'] as string | null)?.split('"')[0] || null,
   reviewed: Boolean(row['reviewed']),
   strength: row['strength'] as number,
   accuracy: json(row['accuracy']),

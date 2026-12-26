@@ -4,7 +4,7 @@ import type { Mistake } from '../../shared/types.ts';
 import { fenAfter, opposite, positionFromFen, turnOf } from '../chess/core.ts';
 import { makePly } from '../chess/game.ts';
 import type { EnginePool } from '../engine/pool.ts';
-import { mateFor, toWhite, winChance } from '../review/score.ts';
+import { mateFor, toWhite, winChance, type Score } from '../review/score.ts';
 
 export type Exercise = {
   id: string;
@@ -17,10 +17,12 @@ export type Exercise = {
   /**
    * line: the moves of the solution, in order, or a move that is as good.
    * mate: checkmate, the way the solution does it or any other way that is not much longer.
-   * best: any single move about as good as the best one.
+   * best: any single move about as good as the best one. When that forces checkmate, only moves that do.
    */
   rule: 'line' | 'mate' | 'best';
   mateIn: number | null;
+  /** What the user played in the game, which is never the answer. */
+  played?: string;
 };
 
 export type Verdict = {
@@ -34,9 +36,13 @@ export type Verdict = {
   slow: number | null;
   /** The best answer to a move that is not good enough, and what follows. */
   answer: string[];
+  /** In how many moves that answer is checkmate, when it forces one. */
+  mated: number | null;
+  /** What the move and the right one come to. */
+  scores: { tried: Score; best: Score } | null;
 };
 
-const NO: Verdict = { ok: false, done: false, rest: [], left: null, slow: null, answer: [] };
+const NO: Verdict = { ok: false, done: false, rest: [], left: null, slow: null, answer: [], mated: null, scores: null };
 const YES: Verdict = { ...NO, ok: true, done: true };
 
 /**
@@ -53,27 +59,33 @@ export async function judgeMove(
   engine: Pick<EnginePool, 'search'>,
   signal?: AbortSignal,
 ): Promise<Verdict> {
-  const { solution, rule } = exercise;
+  const { solution, rule, mateIn } = exercise;
   const fen = fenAfter(exercise.fen, played);
   const after = makePly(fen, uci);
   if (!after) return NO;
   const side = turnOf(fen);
   const step = played.length;
   const exact = solution[step] === after.uci && played.every((move, i) => move === solution[i]);
+  /** The same mistake again. */
+  const again = !step && !exact && after.uci === exercise.played;
   if (positionFromFen(after.fen).isCheckmate()) return YES;
   const options = signal ? { signal } : {};
 
-  if (rule === 'mate') {
-    const quickest = exercise.mateIn ?? Math.ceil(solution.length / 2);
+  if (rule === 'mate' || mateIn !== null) {
+    const quickest = mateIn ?? Math.ceil(solution.length / 2);
     const moves = step / 2 + 1;
-    const rest = exact ? solution.slice(step + 1) : [];
-    if (rest.length) return { ...YES, done: false, rest, left: quickest - moves };
+    // Of a checkmate too long to be played out, only the first move is asked.
+    const goOn = rule === 'mate';
+    if (exact && (!goOn || step + 1 < solution.length)) return { ...YES, done: !goOn, rest: goOn ? solution.slice(step + 1) : [], left: quickest - moves };
     const { lines } = await engine.search({ fen: after.fen, limit: { nodes: 1_000_000 }, ...options });
-    const left = lines[0] ? mateFor(toWhite(lines[0].score, opposite(side)), side) : null;
-    if (left === null) return { ...NO, answer: lines[0]?.pv ?? [] };
-    return moves + left <= quickest + DETOUR
-      ? { ...YES, done: false, rest: lines[0]!.pv, left }
-      : { ...NO, slow: moves + left };
+    if (!lines[0]) return NO;
+    const tried = toWhite(lines[0].score, opposite(side));
+    const left = mateFor(tried, side);
+    if (left === null) {
+      const best: Score = { mate: side === 'white' ? quickest : -quickest };
+      return { ...NO, answer: lines[0].pv, mated: mateFor(tried, opposite(side)), scores: { tried, best } };
+    }
+    return moves + left <= quickest + DETOUR && !again ? { ...YES, done: !goOn, rest: goOn ? lines[0].pv : [], left } : { ...NO, slow: moves + left };
   }
 
   if (exact) {
@@ -83,16 +95,18 @@ export async function judgeMove(
   }
   const evaluate = async (move: string) => {
     const { lines } = await engine.search({ fen, limit: { nodes: 600_000 }, searchMoves: [move], ...options });
-    return { chance: winChance(toWhite(lines[0]!.score, side), side), pv: lines[0]!.pv };
+    const score = toWhite(lines[0]!.score, side);
+    return { score, chance: winChance(score, side), mated: mateFor(score, opposite(side)), pv: lines[0]!.pv };
   };
   const target = await evaluate(solution[step]!);
   const tried = await evaluate(after.uci);
-  return target.chance - tried.chance < 5 ? YES : { ...NO, answer: tried.pv.slice(1) };
+  const good = target.chance - tried.chance < 5 && (tried.mated === null || target.mated !== null);
+  return good && !again ? YES : { ...NO, answer: tried.pv.slice(1), mated: tried.mated, scores: { tried: tried.score, best: target.score } };
 }
 
 /** `longest` is the longest checkmate the user wants to play out; of a longer one only the first move is asked. */
 export const mistakeExercise = (
-  mistake: Pick<Mistake, 'fen' | 'line' | 'kind' | 'mateIn'> & { id: string },
+  mistake: Pick<Mistake, 'fen' | 'line' | 'kind' | 'mateIn' | 'played'> & { id: string },
   longest: number,
   lead?: Exercise['lead'],
 ): Exercise => ({
@@ -102,6 +116,7 @@ export const mistakeExercise = (
   solution: mistake.line,
   rule: mistake.kind === 'missed-mate' && (mistake.mateIn ?? 1) <= longest ? 'mate' : 'best',
   mateIn: mistake.mateIn,
+  played: mistake.played,
 });
 
 /** How many moves of the solution make up the answer: all of a checkmate or a puzzle, otherwise one. */

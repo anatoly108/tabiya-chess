@@ -38,6 +38,11 @@ export function useWalk(line: GameLine, start = 0) {
     [line, variation],
   );
   const fen = fenAt(shown, ply);
+  /** Puts these moves on the board. Those that are in the game as well do not make a side step. */
+  const show = (plies: Ply[]) => {
+    const base = sharedMoves(line, { startFen: line.startFen, plies });
+    setVariation(base === plies.length ? null : { base, plies: plies.slice(base) });
+  };
 
   return {
     ply,
@@ -65,10 +70,7 @@ export function useWalk(line: GameLine, start = 0) {
       if (!made) return false;
       play(soundFor(made.san));
       stopPointing();
-      if (shown.plies[ply]?.uci !== made.uci) {
-        const base = variation ? Math.min(variation.base, ply) : ply;
-        setVariation({ base, plies: [...shown.plies.slice(base, ply), made] });
-      }
+      if (shown.plies[ply]?.uci !== made.uci) show([...shown.plies.slice(0, ply), made]);
       setPly(ply + 1);
       return true;
     },
@@ -82,10 +84,9 @@ export function useWalk(line: GameLine, start = 0) {
       );
       if (at === null || !reach) return false;
       const full = extend({ startFen: line.startFen, plies: shown.plies.slice(0, at) }, [...(reach as string[]), ...move.line]);
-      const base = sharedMoves(line, full);
       play(soundFor(full.plies.at(-1)!.san));
       stopPointing();
-      setVariation(base === full.plies.length ? null : { base, plies: full.plies.slice(base) });
+      show(full.plies);
       setPly(full.plies.length);
       return true;
     },

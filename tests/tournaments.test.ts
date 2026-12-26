@@ -24,6 +24,15 @@ describe('a round from Lichess', () => {
     expect(trap.better[7]).toBe('Nc6');
   });
 
+  test('knows a game that is still on from one that nobody finished writing down', () => {
+    expect(round.games.map((g) => g.live)).toEqual([false, false, false, true]);
+    const left = readRound(roundPgn(), true).games[3]!;
+    expect(left.live).toBe(false);
+    expect(storyOf(left)).toBe('2 moves, and nobody wrote down how it ended.');
+    expect(endingOf(left)).toEqual({ text: 'The moves stop here, without a result.', gaveUp: false });
+    expect(showGame(left, '').live).toBe(false);
+  });
+
   test('leaves out games that follow other rules', () => {
     const mixed = gamePgn('gameMix1', '1. e4 e5', '1/2-1/2', '[Variant "Chess960"]\n[FEN "bqnbrnkr/pppppppp/8/8/8/8/PPPPPPPP/BQNBRNKR w HEhe - 0 1"]\n');
     expect(readRound(`${mixed}\n\n${roundPgn()}`)).toMatchObject({ others: 1, games: { length: 4 } });
@@ -34,7 +43,7 @@ describe('a round from Lichess', () => {
     expect(sans(trap, trap.moments)).toEqual(['Bxf7+']);
     expect(draw.moments).toEqual([]);
     expect(pickMoments(round.games)).toEqual([{ game: trap, ply: 10 }]);
-    expect(showGame(trap, '').effect(10)).toBe('Wins the pawn on f7 with check. Checkmate follows on the next move.');
+    expect(showGame(trap, '').effect(10)).toBe('Takes the pawn on f7 with check. Checkmate follows on the next move.');
   });
 
   test('takes no notice of taking back, or of a pawn', () => {

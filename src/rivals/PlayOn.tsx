@@ -1,5 +1,5 @@
 import { ArrowRight } from 'lucide-react';
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { FULL_STRENGTH, levelFor } from '../bot/bot.ts';
 import type { Color } from '../chess/core.ts';
 import type { GameLine } from '../chess/game.ts';
@@ -17,14 +17,21 @@ export function PlayOn({ from, color, opponent, onClose }: { from: GameLine; col
   const { setup } = useSettings((s) => s.settings);
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const progress = useRivals((s) => s.progress);
+  const progress = useRivals((s) => (opponent ? s.reading[opponent.toLowerCase()] : undefined));
   const rating = myRating();
+  /** Getting ready can take a while, and closing the window calls it off. */
+  const open = useRef(true);
+  useEffect(() => {
+    open.current = true;
+    return () => void (open.current = false);
+  }, []);
 
   const begin = (kind: string, choose: () => Promise<Partial<Setup>>) => async () => {
     setBusy(kind);
     setError(null);
     try {
       const chosen = await choose();
+      if (!open.current) return;
       if (!(await leaveGame())) return setBusy(null);
       usePlay.getState().start({ ...setup, color, openings: [], guide: 'off', ...chosen }, null, { user: color, line: from });
       navigate('/');

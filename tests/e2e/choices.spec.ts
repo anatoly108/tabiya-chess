@@ -72,7 +72,7 @@ test('keeps the choices back until an exercise is solved, and says how many find
   await page.waitForTimeout(800); // the opponent's move plays first
   await dragMove(page, 'h5f7');
   await expect(page.getByText('Yes, that is it.')).toBeVisible();
-  await expect(page.locator('.finders')).toContainText(/(\d+ of 100 players|Hardly anybody) at your level finds? this move\./);
+  await expect(page.locator('.finders')).toContainText(/(\d+ of 100 players|Hardly anybody) at your level finds? Qxf7#\./);
   // The board goes back to the position the exercise was about.
   await expect(options(page).first()).toContainText('Qxf7#', { timeout: 30_000 });
   await expect.poll(() => pieceOn(page, 'h5')).toBe('white queen');

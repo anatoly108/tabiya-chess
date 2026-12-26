@@ -14,7 +14,8 @@ import { useLibrary } from '../state/library.ts';
 import { navigate } from '../state/router.ts';
 import { useSettings } from '../state/settings.ts';
 import { Link, dayWithin } from '../ui/bits.tsx';
-import { ADVICE, clockAdvice, lessonOf, openingAdvice, stageAdvice, times } from './advice.ts';
+import { times } from '../words.ts';
+import { ADVICE, clockAdvice, lessonOf, openingAdvice, stageAdvice } from './advice.ts';
 import { GameByGame, StageChart, StepChart } from './charts.tsx';
 import { deckId, toAnswer, toFix } from './decks.ts';
 import { AskCoach } from './AskCoach.tsx';
@@ -137,15 +138,21 @@ function ReportPage({ report }: { report: Report }) {
   );
 }
 
-function Numbers({ report: { rating, accuracy, record, games } }: { report: Report }) {
-  const since = dayWithin(games[0]!.playedOn);
+/** "40 up since 3 May". */
+function changeOf({ change, since }: NonNullable<Report['rating']>): string {
+  const day = dayWithin(since);
+  const moved = change ? `${Math.abs(change)} ${change > 0 ? 'up' : 'down'}` : 'No change';
+  return day === 'today' ? `${moved} today` : `${moved} since ${day}`;
+}
+
+function Numbers({ report: { rating, accuracy, record } }: { report: Report }) {
   return (
     <div className="numbers">
       {rating && (
         <div>
-          <span>Rating</span>
+          <span>{rating.speed ? `${capital(rating.speed)} rating` : 'Rating'}</span>
           <strong>{rating.now}</strong>
-          <small>{rating.change ? `${Math.abs(rating.change)} ${rating.change > 0 ? 'up' : 'down'} since ${since}` : `The same as on ${since}`}</small>
+          <small>{changeOf(rating)}</small>
         </div>
       )}
       {accuracy && (
