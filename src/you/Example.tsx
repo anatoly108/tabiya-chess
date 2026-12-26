@@ -1,8 +1,8 @@
 import { useState } from 'react';
 import { fenAfter, sanOf } from '../chess/core.ts';
+import { isTheirs } from '../review/slips.ts';
 import { Link } from '../ui/bits.tsx';
 import { MiniBoard } from '../ui/MiniBoard.tsx';
-import { isTheirs } from './facts.ts';
 import type { Seen } from './report.ts';
 
 /** One moment from a game. Pointing at it plays what the opponent could do, or what would have been better. */

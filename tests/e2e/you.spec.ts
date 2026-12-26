@@ -190,6 +190,7 @@ test('without enough games it says what is missing', async ({ page, app }) => {
   await expect(page.getByText('and there is one so far.')).toBeVisible();
   await page.getByRole('link', { name: 'Your games' }).click();
   await expect(page.getByRole('heading', { name: 'Games', exact: true })).toBeVisible();
-  await page.getByRole('link', { name: 'What they say about you' }).click();
-  await expect(page.getByRole('heading', { name: 'Your chess' })).toBeVisible();
+  // One game says nothing yet, so nothing leads there either.
+  await expect(page.locator('.game-row')).toHaveCount(1);
+  await expect(page.getByRole('link', { name: 'What they say about you' })).toHaveCount(0);
 });

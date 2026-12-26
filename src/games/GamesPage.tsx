@@ -8,6 +8,9 @@ import { useLibrary } from '../state/library.ts';
 import { navigate, useRoute } from '../state/router.ts';
 import { Dialog, Link, Segmented, dayOf, toast } from '../ui/bits.tsx';
 import { LABELS } from '../ui/labels.tsx';
+import { count } from '../words.ts';
+import { FEWEST } from '../you/report.ts';
+import { gamesToRead } from '../you/store.ts';
 import { ChessCom } from './ChessCom.tsx';
 import { FirstGame } from './FirstGame.tsx';
 import { ImportBox } from './ImportBox.tsx';
@@ -40,9 +43,11 @@ export function GamesPage() {
   return (
     <div className="page">
       <header className="page-head">
-        <h1>Games</h1>
-        {games.length > 0 && <p>{games.length} {games.length === 1 ? 'game' : 'games'}, kept on this computer</p>}
-        {games.some((g) => g.side) && <Link to="/you" className="button"><Target aria-hidden /> What they say about you</Link>}
+        <div>
+          <h1>Games</h1>
+          {games.length > 0 && <p>{count(games.length, 'game')}, kept on this computer</p>}
+        </div>
+        {gamesToRead(games).length >= FEWEST && <Link to="/you" className="button"><Target aria-hidden /> What they say about you</Link>}
       </header>
       <ChessCom />
       {loaded && !games.length && !unfinished && <FirstGame />}
@@ -102,7 +107,7 @@ export function GamesPage() {
 
 function Row({ game, onDelete }: { game: GameSummary; onDelete: () => void }) {
   const { current, queue, failed } = useLibrary();
-  const progress = current?.id === game.id ? Math.round((current.done / current.total) * 100) : null;
+  const progress = current?.id === game.id ? Math.round(current.share * 100) : null;
   const { counts } = game;
   const rival = opponentsIn([game])[0]?.name;
   return (

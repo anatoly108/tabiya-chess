@@ -1,3 +1,4 @@
+import { reviewedGame } from '../reviewed.ts';
 import { expect, test, type Page } from './app.ts';
 import { clickMove, dragMove } from './board.ts';
 
@@ -15,11 +16,11 @@ async function addGame(page: Page, name: string, mistakes: Moment[]) {
       },
     })
     .then((r) => r.json())) as { id: string };
-  const review = { version: 1, strength: 9000, positions: [], moves: [], accuracy: { white: 50, black: 50 } };
+  const { review } = reviewedGame('e4', 'white') as { review: object };
   await page.request.put(`/api/games/${id}/review`, {
     headers,
     data: {
-      review, strength: 9000, accuracy: review.accuracy, counts: { missedMates: 1, blunders: 0, misses: 0 },
+      review, strength: 9000, accuracy: { white: 50, black: 50 }, counts: { missedMates: 1, blunders: 0, misses: 0 },
       mistakes: mistakes.map((m) => ({ ...m, best: m.line[0] })),
     },
   });
@@ -86,6 +87,37 @@ test('accepts another checkmate, keeps what is done and leaves out what is too l
   // Playing it again for fun does not bring it back earlier.
   await page.goto('/practice');
   await expect(deck).toContainText('All done for now');
+});
+
+test('shows what is wrong when a page breaks, and the others go on', async ({ page }) => {
+  await page.goto('/practice');
+  await addGame(page, 'learner_broken', [LADDER]);
+  const [{ id }] = (await page.request.get('/api/games').then((r) => r.json())) as [{ id: string }];
+  // An analysis of nothing, which no page can show.
+  await page.request.put(`/api/games/${id}/review`, {
+    headers: { origin: new URL(page.url()).origin },
+    data: { review: { positions: [], moves: [], accuracy: null }, strength: 9000, accuracy: { white: 50, black: 50 }, counts: { missedMates: 0, blunders: 0, misses: 0 }, mistakes: [] },
+  });
+  await page.goto(`/review/${id}?ply=1`);
+  await expect(page.getByRole('alert')).toContainText('Something went wrong here');
+  await page.getByRole('link', { name: 'Practice' }).click();
+  await expect(page.getByRole('heading', { name: 'Practice', exact: true })).toBeVisible();
+});
+
+test('goes on with a deck after a look at the game', async ({ page }) => {
+  await page.goto('/practice');
+  await addGame(page, 'learner_deck', [LADDER, { ...LADDER, ply: 1, fen: '7k/8/8/8/8/8/R7/1R5K w - - 0 1' }]);
+  await page.reload();
+  await page.locator('.deck', { hasText: 'Missed checkmates' }).click();
+  await page.getByRole('button', { name: 'Show me' }).click();
+  await page.getByRole('link', { name: 'See it in the game' }).click();
+  await expect(page).toHaveURL(/\/review\//);
+  await page.goBack();
+  // Solved, as it was left, and the next one is still to come.
+  await expect(page.locator('.exercise h3')).toHaveText(/^The answer is /);
+  await expect(page.locator('.session-dots i').first()).toHaveClass('now');
+  await page.getByRole('button', { name: 'Next' }).click();
+  await expect(page.getByRole('heading', { name: 'White to move' })).toBeVisible();
 });
 
 test('remembers solved patterns and goes back and forth between them', async ({ page }) => {

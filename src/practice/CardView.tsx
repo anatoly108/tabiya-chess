@@ -16,7 +16,7 @@ import { ExerciseStage } from './ExerciseStage.tsx';
 import { patternOf, positionOf, type Card, type EventMoment } from './cards.ts';
 import { mistakeExercise, type Exercise } from './exercise.ts';
 import { puzzleExercise } from './patterns.ts';
-import { useExercise } from './useExercise.ts';
+import { useExercise, type Ended } from './useExercise.ts';
 
 /** One exercise: from the user's own games, about a pattern, or from a tournament. */
 export function CardView({
@@ -26,6 +26,7 @@ export function CardView({
   place,
   last,
   replay,
+  ended,
   onResult,
   onNext,
   onPrevious,
@@ -39,7 +40,9 @@ export function CardView({
   last: boolean;
   /** Done before: playing it again does not change when it comes back. */
   replay: boolean;
-  onResult?: (clean: boolean) => void;
+  /** How it ended the last time, when the user comes back to it. */
+  ended?: Ended | null | undefined;
+  onResult?: (clean: boolean, ended: Ended) => void;
   onNext: () => void;
   onPrevious?: (() => void) | undefined;
 }) {
@@ -78,14 +81,14 @@ export function CardView({
     () => (lead === null ? null : card.from === 'game' ? mistakeExercise(card.mistake, longest, lead) : card.from === 'event' ? momentExercise(card.moment) : puzzleExercise(card.puzzle, card.pattern)),
     [card, lead, longest],
   );
-  const state = useExercise(exercise, (outcome) => {
+  const state = useExercise(exercise, (outcome, _other, how) => {
     const clean = outcome === 'clean';
-    onResult?.(clean);
+    onResult?.(clean, how);
     void finish(card, outcome).catch(() => undefined);
     if (replay) return;
     if (card.from === 'game') void attempt(card.mistake.id, clean).catch(() => undefined);
     else if (card.from === 'pattern') recordPattern(card.pattern, card.puzzle[0], clean);
-  });
+  }, ended);
 
   const over = state?.status === 'solved' || state?.status === 'revealed';
   const start = positionOf(card);

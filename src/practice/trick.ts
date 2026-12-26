@@ -14,7 +14,8 @@ import type { Said } from '../ui/MoveName.tsx';
 export type Trick = { ply: number; said: Said; shapes: Shape[] };
 
 type Moment = { before: Position; after: Position; move: NormalMove; /** Where something is taken later on. */ taken: Set<Square> };
-type Found = { text: string; shapes: Shape[] } | null;
+/** The text goes on after the name of the move: "attacks the king on g8". */
+type Found = { text: string; shapes: Shape[]; /** It says already what the move takes. */ taking?: boolean } | null;
 
 const arrow = (from: Square, to: Square, kind: Shape['kind']): Shape => ({ from: makeSquare(from), to: makeSquare(to), kind });
 const nameOf = (pos: Position, square: Square) => `the ${pos.board.getRole(square)} on ${makeSquare(square)}`;
@@ -44,7 +45,7 @@ const FINDERS: Record<string, (moment: Moment) => Found> = {
     for (const front of attacks(piece, to, occupied).intersect(after.board[opposite(me)])) {
       const behind = attacks(piece, to, occupied.without(front)).diff(attacks(piece, to, occupied)).intersect(after.board[opposite(me)]).first();
       if (behind === undefined || !taken.has(behind) || valueAt(after, front) <= valueAt(after, behind)) continue;
-      return { text: `attacks ${nameOf(after, front)}. It has to step aside, and ${nameOf(after, behind)} behind it can be taken.`, shapes: [arrow(to, behind, 'idea'), arrow(to, front, 'threat')] };
+      return { text: `attacks ${nameOf(after, front)}. When it steps aside, ${nameOf(after, behind)} behind it can be taken.`, shapes: [arrow(to, behind, 'idea'), arrow(to, front, 'threat')] };
     }
     return null;
   },
@@ -97,13 +98,16 @@ const FINDERS: Record<string, (moment: Moment) => Found> = {
     // A piece that would take, if it were allowed to.
     const legal = legalMoves(after);
     const held = now.find((pin) => pin.king && attacks(after.board.get(pin.square)!, pin.square, after.board.occupied).has(to) && !legal.some(({ uci }) => uci.startsWith(makeSquare(pin.square) + makeSquare(to))));
-    if (held) return { text: `is safe there: ${nameOf(after, held.square)} cannot take, because it is pinned to the king by ${nameOf(after, held.by)}.`, shapes: [line(held), arrow(held.square, to, 'quiet')] };
+    if (held) {
+      const safe = !legal.some(({ uci }) => uci.slice(2, 4) === makeSquare(to));
+      return { text: `${safe ? 'is safe there' : 'makes use of a pin'}: ${nameOf(after, held.square)} cannot take, because it is pinned to the king by ${nameOf(after, held.by)}.`, shapes: [line(held), arrow(held.square, to, 'quiet')] };
+    }
     const fresh = now.find((pin) => pin.by === to && pinOn(before, pin.square)?.by !== from);
     if (fresh) return { text: `pins ${nameOf(after, fresh.square)} to ${to_(fresh, after)}. ${fresh.king ? 'It may not step out of the line.' : 'If it moves, that one falls.'}`, shapes: [line(fresh)] };
     // More weight on a piece that cannot run away, or taking it.
     const old = pins(before);
     const took = old.find((pin) => pin.square === to);
-    if (took) return { text: `takes ${nameOf(before, took.square)}, which was pinned to ${to_(took, before)}.`, shapes: [line(took)] };
+    if (took) return { text: `takes ${nameOf(before, took.square)}, which was pinned to ${to_(took, before)}.`, shapes: [line(took)], taking: true };
     const hit = now.find((pin) => attacks(after.board.get(to)!, to, after.board.occupied).has(pin.square) && pin.by !== to);
     if (hit) return { text: `attacks ${nameOf(after, hit.square)}, which cannot move away: it is pinned to ${to_(hit, after)}.`, shapes: [line(hit), arrow(to, hit.square, 'threat')] };
     return null;
@@ -113,7 +117,7 @@ const FINDERS: Record<string, (moment: Moment) => Found> = {
     if (!before.board.has(to)) return null;
     const { guards, sides, attackers } = fightFor(before, to);
     const why = !guards.length ? 'nothing protects it' : valueAt(before, from) < valueAt(before, to) ? `it is worth more than the ${before.board.getRole(from)}` : sides.against > sides.for ? 'it is attacked more often than it is protected' : null;
-    return why ? { text: `takes ${nameOf(before, to)}: ${why}.`, shapes: attackers.map((square) => arrow(square, to, square === from ? 'best' : 'quiet')) } : null;
+    return why ? { text: `takes ${nameOf(before, to)}: ${why}.`, shapes: attackers.map((square) => arrow(square, to, square === from ? 'best' : 'quiet')), taking: true } : null;
   },
 };
 
@@ -133,7 +137,10 @@ export function trickIn(pattern: string, fen: string, solution: readonly string[
   }
   for (const moment of moments) {
     const found = find(moment);
-    if (found) return { ply: moment.ply, shapes: found.shapes, said: [{ fen: fenOf(moment.before), uci: solution[moment.ply]!, kind: 'best', shapes: found.shapes }, ` ${found.text}`] };
+    if (!found) continue;
+    const { ply, before, move } = moment;
+    const takes = before.board.has(move.to) && !found.taking ? ` takes ${nameOf(before, move.to)} and` : '';
+    return { ply, shapes: found.shapes, said: [{ fen: fenOf(before), uci: solution[ply]!, kind: 'best', shapes: found.shapes }, `${takes} ${found.text}`] };
   }
   return null;
 }

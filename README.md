@@ -23,10 +23,13 @@ The app opens at <http://127.0.0.1:4640>. Another port: `PORT=5000 npm start`.
   its style and a clock. *Show me* explains each move of the line, *Test me* asks for it from
   memory, *Just play* leaves you alone. Move by clicking or dragging. Blunder alarm, hints, a
   take back, premoves.
+- **Words that show themselves.** Point at a move, a piece or a square in any text and the board
+  shows it. *Play it* plays a whole line, one move a second, with a count of what has been won.
 - **Look.** Six ways to see a position, during a game, in a review and after an exercise: every
   check and capture, what they threaten, pieces that are not protected, who controls which squares,
   what the last move changed, and how safe the kings are. Point at any piece or square to read
-  what it does. After a checkmate, *Why is it checkmate?* shows it on the board.
+  what it does; a click keeps it there. Where pieces can be traded, the trade plays itself. After a
+  checkmate, *Why is it checkmate?* shows it on the board.
 - **Parallel games.** Copy the position at any point and try something else, against the bot or
   moving both sides. The original waits, unchanged. Make as many as you like.
 - **Games that wait for you.** *New game* starts another one at any time. The game you leave is
@@ -39,6 +42,7 @@ The app opens at <http://127.0.0.1:4640>. Another port: `PORT=5000 npm start`.
   learned from millions of games by people. *Play on* in a review does the same from any position.
 - **Review.** Paste a PGN anywhere in the app (Cmd+V), or drop files. Stockfish finds missed
   checkmates, blunders and missed chances. You get to find the better move before you see it.
+  At the end stand the pictures to take with you and the one question that would have helped most.
   A quick look comes first, then a longer one in the background (Settings, Analysis).
 - **Choices.** In a review and in every famous game: the moves people play in this position, as
   arrows on the board. The thicker the arrow, the more people play it; green is good, red is bad.
@@ -55,11 +59,13 @@ The app opens at <http://127.0.0.1:4640>. Another port: `PORT=5000 npm start`.
   *Done before* keeps every exercise you finished, to replay as often as you like.
 - **Openings by heart.** Fifty-three lines for both sides, with a reason for every move. See a line
   once, play it from memory, and it comes back a little before you would forget it. At the end of
-  each line: how to go on from there, where your own games left it, and *Play on from here*.
+  each line: how to go on from there, the typical mistake, played out on the board, where your own
+  games left it, and *Play on from here*.
 - **See the board.** Short rounds that train the eye, on positions from your own games: click every
-  piece you can take, spot what is in danger, say whether a square is safe, find every check, bring
-  a knight past everything that could take it, and find squares by name against the clock. Every
-  click is answered at once with the reason, and with what happened in the game.
+  piece you can take, spot what is in danger, say whether a square is safe and whether something
+  that looks free is bait, find every check, bring a knight past everything that could take it, and
+  find squares by name against the clock. Every click is answered at once with the reason, and with
+  what happened in the game.
 - **Learn.** Thirty famous games, told for beginners: watch them, or sit in the winner's chair and
   find the moves, or go from one beautiful move to the next. Twenty-two checkmates to know by
   sight, each with a bare example and forty positions from real games. Five endgames that beginners

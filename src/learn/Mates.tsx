@@ -1,6 +1,6 @@
 import { ArrowRight, Check, Dumbbell, Lightbulb } from 'lucide-react';
 import { useEffect, useMemo, useState } from 'react';
-import { turnOf } from '../chess/core.ts';
+import { fenAfter, turnOf } from '../chess/core.ts';
 import { MATES, MATE_GROUPS, type MatePattern } from '../data/mates.ts';
 import type { Exercise } from '../practice/exercise.ts';
 import { ExerciseStage } from '../practice/ExerciseStage.tsx';
@@ -49,13 +49,14 @@ export function MatesPage() {
 /** The bare pattern, one move before the end. */
 export function MateTile({ mate }: { mate: MatePattern }) {
   const { fen, solution, id } = mate;
+  const before = useMemo(() => fenAfter(fen, solution.slice(0, -1)), [fen, solution]);
   const [played, setPlayed] = useState(false);
   const seen = useSettings((s) => s.lessons[`mate:${id}`]);
   const solved = useSettings((s) => s.patterns[id]?.solved.length ?? 0);
   const total = useCounts()[id];
   return (
     <Link to={`/learn/mates/${id}`} className="tile" onPointing={setPlayed}>
-      <MiniBoard fen={fen} orientation={turnOf(fen)} move={solution[0]} played={played} />
+      <MiniBoard fen={before} orientation={turnOf(fen)} move={solution.at(-1)} played={played} />
       <span>
         <strong>{mate.name}</strong>
         <small className="tile-about">{mate.idea}</small>

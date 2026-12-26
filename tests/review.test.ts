@@ -43,7 +43,9 @@ describe('game review', { timeout: 60_000 }, () => {
     expect(countsFor(line, review, 'white')).toMatchObject({ missedMates: 1 });
     expect(mistakesFor(line, review, 'white')[0]).toMatchObject({ kind: 'missed-mate', mateIn: 1, best: 'h5f7', ply: 6 });
     expect(mistakesFor(line, review, null)).toEqual([]);
-    expect(progress.at(-1)).toBeGreaterThanOrEqual(line.plies.length + 1);
+    // The bar only ever grows, and it ends full.
+    expect(progress).toEqual([...progress].sort((a, b) => a - b));
+    expect(progress.at(-1)).toBe(1);
     expect(review.accuracy.black).toBeLessThan(80);
   });
 

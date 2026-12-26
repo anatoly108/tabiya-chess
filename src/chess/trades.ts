@@ -92,6 +92,34 @@ export function priceOf(pos: Position, square: Square, side: Color): number | nu
   return best;
 }
 
+/**
+ * The captures on one square one after the other, as both sides would play them: the cheapest piece
+ * first, and nobody goes on at a loss. The side to move begins, whatever comes of it, with `first`
+ * if that is known.
+ */
+export function tradeOn(pos: Position, square: Square, first?: NormalMove): NormalMove[] {
+  const at = pos.clone();
+  const out: NormalMove[] = [];
+  if (first) {
+    at.play(first);
+    out.push(first);
+  }
+  for (;;) {
+    const side = at.turn;
+    const target = at.board.get(square);
+    if (!target || target.color === side || target.role === 'king') return out;
+    const price = priceOf(at, square, side);
+    if (price === null || (out.length > 0 && price < 0)) return out;
+    const by = takers(at, square, side)
+      .map((from) => ({ from, comes: VALUE[target.role] - swap(at, square, opposite(side), VALUE[at.board.getRole(from)!], at.board.occupied.without(from).with(square)) }))
+      .filter(({ comes }) => comes === price)
+      .reduce((a, b) => (VALUE[at.board.getRole(b.from)!] < VALUE[at.board.getRole(a.from)!] ? b : a));
+    const move = crown(at, by.from, square);
+    out.push(move);
+    at.play(move);
+  }
+}
+
 // ---- The whole board ---------------------------------------------------------------------------
 
 export type Take = { move: NormalMove; /** What it takes at once, a promotion included. */ worth: number };
@@ -197,6 +225,39 @@ export function afterTake(pos: Position, { move, worth }: Take): number {
   next.play(move);
   return worth - settle(next, -MATED - 1, MATED + 1, FAR, { nodes: ENOUGH });
 }
+
+/**
+ * The check that spoils a capture the most, and what the capture comes to after it. That is how a
+ * piece that looks free most often bites back: the king has to move, and something else falls.
+ * `line` is the check, the best way out, and what is taken then. Null when no check does more harm
+ * than going on taking does.
+ */
+export function checkAfter(pos: Position, take: Take): { comes: number; line: NormalMove[] } | null {
+  const next = pos.clone();
+  next.play(take.move);
+  let least = afterTake(pos, take);
+  let found: { check: NormalMove; after: Position } | null = null;
+  const ctx = next.ctx();
+  for (const from of next.board[next.turn])
+    for (const to of next.dests(from, ctx)) {
+      const check = crown(next, from, to);
+      const after = next.clone();
+      after.play(check);
+      if (!after.isCheck()) continue;
+      const comes = take.worth - worthOf(next, check) + settled(after);
+      if (comes < least) [least, found] = [comes, { check, after }];
+    }
+  if (!found) return null;
+  const { check, after } = found;
+  const out = bestTake(after)?.move;
+  if (!out) return { comes: least, line: [check] };
+  after.play(out);
+  const last = (clearestTake(after) ?? bestTake(after))?.move;
+  return { comes: least, line: [check, out, ...(last ? [last] : [])] };
+}
+
+/** What a capture comes to when the other side may go on taking or give a check first. */
+export const afterChecks = (pos: Position, take: Take): number => checkAfter(pos, take)?.comes ?? afterTake(pos, take);
 
 /** What the side to move gets by going on taking, or 0 when it is best to leave things as they are. */
 export const settled = (pos: Position): number => settle(pos, -MATED - 1, MATED + 1, FAR, { nodes: ENOUGH });

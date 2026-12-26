@@ -1,10 +1,11 @@
 import { RotateCcw, Swords } from 'lucide-react';
 import { Fragment } from 'react';
 import { turnOf } from '../chess/core.ts';
-import { extend, fenAt, moveLabel, newLine } from '../chess/game.ts';
+import { fenAt, moveLabel } from '../chess/game.ts';
 import { MoveName, Say } from '../ui/MoveName.tsx';
 import type { Walk } from '../ui/useWalk.ts';
 import { finished } from './analyse.ts';
+import { movesOf, playIt } from './explain.ts';
 import { describeScore } from './score.ts';
 import type { LiveScore } from './useLiveScore.ts';
 
@@ -29,8 +30,7 @@ export function VariationCard({ walk, live, onBack, onPlayOn }: { walk: Walk; li
         <p className="hint">
           {live.line.length ? (
             <>
-              Stockfish would go on with{' '}
-              <Say said={extend(newLine(fen), live.line.slice(0, 3)).plies.flatMap((p, i, all) => [i ? ' ' : '', { fen: all[i - 1]?.fen ?? fen, uci: p.uci }])} />.
+              Stockfish would go on with <Say said={[...movesOf(fen, live.line, 3, 'idea'), '.', ...playIt(fen, live.line.slice(0, 5), 'idea')]} />
             </>
           ) : (
             `${describeScore(live.score)}. The game would end here.`

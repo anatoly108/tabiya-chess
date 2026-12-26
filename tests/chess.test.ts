@@ -92,6 +92,18 @@ describe('PGN', () => {
     expect(games[0]!.problem).toContain('Ke3');
   });
 
+  it('works out the result when the moves end the game', () => {
+    const result = (text: string) => {
+      const { result, pgn } = importPgn(text).games[0]!;
+      return [result, /\[Result "([^"]+)"\]/.exec(pgn)?.[1]];
+    };
+    expect(result('1. f3 e5 2. g4 Qh4#')).toEqual(['0-1', '0-1']);
+    expect(result('[White "a"]\n[Black "b"]\n[Result "*"]\n\n1. e4 e5 2. Bc4 Nc6 3. Qh5 Nf6 4. Qxf7# *')).toEqual(['1-0', '1-0']);
+    // What the players wrote down comes first: somebody may have run out of time.
+    expect(result('[Result "1-0"]\n\n1. e4 e5 1-0')).toEqual(['1-0', '1-0']);
+    expect(result('1. e4 e5')[0]).toBe('*');
+  });
+
   it('refuses variants and empty text politely', () => {
     expect(importPgn('   ').games).toEqual([]);
     expect(importPgn('hello there').games).toEqual([]);

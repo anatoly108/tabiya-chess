@@ -8,14 +8,16 @@ import { answerTo, moveFacts } from '../chess/tactics.ts';
 import { classicLine, loadClassics } from '../learn/classics.ts';
 import { Rows, usePicture, usePointAt } from '../look/LookCard.tsx';
 import { comesTo, pointAt, type Mark, type Picture, type Row } from '../look/pictures.ts';
+import type { Review } from '../review/analyse.ts';
+import { leadOf } from '../review/score.ts';
 import { api } from '../state/api.ts';
 import { useLibrary } from '../state/library.ts';
 import { useSettings } from '../state/settings.ts';
 import { Board, type BoardProps, type Shape } from '../ui/Board.tsx';
 import { Link, Segmented, Switch, useKeys } from '../ui/bits.tsx';
-import { MoveName, Say, Spot, usePointed } from '../ui/MoveName.tsx';
+import { MoveName, Say, Spot, playOnce, usePointed } from '../ui/MoveName.tsx';
 import { play, soundFor } from '../ui/sound.ts';
-import { DRILLS, ROUNDS, attacked, covers, deal, hop, inTheGame, pieceOn, reason, shuffled, stepsOf, type Drill, type DrillId, type Kind, type Round, type Source } from './vision.ts';
+import { DRILLS, ROUNDS, attacked, covers, deal, hop, inTheGame, pieceOn, reason, shuffled, stepsOf, takeOrLeave, type Drill, type DrillId, type Kind, type Round, type Source } from './vision.ts';
 
 /** Seeing the board: ten quick rounds of one question, or as many squares as fit into half a minute. */
 export function VisionPage({ id }: { id: string | null }) {
@@ -37,32 +39,42 @@ async function loadSources(games: GameSummary[]): Promise<Source[]> {
   const own = shuffled(games.filter((g) => g.side), Math.random).slice(0, GAMES);
   const sources = await Promise.all(
     own.map(async ({ id, side, white, black }): Promise<Source[]> => {
-      const line = importPgn((await api.game(id).catch(() => null))?.pgn ?? '').games[0]?.line;
-      return line ? [{ line, side: side!, game: { id, opponent: side === 'white' ? black : white } }] : [];
+      const game = await api.game(id).catch(() => null);
+      const line = importPgn(game?.pgn ?? '').games[0]?.line;
+      const known = (game?.review as Review | null)?.positions.map(({ score, line: [best] }) => ({ best, lead: leadOf(score, side!) }));
+      return line ? [{ line, side: side!, game: { id, opponent: side === 'white' ? black : white }, known }] : [];
     }),
   );
   const famous = own.length < FEW ? shuffled(await loadClassics(), Math.random).map((classic): Source => ({ line: classicLine(classic), side: classic.hero })) : [];
   return [...sources.flat(), ...famous];
 }
 
+/** A series that was left in the middle, for when the user comes back from a look at the game. */
+let left: { id: DrillId; rounds: Round[]; results: boolean[]; again: boolean } | null = null;
+
 function Series({ drill, id }: { drill: Drill; id: Exclude<DrillId, 'square'> }) {
   const loaded = useLibrary((s) => s.loaded);
   const recordLesson = useSettings((s) => s.recordLesson);
   const best = useSettings((s) => s.lessons[`see:${id}`]);
-  const [rounds, setRounds] = useState<Round[] | null>(null);
+  const [begun] = useState(left?.id === id ? left : null);
+  const [rounds, setRounds] = useState(begun?.rounds ?? null);
   const [series, setSeries] = useState(0);
-  const [index, setIndex] = useState(0);
-  const [results, setResults] = useState<boolean[]>([]);
+  const [index, setIndex] = useState(begun?.results.length ?? 0);
+  const [results, setResults] = useState(begun?.results ?? []);
   /** The rounds that went wrong, once more. That is not a new result. */
-  const [again, setAgain] = useState(false);
+  const [again, setAgain] = useState(begun?.again ?? false);
 
   useEffect(() => {
-    if (!loaded) return;
+    left = rounds && index < rounds.length ? { id, rounds, results, again } : null;
+  }, [id, rounds, index, results, again]);
+  useEffect(() => {
+    if (!loaded || rounds) return;
     let live = true;
     void loadSources(id === 'knight' ? [] : useLibrary.getState().games).then((sources) => live && setRounds(deal(id, sources, Math.random)));
     return () => {
       live = false;
     };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [id, loaded, series]);
 
   if (!rounds) return <div className="page" aria-busy="true" />;
@@ -99,11 +111,11 @@ function Series({ drill, id }: { drill: Drill; id: Exclude<DrillId, 'square'> })
       </div>
     ),
     last: index + 1 === rounds.length,
-    onResult: (won) => setResults([...results, won]),
-    onNext: () => {
-      if (index + 1 === rounds.length && !again) recordLesson(`see:${id}`, right, Math.max(ROUNDS, rounds.length));
-      setIndex(index + 1);
+    onResult: (won) => {
+      setResults([...results, won]);
+      if (index + 1 === rounds.length && !again) recordLesson(`see:${id}`, right + Number(won), Math.max(ROUNDS, rounds.length));
     },
+    onNext: () => setIndex(index + 1),
   };
   const key = `${series} ${again} ${index}`;
   switch (round.kind) {
@@ -111,6 +123,8 @@ function Series({ drill, id }: { drill: Drill; id: Exclude<DrillId, 'square'> })
       return <PickRound key={key} round={round} frame={frame} />;
     case 'judge':
       return <JudgeRound key={key} round={round} frame={frame} />;
+    case 'bait':
+      return <BaitRound key={key} round={round} frame={frame} />;
     case 'moves':
       return <MovesRound key={key} round={round} frame={frame} />;
     case 'route':
@@ -210,7 +224,7 @@ function Explained({ fen, side, rows, marks }: { fen: string; side: Color; rows:
   return (
     <div className="card look">
       <div className="look-text"><Rows picture={pointed ?? { title: null, rows }} /></div>
-      <p className="hint">Point at any piece on the board to see who attacks it and who protects it.</p>
+      <p className="hint">Point at any piece on the board to see who attacks it and who protects it. A click keeps it here.</p>
     </div>
   );
 }
@@ -254,7 +268,8 @@ function PickRound({ round, frame }: RoundProps<'pick'>) {
     if (missed.length || !answer.length) play(right ? 'right' : 'wrong');
     frame.onResult(right);
   };
-  useEnter(over ? null : finish);
+  // That there is nothing has to be said with a click. One press of the key too many would say it by accident.
+  useEnter(over || !clicked.length ? null : finish);
 
   const tone: Mark = theirs ? 'chance' : 'danger';
   const marks = useMemo(
@@ -366,6 +381,60 @@ function JudgeRound({ round, frame }: RoundProps<'judge'>) {
   );
 }
 
+/** A piece that looks free: take it, or not? What they answer is played on the board. */
+function BaitRound({ round, frame }: RoundProps<'bait'>) {
+  const { fen, side, square, free, line } = round;
+  const lead = useLead(round);
+  const [took, setTook] = useState<boolean | null>(null);
+  const over = took !== null;
+  const right = took === free;
+  const answer = (take: boolean) => {
+    if (!lead.ready || over) return;
+    setTook(take);
+    play(take === free ? 'right' : 'wrong');
+    frame.onResult(take === free);
+  };
+  useKeys((event) => {
+    if (event.key === 'ArrowLeft') answer(true);
+    if (event.key === 'ArrowRight') answer(false);
+  });
+  useEffect(() => {
+    if (!over || matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+    let end: (() => void) | undefined;
+    const timer = setTimeout(() => (end = playOnce({ text: '', fen, line, kind: free ? 'best' : 'played', answers: 'threat', counts: side })), 700);
+    return () => {
+      clearTimeout(timer);
+      end?.();
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [over]);
+  const marks = useMemo((): Pick<Picture, 'squares' | 'shapes'> => ({ squares: { [square]: over ? (free ? 'chance' : 'danger') : 'goal' }, shapes: [] }), [square, over, free]);
+  const it = `${pieceOn(fen, square)!.role} on ${square}`;
+  return (
+    <Stage {...frame} side={side} board={{ fen: lead.fen, lastMove: over ? null : lead.lastMove }}>
+      {over ? (
+        <>
+          <Ending right={right} round={round} frame={frame} title={free ? (right ? 'Right, take it.' : 'You could take it.') : right ? 'Right, leave it.' : 'Better leave it.'}>
+            {!free && <p>Before you take something, look at every check they have, and at what of yours is in danger.</p>}
+          </Ending>
+          <Explained fen={fen} side={side} marks={marks} rows={takeOrLeave({ fen, side, square, free, line }).map((said, i): Row => ({ tone: i ? 'risk' : free ? 'chance' : 'blocked', said }))} />
+        </>
+      ) : (
+        <Asking fen={fen} marks={marks}>
+          <div className="task">
+            <p><Spot spot={{ text: `The ${it}`, squares: [square] }} /> looks free. Would you take it? Think of what they would answer.</p>
+            <From round={round} />
+          </div>
+          <div className="row">
+            <button className="button" title="Left arrow key" onClick={() => answer(true)} disabled={!lead.ready}>Take it</button>
+            <button className="button" title="Right arrow key" onClick={() => answer(false)} disabled={!lead.ready}>Leave it</button>
+          </div>
+        </Asking>
+      )}
+    </Stage>
+  );
+}
+
 /** Play every check. The pieces go back by themselves. */
 function MovesRound({ round, frame }: RoundProps<'moves'>) {
   const { fen, side, answer } = round;
@@ -401,7 +470,7 @@ function MovesRound({ round, frame }: RoundProps<'moves'>) {
     if (missed.length) play('wrong');
     frame.onResult(right);
   };
-  useEnter(over ? null : finish);
+  useEnter(over || !tried.length ? null : finish);
 
   const arrows = (list: string[], kind: Shape['kind']): Shape[] => list.map((uci) => ({ from: uci.slice(0, 2), to: uci.slice(2, 4), kind }));
   const shapes = shown || !lead.ready ? [] : [...arrows(found, 'best'), ...(over ? arrows(missed, 'idea') : [])];

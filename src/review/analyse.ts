@@ -5,8 +5,8 @@ import { moveFacts } from '../chess/tactics.ts';
 import { exchange } from '../chess/trades.ts';
 import type { EnginePool } from '../engine/pool.ts';
 import { parseSquare } from 'chessops/util';
-import { overlookedAt } from './explain.ts';
-import { mateFor, toWhite, winChance, type Score } from './score.ts';
+import { overlookedAt, type Overlooked } from './explain.ts';
+import { mateFor, toWhite, walksInto, winChance, type Score } from './score.ts';
 
 export type PositionEval = {
   score: Score;
@@ -37,7 +37,7 @@ export type MoveReview = {
   after: number;
   /** There was a forced mate in this many moves, and the move played was slower or let it go. */
   missedMate: number | null;
-  /** The move lets the opponent force mate in this many moves. */
+  /** The move lets the opponent force mate in this many moves, which they could not before, or not nearly as fast. */
   allowedMate: number | null;
 };
 
@@ -50,6 +50,9 @@ export type Review = {
   accuracy: { white: number; black: number };
 };
 
+/** To be raised whenever moves are judged differently, so that stored games get their verdicts again. */
+export const RULES = 2;
+
 export const MATE_HORIZON = 5;
 const QUICK_MATE = 3;
 
@@ -59,6 +62,8 @@ const NODES: Record<Depth, { scan: number; confirm: number }> = {
   normal: { scan: 700_000, confirm: 3_000_000 },
   deep: { scan: 2_500_000, confirm: 10_000_000 },
 };
+/** How much of the time the first pass takes, as a rule. About a third of the positions get the second one. */
+const FIRST_PASS = 0.4;
 /** Positions looked at for every move, in thousands: tells whether another analysis would see more. */
 export const strengthOf = (depth: Depth) => NODES[depth].scan / 1000;
 
@@ -78,6 +83,19 @@ function isSacrifice(fen: string, uci: string): boolean {
   if (facts.risky < 2) return false;
   // Moving a piece that was already lost anyway is not a sacrifice.
   return exchange(pos, parseSquare(facts.from)!, opposite(pos.turn)) < 2;
+}
+
+/**
+ * The verdict on a move that leaves the chances nearly as they were. Far ahead or far behind they
+ * hardly move at all, but walking into a short mate or leaving a piece to be taken is still a mistake.
+ */
+export function smallVerdict(best: Score, made: Score, side: Color, more: Overlooked | null): Label {
+  const loss = winChance(best, side) - winChance(made, side);
+  const mate = walksInto(best, made, side);
+  const tooSoon = mate !== null && mate <= QUICK_MATE && (mateFor(best, opposite(side)) ?? Infinity) > 2;
+  if (tooSoon || (more?.lost && more.plain)) return 'mistake';
+  if (loss >= 5 || mate !== null || more?.lost || more?.plain) return 'inaccuracy';
+  return more || loss >= 2 ? 'good' : 'excellent';
 }
 
 function judge(
@@ -105,9 +123,7 @@ function judge(
     if (hasMate === null && hadMate <= MATE_HORIZON) missedMate = hadMate;
     else if (hasMate !== null && hadMate <= QUICK_MATE && hasMate > hadMate - 1) missedMate = hadMate;
   }
-  const faces = mateFor(next.score, opposite(side));
-  const allowedMate =
-    faces !== null && mateFor(here.score, opposite(side)) === null && !isBest ? faces : null;
+  const allowedMate = isBest ? null : walksInto(here.score, next.score, side);
 
   const base = { before, after, missedMate, allowedMate };
   const label = ((): Label => {
@@ -119,9 +135,6 @@ function judge(
       if (gifted && before >= 60 && after >= 45) return 'missed-chance';
       return loss >= 20 || (allowedMate !== null && before > 10) ? 'blunder' : 'mistake';
     }
-    // Already losing, so the numbers hardly move, but walking into a short mate is still a mistake.
-    if (allowedMate !== null && allowedMate <= QUICK_MATE && !isBest) return 'mistake';
-    if (loss >= 5 || allowedMate !== null) return 'inaccuracy';
     if (isBest) {
       const other = here.second ? winChance(here.second, side) : before;
       const useful = after >= 45 && other < 95;
@@ -131,9 +144,7 @@ function judge(
       if (useful && before - other >= 15 && !(facts?.capture && facts.gain > 0)) return 'great';
       return 'best';
     }
-    // Far ahead or far behind, the numbers hardly notice a piece.
-    const more = overlookedAt(line, positions, ply);
-    return more ? (more.lost ? 'inaccuracy' : 'good') : loss < 2 ? 'excellent' : 'good';
+    return smallVerdict(here.score, next.score, side, overlookedAt(line, positions, ply));
   })();
   return { label, ...base };
 }
@@ -194,7 +205,8 @@ export async function analyseGame(
     book: Book | null;
     depth?: Depth;
     signal?: AbortSignal;
-    onProgress?: (done: number, total: number) => void;
+    /** Told how much of it is done, from 0 to 1. */
+    onProgress?: (share: number) => void;
   },
 ): Promise<Review> {
   const { signal, onProgress } = options;
@@ -202,9 +214,6 @@ export async function analyseGame(
   const nodes = NODES[depth];
   const count = line.plies.length + 1;
   const ucis = line.plies.map((p) => p.uci);
-  let done = 0;
-  // The second pass is not known yet; assume a quarter of the game needs another look.
-  let total = Math.ceil(count * 1.25);
 
   const evaluate = async (ply: number, limit: number): Promise<PositionEval> => {
     const fen = fenAt(line, ply);
@@ -226,13 +235,19 @@ export async function analyseGame(
       second: second ? toWhite(second.score, turn) : null,
     };
   };
-  const step = async (ply: number, limit: number) => {
-    const result = await evaluate(ply, limit);
-    onProgress?.(++done, total);
-    return result;
+  /** Looks at some positions, which takes the bar from one share of the way to another. */
+  const pass = (plies: readonly number[], limit: number, from: number, to: number) => {
+    let done = 0;
+    return Promise.all(
+      plies.map(async (ply) => {
+        const result = await evaluate(ply, limit);
+        onProgress?.(from + ((to - from) * ++done) / plies.length);
+        return result;
+      }),
+    );
   };
 
-  const positions = await Promise.all(Array.from({ length: count }, (_, ply) => step(ply, nodes.scan)));
+  const positions = await pass([...Array(count).keys()], nodes.scan, 0, FIRST_PASS);
 
   const doubtful = new Set<number>();
   judgeGame(line, positions, null).moves.forEach((move, ply) => {
@@ -242,13 +257,9 @@ export async function analyseGame(
       doubtful.add(ply + 1);
     }
   });
-  total = count + doubtful.size;
-  await Promise.all(
-    [...doubtful].map(async (ply) => {
-      positions[ply] = await step(ply, nodes.confirm);
-    }),
-  );
-  onProgress?.(total, total);
+  const again = [...doubtful];
+  (await pass(again, nodes.confirm, FIRST_PASS, 1)).forEach((position, i) => (positions[again[i]!] = position));
+  onProgress?.(1);
   return { ...judgeGame(line, positions, options.book), strength: strengthOf(depth) };
 }
 

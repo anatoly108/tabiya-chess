@@ -1,5 +1,6 @@
 import type { EngineScore } from '../engine/uci.ts';
 import type { Color } from '../../shared/types.ts';
+import { COLOR_NAME, opposite } from '../chess/core.ts';
 
 /** An evaluation from White's side. `mate: 0` never appears; finished games carry `over`. */
 export type Score = { cp: number } | { mate: number } | { over: Color | 'draw' };
@@ -37,6 +38,15 @@ export function mateFor(score: Score, side: Color): number | null {
   return n > 0 ? n : null;
 }
 
+/**
+ * In how many moves a move of `side` lets the other side give checkmate, when that is its own fault:
+ * there was no forced mate before, or there was a longer one and now it comes at once.
+ */
+export function walksInto(best: Score, made: Score, side: Color): number | null {
+  const [already, now] = [best, made].map((score) => mateFor(score, opposite(side)));
+  return now === 1 ? (already === 1 ? null : now) : already === null ? now! : null;
+}
+
 export function formatScore(score: Score): string {
   if ('over' in score) return score.over === 'draw' ? '½' : score.over === 'white' ? '1-0' : '0-1';
   if ('mate' in score) return `${score.mate < 0 ? '-' : ''}M${Math.abs(score.mate)}`;
@@ -71,5 +81,6 @@ export function compared(tried: Score, best: Score): string {
 export function turnaround(before: Score, after: Score, side: Color): string {
   const [was, now] = [standing(before, 'was'), standing(after, 'is')];
   if (describeScore(before) !== describeScore(after)) return `Before this move ${was}. Now ${now}.`;
+  if (describeScore(before) === 'Equal') return `The game is still about level, but now it is a little better for ${COLOR_NAME[opposite(side)]}.`;
   return winChance(before, side) > 50 ? 'It gives away part of the advantage.' : 'It makes a difficult position worse.';
 }

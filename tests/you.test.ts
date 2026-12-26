@@ -3,7 +3,8 @@ import type { StoredGame } from '../shared/types.ts';
 import { sanLine, sanOf } from '../src/chess/core.ts';
 import { ADVICE, HABIT_NAMES, clockAdvice, lessonOf, openingAdvice, stageAdvice } from '../src/you/advice.ts';
 import { addressOf, momentAt, notesOn, questionsOn, readPointers } from '../src/you/coach.ts';
-import { CAUSES, readGame, type CauseId } from '../src/you/facts.ts';
+import { CAUSES, type CauseId } from '../src/review/slips.ts';
+import { readGame } from '../src/you/facts.ts';
 import { examplesOf, familyOf, reportOf } from '../src/you/report.ts';
 import { MISTAKES, reviewedGame } from './reviewed.ts';
 

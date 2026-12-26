@@ -1,7 +1,7 @@
 import {
   ArrowLeft, ArrowLeftRight, ArrowRight, Check, Copy, Download, MessageCircleQuestion, Swords, Target, X,
 } from 'lucide-react';
-import { useEffect, useMemo, useState } from 'react';
+import { Fragment, useEffect, useMemo, useState } from 'react';
 import type { Color, Mistake, StoredGame } from '../../shared/types.ts';
 import { COLOR_NAME, inWords, opposite, turnOf } from '../chess/core.ts';
 import { clockAt, epds, fenAt, lastMoveAt, moveLabel, type GameLine } from '../chess/game.ts';
@@ -35,6 +35,7 @@ import { TRIED, talkAbout, useWalk } from '../ui/useWalk.ts';
 import { count } from '../words.ts';
 import { finished, type Label, type Review } from './analyse.ts';
 import { Choices } from './Choices.tsx';
+import { Closing } from './Closing.tsx';
 import { explain } from './explain.ts';
 import type { Score } from './score.ts';
 import { habitsFor, kindOf, labelCounts } from './summary.ts';
@@ -122,6 +123,8 @@ function ReviewBoard({ game, line }: { game: StoredGame; line: GameLine }) {
     return () => clearTimeout(timer);
   }, [place, search, game.id]);
   const [trying, setTrying] = useState<number | null>(null);
+  /** The last moment has been gone through. */
+  const [closing, setClosing] = useState(false);
   const [tab, setTab] = useState<Tab>('moments');
   const [autoAsk, setAutoAsk] = useState(false);
   const [flipped, setFlipped] = useState(false);
@@ -186,6 +189,7 @@ function ReviewBoard({ game, line }: { game: StoredGame; line: GameLine }) {
   /** Back to looking at the position, whatever was open. */
   const settle = () => {
     setTrying(null);
+    setClosing(false);
     setShowBest(false);
     setAutoAsk(false);
   };
@@ -215,13 +219,20 @@ function ReviewBoard({ game, line }: { game: StoredGame; line: GameLine }) {
     const target = direction === 1 ? errors.find((p) => p > here) : errors.findLast((p) => p < here);
     if (target !== undefined) goMain(target + 1);
   };
+  /** The position before a mistake, to do better. On a phone the board is further up. */
+  const tryAt = (at: number) => {
+    goMain(at + 1);
+    setTrying(at);
+    document.querySelector('.board')?.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+  };
   const over = attempt?.status === 'solved' || attempt?.status === 'revealed';
+  const ended = closing && !attempt && !variation;
   const nextError = trying === null ? undefined : errors.find((p) => p > trying);
   const next = () => {
-    if (nextError === undefined) return goMain(trying! + 1);
     setTab('moments');
-    goMain(nextError + 1);
-    setTrying(nextError);
+    if (nextError !== undefined) return tryAt(nextError);
+    goMain(trying! + 1);
+    setClosing(true);
   };
   useKeys((event) => {
     const keys: Record<string, () => void> = {
@@ -375,20 +386,20 @@ function ReviewBoard({ game, line }: { game: StoredGame; line: GameLine }) {
             onAsk={why}
             after={
               <button className="button primary" onClick={next}>
-                {nextError === undefined ? <><Check aria-hidden /> Done</> : <>Next moment <ArrowRight aria-hidden /></>}
+                {nextError === undefined ? <><Check aria-hidden /> That was the last one</> : <>Next moment <ArrowRight aria-hidden /></>}
               </button>
             }
           />
-        ) : variation ? (
+        ) : ended ? null : variation ? (
           <VariationCard walk={walk} live={live} onBack={() => goMain(variation.base)} onPlayOn={() => setPlayingOn(true)} />
         ) : move && lastPly ? (
           <div className={`card verdict-card${isError(move.label) ? ' error' : ''}`} style={{ '--tone': LABELS[move.label].tone } as React.CSSProperties}>
             <h3><Glyph label={move.label} /> <MoveName move={{ fen: fenAt(line, ply - 1), uci: lastPly.uci, kind: isError(move.label) ? 'played' : 'best' }}>{moveLabel(line, ply - 1)}{lastPly.san}</MoveName> <span><Term id={`label-${move.label}`}>{LABELS[move.label].name}</Term></span></h3>
-            {said.length > 0 && <p><Say said={said} /></p>}
+            {said.length > 0 && <p className="explained"><Say said={said} /></p>}
             <div className="row">
               {isError(move.label) && (
                 <>
-                  <button className="button" onClick={() => setTrying(ply - 1)}><Target aria-hidden /> Try it yourself</button>
+                  <button className="button" onClick={() => tryAt(ply - 1)}><Target aria-hidden /> Try it yourself</button>
                   <button className="button" aria-pressed={showBest} onClick={() => setShowBest(!showBest)}>{showBest ? 'Hide' : 'Show best'}</button>
                 </>
               )}
@@ -398,7 +409,7 @@ function ReviewBoard({ game, line }: { game: StoredGame; line: GameLine }) {
           </div>
         ) : null}
 
-        <Segmented<Tab>
+        {!ended && <Segmented<Tab>
           label="View"
           value={tab}
           onChange={(value) => { setTab(value); setAutoAsk(false); stopPointing(); }}
@@ -409,8 +420,12 @@ function ReviewBoard({ game, line }: { game: StoredGame; line: GameLine }) {
             { value: 'look', label: 'Look' },
             { value: 'ask', label: 'Coach' },
           ]}
-        />
-        {tab === 'moves' ? (
+        />}
+        {ended ? (
+          <div className="panel-scroll">
+            <Closing line={line} review={review!} side={side} moments={errors} rival={rival} onOpen={tryAt} />
+          </div>
+        ) : tab === 'moves' ? (
           <MoveList line={line} labels={review?.moves.map((m) => m.label)} current={trying !== null ? trying + 1 : onMain ? ply : -1} onSelect={goMain} pointable />
         ) : tab === 'choices' ? (
           <div className="panel-scroll">
@@ -447,10 +462,7 @@ function ReviewBoard({ game, line }: { game: StoredGame; line: GameLine }) {
                 side={side}
                 moments={moments}
                 current={trying ?? ply - 1}
-                onOpen={(p, mine) => {
-                  goMain(p + 1);
-                  if (mine) setTrying(p);
-                }}
+                onOpen={(p, mine) => (mine ? tryAt(p) : goMain(p + 1))}
                 onHabit={(p) => goMain(p + 1)}
               />
             )}
@@ -500,7 +512,7 @@ function Progress({ id }: { id: string }) {
   return (
     <div className="analysing" role="status">
       <p>{mine ? `Stockfish is going through the game` : queue.includes(id) ? 'Waiting for its turn' : 'Not analysed yet'}</p>
-      <span className="meter"><i style={{ width: `${mine ? (current.done / current.total) * 100 : 0}%` }} /></span>
+      <span className="meter"><i style={{ width: `${mine ? current.share * 100 : 0}%` }} /></span>
       {!mine && <button className="button" onClick={() => analyseNow(id)}>Analyse now</button>}
     </div>
   );
@@ -647,11 +659,10 @@ function Moments({
             {habits.map((habit) => (
               <li key={habit.id} className={habit.good ? 'good' : 'bad'}>
                 {habit.good ? <Check aria-label="Good" /> : <X aria-label="To work on" />}
-                {habit.ply !== null && !habit.good ? (
-                  <button className="text-link" onClick={() => onHabit(habit.ply!)}>{habit.text}</button>
-                ) : (
-                  <span>{habit.text}</span>
-                )}
+                <span>
+                  {habit.text}
+                  {habit.moves.map(({ ply, name, move }, i) => <Fragment key={ply}>{i ? ', ' : ': '}<MoveName move={move} onPlay={() => onHabit(ply)}>{name}</MoveName></Fragment>)}
+                </span>
               </li>
             ))}
           </ul>

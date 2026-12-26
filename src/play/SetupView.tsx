@@ -1,5 +1,5 @@
 import { ArrowLeft, BookOpen, Check, ChevronRight, Search, Shuffle, Swords } from 'lucide-react';
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { FULL_STRENGTH, MIN_ELO, levelFor } from '../bot/bot.ts';
 import { COLOR_NAME, INITIAL_FEN, opposite, parseSanLine, type Color } from '../chess/core.ts';
 import type { Book, OpeningName } from '../chess/book.ts';
@@ -11,9 +11,10 @@ import { useLibrary } from '../state/library.ts';
 import { CleanRuns } from '../practice/CleanRuns.tsx';
 import { opponentsIn } from '../rivals/met.ts';
 import { PieceIcon } from '../ui/Board.tsx';
-import { Link, Segmented, Switch } from '../ui/bits.tsx';
+import { Link, Segmented, Switch, useKeys } from '../ui/bits.tsx';
 import { LinePreview } from '../ui/LinePreview.tsx';
 import { play } from '../ui/sound.ts';
+import { count } from '../words.ts';
 import { SavedGames } from './SavedGames.tsx';
 import { useSaved } from './saved.ts';
 import { bookKey, findOpenings, lessonsFor, loadBook, openingLabel, targetFor, type Target } from './openings.ts';
@@ -326,6 +327,8 @@ function OpeningPicker({
       </li>
     );
   };
+  const use = useRef<HTMLButtonElement>(null);
+  useKeys((event) => event.key === 'Escape' && onDone());
   const picked = setup.openings.filter((key) => !lessonById(key) && !found.some((o) => bookKey(o.name) === key));
 
   return (
@@ -341,6 +344,15 @@ function OpeningPicker({
           autoFocus
           value={query}
           onChange={(event) => setQuery(event.target.value)}
+          onKeyDown={(event) => {
+            // With something in the field, the browser clears it first.
+            if (event.key === 'Escape' && !query) return onDone();
+            const first = event.key === 'Enter' && search && (visible[0]?.id ?? (found[0] && bookKey(found[0].name)));
+            if (!first) return;
+            // The first one found is chosen, and the next press goes on with it.
+            if (!setup.openings.includes(first)) toggle(first);
+            use.current?.focus();
+          }}
           placeholder="A name, or moves such as e4 e5 Nf3"
           aria-label="Search openings"
         />
@@ -380,7 +392,7 @@ function OpeningPicker({
           <section>
             <h2>Full opening book</h2>
             {found.length ? (
-              <ul>{found.map((o) => row(bookKey(o.name), o.name, `${o.eco}, ${Math.ceil(o.line.length / 2)} ${o.line.length <= 2 ? 'move' : 'moves'}`))}</ul>
+              <ul>{found.map((o) => row(bookKey(o.name), o.name, `${count(Math.ceil(o.line.length / 2), 'move')} long`))}</ul>
             ) : (
               <p className="hint">{book ? 'Nothing by that name. Try a shorter word, such as “gambit”, or the first moves.' : 'Loading the book…'}</p>
             )}
@@ -388,7 +400,7 @@ function OpeningPicker({
         )}
       </div>
       <div className="panel-foot">
-        <button className="button primary big" onClick={onDone}>
+        <button ref={use} className="button primary big" onClick={onDone}>
           {setup.openings.length === 0 ? 'Any opening' : setup.openings.length === 1 ? 'Use this opening' : `Use these ${setup.openings.length}`}
         </button>
       </div>

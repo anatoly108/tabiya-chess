@@ -5,7 +5,7 @@ import { describeLine } from '../chess/describe.ts';
 import { passMove, scan, type Previous, type Scan } from '../chess/tactics.ts';
 import { liveEngine } from '../engine/browser.ts';
 import type { EngineLine } from '../engine/uci.ts';
-import { pointing } from '../review/explain.ts';
+import { playedOut, pointing } from '../review/explain.ts';
 import { leadOf, mateFor, toWhite } from '../review/score.ts';
 import { useSettings } from '../state/settings.ts';
 import type { Shape } from '../ui/Board.tsx';
@@ -50,17 +50,16 @@ export function usePicture(fen: string, { squares, shapes }: Pick<Picture, 'squa
   useEffect(() => () => useLook.setState(({ pictures }) => ({ pictures: pictures.filter((p) => p.id !== id) })), [id]);
 }
 
-/** What is going on where the pointer is on the board. */
+/** What is going on where the pointer is on the board, or else on the square that is held. */
 export function usePointAt(fen: string, user: Eyes, quiet = false): Picture | null {
   const at = useLook((s) => s.at);
-  const pointed = usePointed((s) => s.move);
   useEffect(() => {
     useLook.setState({ watching: true });
-    return () => useLook.setState({ watching: false, at: null });
+    return () => useLook.setState({ watching: false, at: null, held: null });
   }, []);
   // What was pointed at has moved on together with the position.
-  useEffect(() => useLook.setState({ at: null }), [fen]);
-  return useMemo(() => (at && !pointed ? pointAt(fen, at, user, quiet) : null), [fen, at, user, pointed, quiet]);
+  useEffect(() => useLook.setState({ at: null, held: null }), [fen]);
+  return useMemo(() => (at ? pointAt(fen, at, user, quiet) : null), [fen, at, user, quiet]);
 }
 
 /** The ways to look that would give the answer of an exercise away. */
@@ -85,7 +84,7 @@ export function LookCard({ fen, user, last, quiet = false }: { fen: string; user
   // While a move is being tried out, the overview is of the position after it.
   const shown = pointed?.after ?? fen;
   const drawn = useMemo(
-    () => piece ?? (shown === fen ? { ...whole, shapes: [...whole.shapes, ...arrows] } : lens === 'change' ? NOTHING : draw(lens, shown, null, user)),
+    () => (shown === fen ? (piece ?? { ...whole, shapes: [...whole.shapes, ...arrows] }) : piece || lens === 'change' ? NOTHING : draw(lens, shown, null, user)),
     [piece, whole, arrows, shown, fen, lens, user],
   );
   usePicture(shown, drawn);
@@ -112,7 +111,7 @@ export function LookCard({ fen, user, last, quiet = false }: { fen: string; user
           <Rows picture={whole} />
         )}
       </div>
-      <p className="hint">Point at any piece or square on the board.</p>
+      <p className="hint">Point at any piece or square on the board. A click keeps it here, so that you can point at the words.</p>
     </div>
   );
 }
@@ -253,7 +252,7 @@ function Threat({ fen, user: eyes, last, onShow }: { fen: string; user: Eyes; la
     const does = pointing(view, found.line[0]!, describeLine(view, found.line, pos.turn === user ? null : last, found.lead));
     if (found.mate === 1) said.push('That would be checkmate.');
     else if (found.mate) said.push(`It leads to checkmate in ${found.mate} moves.`);
-    else if (does.length) said.push(...does);
+    else if (does.length) said.push(...does, ...playedOut(view, found.line, 'threat'));
     else said.push(`It threatens nothing by force. ${eyes === null ? `${you} is` : 'You are'} free to follow ${eyes === null ? 'a plan' : 'your own plan'}.`);
     const start = pos.turn === user ? `If ${them} could move now: ` : eyes === null ? `${them} would like to play ` : 'They would like to play ';
     text = <><Say said={[start]} /><Say said={said} /></>;

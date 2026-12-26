@@ -27,7 +27,15 @@ test('finds a missed checkmate in a pasted game, and brings it back in practice'
   await expect(page.getByText('Found it.')).toBeVisible();
   // White also walked into a checkmate later on.
   await page.getByRole('button', { name: 'Next moment' }).click();
-  await expect(page.getByText('You played dxe5, the pawn from d4 taking the pawn on e5. Find something better.')).toBeVisible();
+  await expect(page.getByText('Find something better.')).toBeVisible();
+  const walked = page.getByText('You played dxe5, the pawn from d4 taking the pawn on e5. Find something better.');
+  if (!(await walked.isVisible())) {
+    // The knight on g5 is lost for two pawns or for one, so it comes up in some analyses only.
+    await expect(page.getByText('You played Ng5, the knight from f3 to g5.')).toBeVisible();
+    await page.getByRole('button', { name: 'Show me' }).click();
+    await page.getByRole('button', { name: 'Next moment' }).click();
+  }
+  await expect(walked).toBeVisible();
 
   // Pointing at a move plays it on the board, and leaving takes it back.
   await page.getByRole('button', { name: 'dxe5', exact: true }).hover();
@@ -55,6 +63,52 @@ test('finds a missed checkmate in a pasted game, and brings it back in practice'
   await page.waitForTimeout(800);
   await dragMove(page, 'h5f7');
   await expect(page.getByText('Yes, that is it.')).toBeVisible();
+});
+
+test('ends a review with pictures of its moments, and opens one again', async ({ page }) => {
+  await add(page, chessComGame('learner_end', 'rival_end'));
+  await page.getByRole('button', { name: 'learner_end' }).click();
+  await expect(page.locator('.graph')).toBeVisible({ timeout: 30_000 });
+  await page.locator('.moments button').first().click();
+  const last = page.getByRole('button', { name: 'That was the last one' });
+  let seen = 0;
+  for (; seen < 12; seen++) {
+    await page.getByRole('button', { name: 'Show me' }).click();
+    if (await last.isVisible()) break;
+    await page.getByRole('button', { name: 'Next moment' }).click();
+  }
+  await last.click();
+  const closing = page.locator('.closing');
+  await expect(closing).toContainText('That was the game');
+  await expect(closing).toContainText('Next time, before you move:');
+  const pictures = closing.locator('.small-boards button');
+  await expect(pictures).not.toHaveCount(0);
+  // Pointed at, a picture plays the better move on the large board as well.
+  await closing.getByRole('button', { name: 'Qxf7# instead of Nf3' }).hover();
+  await expect.poll(() => pieceOn(page, 'f7')).toBe('white queen');
+  await closing.getByRole('button', { name: 'Qxf7# instead of Nf3' }).click();
+  await expect(page.getByText('there was checkmate in 1')).toBeVisible();
+  await expect(closing).toHaveCount(0);
+});
+
+type Stored = { review: { moves: { label: string; missedMate: number | null }[] }; strength: number };
+
+test('gives stored games their verdicts again when the rules have changed', async ({ page, app }) => {
+  await add(page, chessComGame('learner_rules', 'rival_rules'));
+  await page.getByRole('button', { name: 'learner_rules' }).click();
+  await expect(page.locator('.graph')).toBeVisible({ timeout: 30_000 });
+  const headers = { origin: app };
+  const [{ id }] = (await page.request.get('/api/games').then((r) => r.json())) as [{ id: string }];
+  const stored = () => page.request.get(`/api/games/${id}`).then((r) => r.json()) as Promise<Stored>;
+  const { review, strength } = await stored();
+  expect(review.moves[6]!.label).toBe('missed-mate');
+  // As an older version might have left them.
+  const old = { ...review, moves: review.moves.map((move) => ({ ...move, label: 'good', missedMate: null })) };
+  await page.request.put(`/api/games/${id}/review`, { headers, data: { review: old, strength, accuracy: { white: 99, black: 99 }, counts: { missedMates: 0, blunders: 0, misses: 0 }, mistakes: [] } });
+  await page.request.put('/api/memory/rules', { headers, data: 1 });
+  await page.goto('/games');
+  await expect(page.locator('.game-row').first()).toContainText('#1');
+  expect((await stored()).review.moves[6]!.label).toBe('missed-mate');
 });
 
 test('imports many games at once and recognises ones it already has', async ({ page }) => {

@@ -1,17 +1,33 @@
 import { Copy, RotateCcw, SquarePen, Swords } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { INITIAL_FEN, turnOf, type Color } from '../chess/core.ts';
-import { fenAt } from '../chess/game.ts';
+import { fenAt, moveLabel } from '../chess/game.ts';
 import { exportPgn } from '../chess/pgn.ts';
 import { finished } from '../review/analyse.ts';
 import { PlayOn } from '../rivals/PlayOn.tsx';
 import { navigate, useRoute } from '../state/router.ts';
 import { copyText } from '../ui/bits.tsx';
+import { MiniBoard } from '../ui/MiniBoard.tsx';
 import { Term } from '../ui/MoveName.tsx';
 import { FreeStage } from './FreeStage.tsx';
-import { freeBoard, fromLink, restored } from './lines.ts';
+import { freeBoard, fromLink, restored, type FreeBoard } from './lines.ts';
 import { SetUp } from './SetUp.tsx';
 import { bringBack, open, put, useFree } from './store.ts';
+
+/** What was on the board before, to be brought back with a click. */
+const Before = ({ boards, orientation }: { boards: FreeBoard[]; orientation: Color }) => (
+  <section className="boards-before">
+    <h2>What was here before</h2>
+    <div className="small-boards">
+      {boards.map((one, i) => (
+        <button key={i} onClick={() => bringBack(one)}>
+          <MiniBoard fen={fenAt(one.line, one.ply || one.line.plies.length)} orientation={orientation} />
+          <small>{one.line.plies.length ? one.line.plies.slice(0, 3).map(({ san }, ply) => `${ply && ply % 2 ? '' : moveLabel(one.line, ply)}${san}`).join(' ') : 'A position'}</small>
+        </button>
+      ))}
+    </div>
+  </section>
+);
 
 /** A board to try things on: both sides move, any position can be set up, and every line is kept. */
 export function BoardPage() {
@@ -73,15 +89,17 @@ function Free({ orientation, onTurn, onSetUp }: { orientation: Color; onTurn: ()
         }
         begin={
           <>
-            <p>
-              {last ? 'This is where it starts. Play something else from here, and the line you have is kept.'
-                : 'Try any idea here. Go back and play something else, and every line you tried is kept.'}
-            </p>
+            {!finished(line.startFen) && (
+              <p>
+                {last ? 'This is where it starts. Play something else from here, and the line you have is kept.'
+                  : 'Try any idea here. Go back and play something else, and every line you tried is kept.'}
+              </p>
+            )}
             {!last && <p className="hint">You can also paste a position (<Term id="fen">FEN</Term>) or a few moves, such as 1. e4 e5 2. Nf3, with Cmd+V.</p>}
             <div className="row">
               <button className="button" onClick={() => onSetUp(line.startFen)}><SquarePen aria-hidden /> Set up a position</button>
-              {before && <button className="button" onClick={bringBack}><RotateCcw aria-hidden /> What was here before</button>}
             </div>
+            {before.length > 0 && <Before boards={before} orientation={orientation} />}
           </>
         }
         note="The student is trying out moves for both sides on an analysis board. This is not a game anybody played."

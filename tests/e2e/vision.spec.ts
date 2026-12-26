@@ -45,8 +45,12 @@ test('what can I take: clicks on the board, reasons, and the missed ones again',
       await expect(page.locator('.verdict')).toContainText('Yes. ');
       await expect(page.locator('.board square.look-chance')).toHaveCount(answer.indexOf(square) + 1);
     }
-    // Enter ends the round, and stays there for the reasons.
-    if (round % 2) await page.keyboard.press('Enter');
+    // Enter ends the round once something is marked, and stays there for the reasons.
+    if (!answer.length && round) {
+      await page.keyboard.press('Enter');
+      await expect(done(page)).toHaveText('There is nothing to take');
+    }
+    if (round % 2 && answer.length) await page.keyboard.press('Enter');
     else await done(page).click();
     await expect(heading(page)).toHaveText(round === 0 ? /^(You found|There was)/ : answer.length ? /^Right, that is/ : 'Right, there is nothing to take.');
     if (answer.length) await expect(page.locator('.look-rows li').first()).toContainText(' on ');
@@ -110,6 +114,26 @@ const pieceNamed = async (fen: string, uci: string) => {
   const { color, role } = positionFromFen(fen).board.get(parseSquare(uci.slice(0, 2))!)!;
   return `${color} ${role}`;
 };
+
+test('take it or leave it: the answer plays itself, and the pieces go back', async ({ page }) => {
+  await page.goto('/practice');
+  await page.getByRole('link', { name: 'Take it or leave it?' }).click();
+  for (let round = 0; round < 4; round++) {
+    const fen = await asked(page);
+    const square = await page.locator('.board square.look-goal').evaluate((e) => (e as HTMLElement & { cgKey: string }).cgKey);
+    await expect(page.locator('.task')).toContainText(`on ${square} looks free. Would you take it?`);
+    await page.keyboard.press(round % 2 ? 'ArrowLeft' : 'ArrowRight');
+    await expect(heading(page)).toHaveText(round % 2 ? /^(Right, take it|Better leave it)\.$/ : /^(Right, leave it|You could take it)\.$/);
+    const free = /take it\.$/.test(await heading(page).innerText());
+    // The capture is shown, with what they answer when there is something to it.
+    await expect.poll(() => fenOnBoard(page)).not.toBe(fen);
+    expect(await pieceOn(page, square)).not.toBeNull();
+    await expect(page.locator('.look-rows li').first()).toContainText(' ');
+    if (!free) await expect(page.locator('.look-rows li').nth(1)).toContainText(/^But (after )?\S+/);
+    await next(page).click();
+  }
+  await expect(page.locator('.session-dots i.right, .session-dots i.wrong')).toHaveCount(4);
+});
 
 test('every check: the pieces go back by themselves', async ({ page }) => {
   await page.goto('/practice/see/checks');

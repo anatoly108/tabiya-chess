@@ -52,6 +52,9 @@ export type Finding = {
   shows: 'played' | 'best';
 };
 
+/** Moves of one side in a long game. */
+const LONG = 40;
+
 type Wording = (tally: Tally, more: boolean) => Omit<Finding, 'id' | 'examples' | 'shows'> | null;
 const WORDING: Record<HabitId, Wording> = {
   queen: ({ yes, of }, more) =>
@@ -100,10 +103,12 @@ const WORDING: Record<HabitId, Wording> = {
       : { title: 'Overlooks free pieces', text: `Takes only ${yes} of ${of} pieces they could win.`, tip: null },
   hang: ({ yes, of }, more) => ({
     title: more ? 'Leaves pieces hanging' : 'Careful with their pieces',
-    text: `After ${Math.round((yes / of) * 100)} of 100 moves, one of their pieces can be won.`,
+    text: `After ${Math.round((yes / of) * 100)} of 100 moves, one of their pieces can be won. That is ${more ? 'more' : 'less'} often than with others.`,
     tip: more
       ? 'Before every move ask: which of their pieces has no protection? There is often one to take.'
-      : 'They rarely leave a piece. Look for two threats at once, such as a fork.',
+      : yes / of * LONG >= 1.5
+        ? `In a long game that still happens about ${times(Math.round((yes / of) * LONG))}, so look after every move. And look for two threats at once, such as a fork.`
+        : 'You will not get a piece for nothing. Look for two threats at once, such as a fork.',
   }),
   mate: ({ yes, of }, more) =>
     more

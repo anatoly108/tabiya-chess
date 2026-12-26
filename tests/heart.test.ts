@@ -1,11 +1,13 @@
 // Openings by heart: when a line comes back, what to learn next, and what the user's games say about it.
 import { describe, expect, it } from 'vitest';
 import { fenAfter, sanOf, turnOf } from '../src/chess/core.ts';
-import { lastFen } from '../src/chess/game.ts';
+import { lastFen, sideAt } from '../src/chess/game.ts';
 import { LESSONS, lessonById } from '../src/data/repertoire.ts';
-import { dueNow, goingOn, learning, lessonFor, lineOf, otherLesson, sideOf, whereLeft, worthLearning } from '../src/practice/heart.ts';
+import { dueNow, learning, lessonFor, lineOf, otherLesson, plansOf, sideOf, trapOf, whereLeft, worthLearning } from '../src/practice/heart.ts';
 import { afterRun, comesBack, inDays, type OpeningProgress } from '../src/state/recall.ts';
+import type { Said } from '../src/ui/MoveName.tsx';
 import { readGame } from '../src/you/facts.ts';
+import { linesOf, wordsOf } from './helpers.ts';
 import { reviewedGame } from './reviewed.ts';
 
 const at = (day: string, time = '18:00') => new Date(`2026-12-${day}T${time}:00`).getTime();
@@ -62,7 +64,7 @@ describe('what to learn', () => {
   it('says how to go on after every one of them, with moves that can be seen on the board', () => {
     for (const one of LESSONS) {
       const end = lastFen(lineOf(one));
-      const said = goingOn(one);
+      const said = plansOf(one).next;
       const moves = said.flatMap((part) => (typeof part === 'object' && 'uci' in part ? [part] : []));
       expect(moves.length, one.id).toBeGreaterThan(0);
       for (const { fen, uci } of moves) expect(() => fenAfter(fen, [uci]), `${one.id} ${uci}`).not.toThrow();
@@ -74,10 +76,53 @@ describe('what to learn', () => {
       expect(words, one.id).not.toMatch(/[{}…]|\b(?:[KQRBN][a-h]?x?[a-h][1-8]|[a-h]x[a-h][1-8]|O-O)\b/);
     }
     // A plan of the other side is made by the other side, and a longer one goes on from move to move.
-    const petrov = goingOn(lesson('play-petrov')).flatMap((part) => (typeof part === 'object' && 'uci' in part ? [part] : []));
+    const petrov = plansOf(lesson('play-petrov')).next.flatMap((part) => (typeof part === 'object' && 'uci' in part ? [part] : []));
     expect(petrov.map(({ fen, uci, kind }) => [turnOf(fen), sanOf(fen, uci), kind])).toContainEqual(['white', 'c4', 'threat']);
-    const danish = goingOn(lesson('danish')).flatMap((part) => (typeof part === 'object' && 'uci' in part ? [sanOf(part.fen, part.uci)] : []));
+    const danish = plansOf(lesson('danish')).next.flatMap((part) => (typeof part === 'object' && 'uci' in part ? [sanOf(part.fen, part.uci)] : []));
     expect(danish).toEqual(['Bxf3', 'Bxf3', 'Qc4']);
+  });
+
+  const shown = (said: Said) => said.flatMap((part) => (typeof part === 'object' && 'uci' in part ? [`${part.fen.split(' ')[5]}${turnOf(part.fen) === 'white' ? '.' : '...'}${sanOf(part.fen, part.uci)} ${part.kind}`] : []));
+
+  it('shows the moves of a plan where they are played: in the line, or after it', () => {
+    const french = plansOf(lesson('french'));
+    expect(wordsOf(french.theirs)).toBe('Attack your d4 pawn with c5, Nc6 and Qb6.');
+    expect(shown(french.theirs)).toEqual(['3...c5 threat', '4...Nc6 threat', '5...Qb6 threat']);
+    expect(shown(french.yours)).toEqual(['3.e5 best']);
+    // The pawn goes to d3 in the line, and to d4 later.
+    expect(shown(plansOf(lesson('giuoco-piano')).yours)).toEqual(['4.c3 best', '5.d3 best', '7.d4 best']);
+    // The knight goes to f3, not the pawn.
+    expect(shown(plansOf(lesson('play-london')).yours)).toContain('6.Ngf3 best');
+  });
+
+  it('plays the mistake that it warns of', () => {
+    const { watchOut } = plansOf(lesson('play-petrov'));
+    expect(wordsOf(watchOut!)).toMatch(/^Never take on e4 at once\. After Nxe4, Qe2 attacks your knight/);
+    expect(shown(watchOut!)).toEqual(['3...Nxe4 slip', '4.Qe2 threat', '5.Nc6+ threat']);
+    expect(linesOf(watchOut!)).toEqual(['Nxe4 Qe2 Nf6 Nc6+ Be7 Nxd8 Kxd8']);
+    expect(watchOut!.at(-1)).toMatchObject({ kind: 'slip', answers: 'threat', counts: 'black' });
+    // The same one from the other side is a chance.
+    expect(shown(plansOf(lesson('petrov')).watchOut!)).toEqual(['3...Nxe4 threat', '4.Qe2 best', '5.Nc6+ best']);
+  });
+
+  it('can show every move that a plan or a warning names', () => {
+    for (const one of LESSONS) {
+      const { theirs, yours, watchOut } = plansOf(one);
+      const [user, all] = [sideOf(one), [theirs, yours, watchOut ?? []]];
+      for (const said of all) for (const part of said) if (typeof part === 'object' && 'uci' in part) {
+        expect(sanOf(part.fen, part.uci), one.id).toBeTruthy();
+        expect(turnOf(part.fen) === user, `${one.id} ${sanOf(part.fen, part.uci)}`).toBe(part.kind !== 'threat');
+      }
+      const plain = all.flatMap((said) => said.flatMap((part) => (typeof part === 'string' ? [part] : []))).join('|');
+      expect(plain, one.id).not.toMatch(/[{}…▸]|\b(?:[KQRBN][a-h]?x?[a-h][1-8]|[a-h]x[a-h][1-8])\b/);
+      // A mistake is either played on the board or named move by move.
+      const trap = trapOf(one);
+      if (!trap) continue;
+      expect(trap.plies, one.id).toHaveLength(one.trap!.split(' ').length);
+      const played = all.flatMap(linesOf);
+      if (played.length) expect(played, one.id).toHaveLength(1);
+      else expect(all.flatMap(shown).filter((move) => trap.plies.some(({ san }, i) => move.includes(san) && sideAt(trap, i))).length, one.id).toBeGreaterThanOrEqual(trap.plies.length);
+    }
   });
 
   it('finds the lesson for the name of an opening, on the right side', () => {

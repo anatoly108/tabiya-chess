@@ -3,8 +3,8 @@
 import { attacks, between } from 'chessops/attacks';
 import type { Position } from 'chessops/chess';
 import type { Color, NormalMove, Role, Square } from 'chessops/types';
-import { makeSquare } from 'chessops/util';
-import { legalMove, opposite, positionFromFen } from './core.ts';
+import { makeSquare, parseSquare } from 'chessops/util';
+import { legalMove, legalMoves, opposite, positionFromFen } from './core.ts';
 import { loosePieces, mateMoves, moveFacts, passMove } from './tactics.ts';
 import { VALUE, exchange, pinOn } from './trades.ts';
 
@@ -56,15 +56,20 @@ function clearsCastling(pos: Position, next: Position): boolean {
   });
 }
 
-/** An enemy knight or bishop that could go to a square, and is not welcome there any more. */
-function keepsAway(pos: Position, move: NormalMove): string | null {
+/** An enemy knight or bishop that could go to a square, and would be lost there now. */
+function keepsAway(pos: Position, next: Position, move: NormalMove): string | null {
   const me = pos.turn;
-  const enemy = opposite(me);
   const pawn = { color: me, role: 'pawn' } as const;
-  const before = pos.board.pieces(me, 'pawn');
+  const before = passMove(pos);
+  const mayGo = (at: Position, from: Square, to: Square) => {
+    if (!at.isLegal({ from, to })) return false;
+    const there = at.clone();
+    there.play({ from, to });
+    return exchange(there, to, me) === 0;
+  };
   for (const square of attacks(pawn, move.to, pos.board.occupied).diff(pos.board.occupied)) {
-    if (rankOf(square, me) > 4 || [...before].some((from) => attacks(pawn, from, pos.board.occupied).has(square))) continue;
-    const guests = [...pos.board[enemy]].filter((from) => ['knight', 'bishop'].includes(pos.board.getRole(from)!) && reach(pos, from).has(square));
+    if (!before || rankOf(square, me) > 4) continue;
+    const guests = [...pos.board[opposite(me)]].filter((from) => ['knight', 'bishop'].includes(pos.board.getRole(from)!) && mayGo(before, from, square) && !mayGo(next, from, square));
     if (guests.length) return `Keeps ${list(guests.map((from) => nameOf(pos, from)))} away from ${makeSquare(square)}.`;
   }
   return null;
@@ -85,9 +90,12 @@ function pawnPlan(pos: Position, next: Position, move: NormalMove): string | nul
   const heavy = pos.board.pieces(enemy, 'rook').union(pos.board.pieces(enemy, 'queen'));
   const forward = (at: Position) => [...attacks({ color: me, role: 'king' }, king, at.board.occupied)].filter((square) => rankOf(square, me) === 1);
   const free = (at: Position) => forward(at).some((square) => !at.board[me].has(square) && at.kingAttackers(square, enemy, at.board.occupied.without(king)).isEmpty());
-  if (heavy.nonEmpty() && rankOf(king, me) === 0 && fromMiddle(king) === 3 && forward(pos).includes(move.from) && !free(pos) && free(next))
-    return 'Gives the king a way out, against checkmate on the back rank.';
-  return keepsAway(pos, move);
+  const wayOut = heavy.nonEmpty() && rankOf(king, me) === 0 && fromMiddle(king) === 3 && forward(pos).includes(move.from) && !free(pos) && free(next)
+    ? 'Gives the king a way out, against checkmate on the back rank.' : null;
+  // Early in the game nobody gets there, and the same move has another point.
+  const view = passMove(pos);
+  const soon = !!view && legalMoves(view).some(({ uci, san }) => /^[RQ].*\+/.test(san) && rankOf(parseSquare(uci.slice(2, 4))!, me) === 0);
+  return (soon ? wayOut : null) ?? keepsAway(pos, next, move) ?? (pos.fullmoves > 12 ? wayOut : null);
 }
 
 function rookPlan(pos: Position, next: Position, move: NormalMove): string | null {
@@ -102,8 +110,9 @@ function rookPlan(pos: Position, next: Position, move: NormalMove): string | nul
   if (pushed !== undefined && fileOf(move.from) !== file) return `Supports the passed pawn on ${makeSquare(pushed)} from behind.`;
   if (partner !== undefined && fileOf(move.from) !== file) return `Doubles the rooks on the ${'abcdefgh'[file]}-file.`;
   if (fileOf(move.from) !== file && !pawnsOn(pos, 'white', [file]).length && !pawnsOn(pos, 'black', [file]).length) return 'Puts the rook on an open file.';
-  if (rankOf(move.to, me) === 6 && rankOf(move.from, me) !== 6 && rankOf(pos.board.kingOf(enemy)!, me) === 7) return 'Puts the rook on the seventh rank, where it shuts the king in.';
-  return null;
+  const king = pos.board.kingOf(enemy)!;
+  if (rankOf(move.to, me) !== 6 || rankOf(move.from, me) === 6 || rankOf(king, me) !== 7) return null;
+  return `Puts the rook on the seventh rank, ${[...next.dests(king)].some((square) => rankOf(square, me) === 6) ? 'deep in the other side’s position' : 'where it shuts the king in'}.`;
 }
 
 /** With few pieces left the king has nothing to fear, and helps. */

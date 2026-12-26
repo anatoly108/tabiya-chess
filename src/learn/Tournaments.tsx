@@ -5,6 +5,7 @@ import { numberedLine, sanOf, turnOf } from '../chess/core.ts';
 import { fenAt, moveLabel } from '../chess/game.ts';
 import { BIG_EVENTS, type BigEvent } from '../data/events.ts';
 import { CardSession } from '../practice/CardSession.tsx';
+import { START, keepDeck, leftDeck, type Dealt } from '../practice/today.ts';
 import { api } from '../state/api.ts';
 import { navigate, useRoute } from '../state/router.ts';
 import { useSettings } from '../state/settings.ts';
@@ -417,10 +418,14 @@ function GamePage({ game, next, about, here }: { game: TournamentGame; next: Tou
 
 function Solve({ games, about, here }: { games: TournamentGame[]; about: string; here: string }) {
   // A round that is still on must not deal new cards in the middle of the exercises.
-  const [cards] = useState(() => pickMoments(games).map((moment) => momentCard(moment, about, `${here}&game=${moment.game.id}`)));
+  const [{ cards, progress }] = useState<Dealt>(
+    () => leftDeck(here) ?? { cards: pickMoments(games).map((moment) => momentCard(moment, about, `${here}&game=${moment.game.id}`)), progress: START, again: 0 },
+  );
   return (
     <CardSession
       cards={cards}
+      begin={progress}
+      onProgress={(progress) => keepDeck(here, { cards, progress, again: 0 })}
       title="Make it pay"
       back={here}
       finish={(right) => (

@@ -4,20 +4,24 @@ import { freeBoard, restored, saved, type FreeBoard, type Saved } from './lines.
 
 const KEY = 'tabiya-board';
 
-type State = { board: FreeBoard; /** What was on it before another position took its place. */ before: FreeBoard | null };
+type State = { board: FreeBoard; /** What was on it before other positions took its place. The latest comes first. */ before: FreeBoard[] };
+
+/** How many of them are kept. */
+const KEEP = 6;
 
 function kept(): State {
   try {
-    const { board, before } = JSON.parse(localStorage.getItem(KEY) ?? '{}') as { board?: Saved; before?: Saved | null };
-    return { board: (board && restored(board)) || freeBoard(), before: before ? restored(before) : null };
+    // An older version kept only one of them, and not in a list.
+    const { board, before } = JSON.parse(localStorage.getItem(KEY) ?? '{}') as { board?: Saved; before?: Saved[] | Saved | null };
+    return { board: (board && restored(board)) || freeBoard(), before: [before ?? []].flat().flatMap((one) => restored(one) ?? []) };
   } catch {
-    return { board: freeBoard(), before: null };
+    return { board: freeBoard(), before: [] };
   }
 }
 
 /** What is on the free board. It is still there after a look at something else, and after a reload. */
 export const useFree = create<State>(kept);
-useFree.subscribe(({ board, before }) => localStorage.setItem(KEY, JSON.stringify({ board: saved(board), before: before && saved(before) })));
+useFree.subscribe(({ board, before }) => localStorage.setItem(KEY, JSON.stringify({ board: saved(board), before: before.map(saved) })));
 
 export const put = (board: FreeBoard) => useFree.setState({ board });
 
@@ -27,11 +31,12 @@ const worthKeeping = ({ line }: FreeBoard) => line.plies.length > 0 || line.star
 /** Starts from another position. What was there can be brought back. */
 export function open(next: FreeBoard) {
   const { board, before } = useFree.getState();
-  useFree.setState({ board: next, before: worthKeeping(board) ? board : before });
+  useFree.setState({ board: next, before: worthKeeping(board) ? [board, ...before].slice(0, KEEP) : before });
 }
 
-/** Brings back what was there before. What is there now takes its place, so nothing is lost. */
-export function bringBack() {
+/** Brings back something that was there before. What is there now takes its place, so nothing is lost. */
+export function bringBack(one: FreeBoard) {
   const { board, before } = useFree.getState();
-  if (before) useFree.setState({ board: before, before: worthKeeping(board) ? board : null });
+  const rest = before.filter((other) => other !== one);
+  useFree.setState({ board: one, before: worthKeeping(board) ? [board, ...rest] : rest });
 }

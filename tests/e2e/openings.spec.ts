@@ -75,6 +75,26 @@ test('learns a line, slips once, and has it by heart in the end', async ({ page,
   await expect(page.locator('.line-tile', { hasText: 'Slav Defense' }).first()).toContainText('Comes back tomorrow');
 });
 
+test('shows the moves of a plan, and plays the mistake that it warns of', async ({ page, app }) => {
+  await known(app, {});
+  await page.goto('/practice/openings/play-petrov');
+  // The board is still at the start, and a move that comes later can be seen already.
+  await card(page).locator('.lesson-about').getByRole('button', { name: 'd5', exact: true }).hover();
+  await expect.poll(() => pieceOn(page, 'd5')).toBe('black pawn');
+  await expect.poll(() => pieceOn(page, 'e4')).toBe('black knight');
+  await page.mouse.move(5, 5);
+  await expect.poll(() => pieceOn(page, 'e2')).toBe('white pawn');
+  await answer(page, ['e7e5', 'g8f6', 'd7d6', 'f6e4', 'd6d5', 'b8c6']);
+  await expect(card(page)).toContainText('Never take on e4 at once.');
+  await card(page).getByRole('button', { name: 'Play it' }).hover();
+  // Knight takes, queen attacks it, it moves away, and the queen is lost.
+  await expect.poll(() => pieceOn(page, 'e2'), { timeout: 5000 }).toBe('white queen');
+  await expect.poll(() => pieceOn(page, 'd8'), { timeout: 8000 }).toBe('white knight');
+  await expect(page.locator('.board .cg-custom-svgs')).toContainText('−8');
+  await page.mouse.move(5, 5);
+  await expect.poll(() => pieceOn(page, 'd8')).toBe('black queen');
+});
+
 test('brings a line back when it is due, and shows where it was left in a game', async ({ page, app }) => {
   const { id: _, addedAt: __, ...game } = reviewedGame('d4 d5 c4 c6 Nf3 e6 Nc3 Nf6', 'black', {}, { opponent: 'fourth', opening: 'Slav Defense' });
   const headers = { origin: app };
@@ -100,7 +120,7 @@ test('brings a line back when it is due, and shows where it was left in a game',
 
   const left = page.getByRole('button', { name: '3...e6 instead of Nf6' });
   await expect(left).toContainText('Against fourth');
-  await expect(left).toContainText('It was no mistake.');
+  await expect(left).toContainText('It was no mistake, only another way to play.');
   await left.click();
   await expect(page).toHaveURL(new RegExp(`/review/${id}`));
   await expect(page.locator('.review-head, .panel')).toContainText(['fourth']);

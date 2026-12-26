@@ -1,9 +1,9 @@
 import type { Color, GameSummary, MistakeKind, NewMistake, ReviewUpdate } from '../../shared/types.ts';
-import { INITIAL_FEN, turnOf } from '../chess/core.ts';
-import { fenAt, moveNumber, type GameLine } from '../chess/game.ts';
-import { leavesFree, losesPiece } from '../chess/tactics.ts';
+import { INITIAL_FEN, sanOf, turnOf } from '../chess/core.ts';
+import { fenAt, moveLabel, moveNumber, type GameLine } from '../chess/game.ts';
+import type { MoveRef } from '../ui/MoveName.tsx';
 import { isSide, type Label, type MoveReview, type Review } from './analyse.ts';
-import { overlookedAt } from './explain.ts';
+import { slipAt, type CauseId } from './slips.ts';
 
 export const kindOf = (move: MoveReview): MistakeKind | null =>
   move.missedMate !== null
@@ -64,9 +64,8 @@ export function labelCounts(line: GameLine, review: Review): Record<Color, Parti
   return out;
 }
 
-export type Habit = { id: string; good: boolean; text: string; ply: number | null };
-
-const WRONG: ReadonlySet<Label> = new Set<Label>(['inaccuracy', 'mistake', 'blunder', 'missed-chance', 'missed-mate']);
+/** `moves` are where it went wrong: what to show when pointed at, and where in the game to go. */
+export type Habit = { id: string; good: boolean; text: string; moves: { ply: number; name: string; move: MoveRef }[] };
 
 const HOMES: Record<Color, string[]> = {
   white: ['b1', 'g1', 'c1', 'f1'],
@@ -75,7 +74,7 @@ const HOMES: Record<Color, string[]> = {
 
 /**
  * The habits beginner coaches repeat most: castle early, bring the pieces out, do not hang
- * pieces, take what is free. Each comes with the move where it went wrong.
+ * pieces, take what is free. Each comes with the moves where it went wrong.
  */
 export function habitsFor(line: GameLine, review: Review, side: Color): Habit[] {
   if (line.plies.length < 12) return [];
@@ -90,30 +89,35 @@ export function habitsFor(line: GameLine, review: Review, side: Color): Habit[] 
       id: 'castle',
       good: castledAt !== null && castledAt <= 10,
       text: castledAt === null ? 'You never castled' : `Castled on move ${castledAt}`,
-      ply: castled ?? null,
+      moves: [],
     });
 
     const moved = new Set(mine.filter((ply) => moveNumber(line, ply) <= 10).map((ply) => line.plies[ply]!.uci.slice(0, 2)));
     const out = HOMES[side].filter((square) => moved.has(square)).length;
-    habits.push({ id: 'develop', good: out >= 3, text: `${out} of 4 knights and bishops out by move 10`, ply: null });
+    habits.push({ id: 'develop', good: out >= 3, text: `${out} of 4 knights and bishops out by move 10`, moves: [] });
   }
 
-  const wrong = (ply: number) => WRONG.has(review.moves[ply]!.label);
+  const slips = mine.flatMap((ply) => slipAt(line, review, ply) ?? []);
+  const of = (cause: CauseId) => slips.filter((slip) => slip.cause === cause);
   // A gift: the opponent's best answer simply takes a piece.
-  const gifts = mine.filter((ply) => wrong(ply) && losesPiece(fenAt(line, ply), line.plies[ply]!.uci, review.positions[ply + 1]?.line[0]));
+  const gifts = of('hang');
   habits.push({
     id: 'gifts',
     good: gifts.length === 0,
     text: gifts.length ? `Left ${gifts.length} ${gifts.length === 1 ? 'piece' : 'pieces'} to be taken` : 'Left no pieces hanging',
-    ply: gifts[0] ?? null,
+    moves: gifts.map(({ ply, fen, uci, reply }) => ({
+      ply,
+      name: moveLabel(line, ply) + line.plies[ply]!.san,
+      move: { fen, uci, kind: 'played', shapes: [{ from: reply[0]!.slice(0, 2), to: reply[0]!.slice(2, 4), kind: 'threat' }] },
+    })),
   });
 
-  const missed = mine.filter((ply) => leavesFree(fenAt(line, ply), line.plies[ply]!.uci, review.positions[ply]!.line[0]) && (wrong(ply) || overlookedAt(line, review.positions, ply)));
+  const missed = of('free');
   habits.push({
     id: 'free',
     good: missed.length === 0,
     text: missed.length ? `Missed ${missed.length} free ${missed.length === 1 ? 'piece' : 'pieces'}` : 'Took every free piece',
-    ply: missed[0] ?? null,
+    moves: missed.map(({ ply, fen, better }) => ({ ply, name: moveLabel(line, ply) + sanOf(fen, better!), move: { fen, uci: better!, kind: 'best' } })),
   });
   return habits;
 }

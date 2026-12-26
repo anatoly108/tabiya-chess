@@ -35,13 +35,19 @@ export function TermCard() {
 
   useEffect(() => {
     if (!pointed) return;
-    const onKey = (event: KeyboardEvent) => event.key === 'Escape' && stopPointing();
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape') return;
+      // Only the card closes, and not the page or the dialog under it as well.
+      event.preventDefault();
+      event.stopPropagation();
+      stopPointing();
+    };
     // The word moves away from under its card.
     addEventListener('scroll', stopPointing, true);
-    addEventListener('keydown', onKey);
+    addEventListener('keydown', onKey, true);
     return () => {
       removeEventListener('scroll', stopPointing, true);
-      removeEventListener('keydown', onKey);
+      removeEventListener('keydown', onKey, true);
     };
   }, [pointed]);
 

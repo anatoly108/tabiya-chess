@@ -12,7 +12,7 @@ import { useSettings } from '../state/settings.ts';
 import { usePointed } from './MoveName.tsx';
 
 export type ArrowKind = 'best' | 'played' | 'slip' | 'hint' | 'threat' | 'idea' | 'quiet';
-/** `width` is in 64ths of a square, and `label` a word or number at the tip. */
+/** `width` is in 64ths of a square, and `label` a word or number at the tip, or in the corner of a square alone. */
 export type Shape = { from: string; to?: string; kind: ArrowKind; width?: number; label?: string };
 export type Badge = { square: string; glyph: string; tone: string };
 
@@ -28,7 +28,7 @@ export const COLORS: Record<ArrowKind, string> = {
 const brush = (kind: ArrowKind) => ({
   key: kind,
   color: COLORS[kind],
-  opacity: kind === 'quiet' ? 0.55 : 0.85,
+  opacity: kind === 'quiet' ? 0.42 : 0.85,
   lineWidth: kind === 'quiet' ? 8 : 11,
 });
 const BRUSHES = {
@@ -37,6 +37,12 @@ const BRUSHES = {
   blue: { key: 'b', color: COLORS.hint, opacity: 0.8, lineWidth: 10 },
   yellow: { key: 'y', color: COLORS.idea, opacity: 0.8, lineWidth: 10 },
   ...Object.fromEntries((Object.keys(COLORS) as ArrowKind[]).map((kind) => [kind, brush(kind)])),
+};
+
+/** A word or a number in the corner of a square, over whatever stands there. */
+const tag = (text: string, tone: string) => {
+  const width = 16 + 13 * text.length;
+  return `<g transform="translate(${104 - width} -4)"><rect width="${width}" height="32" rx="16" fill="${tone}" stroke="#fff" stroke-width="2.500"/><text x="${width / 2}" y="16.500" text-anchor="middle" dominant-baseline="central" font-family="Archivo Variable, sans-serif" font-weight="800" font-size="21" fill="#fff">${text}</text></g>`;
 };
 
 export type BoardProps = {
@@ -182,7 +188,7 @@ export function Board({
   const looks = spot ? (spot.shapes ?? []) : (seen ?? picture?.shapes ?? []);
   const shapesKey = JSON.stringify([shapes, badge, looks]);
   useEffect(() => {
-    const drawn: DrawShape[] = [...looks, ...shapes].map(({ from, to, kind, width, label }) => ({
+    const drawn: DrawShape[] = [...looks, ...shapes].map(({ from, to, kind, width, label }) => label && !to ? { orig: from as Key, customSvg: { html: tag(label, COLORS[kind]) } } : ({
       orig: from as Key,
       ...(to ? { dest: to as Key } : {}),
       ...(width ? { modifiers: { lineWidth: width } } : {}),
@@ -208,10 +214,20 @@ export function Board({
     const [x, y] = [event.clientX - box.left, event.clientY - box.top].map((n) => Math.max(0, Math.min(7, Math.floor((n / box.width) * 8)))) as [number, number];
     return orientation === 'white' ? `${'abcdefgh'[x]}${8 - y}` : `${'abcdefgh'[7 - x]}${y + 1}`;
   };
+  /** Where the button went down, unless a piece was in hand already. */
+  const pressed = useRef<{ square: string; fen: string } | null>(null);
   /** Tells the look card what is under the pointer; a piece that was picked up comes first. */
   const point = (event: PointerEvent<HTMLElement>) => {
     const { selected, draggable } = ground.current!.state;
     useLook.setState({ at: draggable.current?.orig ?? selected ?? squareUnder(event) });
+  };
+  /** A click that neither picks up a piece nor moves one holds the square. The next one there lets go of it. */
+  const hold = (event: PointerEvent<HTMLElement>) => {
+    const { selected } = ground.current!.state;
+    const square = squareUnder(event);
+    const clicked = pressed.current?.square === square && pressed.current.fen === fen && !selected;
+    useLook.setState(({ held }) => ({ held: selected ? null : clicked ? (held === square ? null : square) : held }));
+    point(event);
   };
 
   const finishPromotion = (role: Role | null) => {
@@ -227,9 +243,10 @@ export function Board({
         className="cg-wrap"
         {...(onSquare && { onClick: (event) => onSquare(squareUnder(event)) })}
         {...(looking && {
+          onPointerDownCapture: (event) => (pressed.current = event.button === 0 && !ground.current!.state.selected ? { square: squareUnder(event), fen } : null),
           onPointerMove: point,
-          onPointerUp: point,
-          onPointerLeave: (event) => event.pointerType !== 'touch' && !ground.current!.state.selected && useLook.setState({ at: null }),
+          onPointerUp: hold,
+          onPointerLeave: (event) => event.pointerType !== 'touch' && !ground.current!.state.selected && useLook.setState(({ held }) => ({ at: held })),
         })}
       />
       {children}

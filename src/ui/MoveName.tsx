@@ -1,8 +1,10 @@
 // Names that show themselves: point at a move and the board plays it, point at a square or a piece
-// and it lights up, point at a chess word and a card explains it.
+// and it lights up, point at a line and it plays itself, point at a chess word and a card explains it.
+import { Play } from 'lucide-react';
 import { useCallback, useEffect, useRef, type ComponentProps, type FocusEvent, type KeyboardEvent, type MouseEvent, type PointerEvent, type ReactNode } from 'react';
 import { create } from 'zustand';
-import { fenAfter, sanOf } from '../chess/core.ts';
+import { fenAfter, positionFromFen, sanOf, type Color } from '../chess/core.ts';
+import { balance } from '../chess/trades.ts';
 import { withTerms, type TermRef } from '../data/terms.ts';
 import type { ArrowKind, Shape } from './Board.tsx';
 
@@ -10,8 +12,19 @@ import type { ArrowKind, Shape } from './Board.tsx';
 export type MoveRef = { fen: string; uci: string; kind?: ArrowKind | undefined; shapes?: Shape[] };
 /** Squares, or the pieces on them, and arrows that belong to them. */
 export type SpotRef = { text: string; squares: string[]; shapes?: Shape[] };
+/** A few moves in a row, which play themselves one after the other. */
+export type LineRef = {
+  text: string;
+  fen: string;
+  line: string[];
+  /** The arrows of the side that begins, and those of the other one. */
+  kind?: ArrowKind;
+  answers?: ArrowKind;
+  /** Whenever something is taken, what this side has won or lost so far is written on the board. */
+  counts?: Color | undefined;
+};
 /** Text with moves, squares and pieces in it. */
-export type Said = (string | MoveRef | SpotRef)[];
+export type Said = (string | MoveRef | SpotRef | LineRef)[];
 
 type Pointed = {
   move: { uci: string; after: string; kind: ArrowKind; shapes: Shape[] } | null;
@@ -25,6 +38,56 @@ const NOTHING: Pointed = { move: null, spot: null, term: null };
 export const usePointed = create<Pointed>(() => NOTHING);
 export const stopPointing = () => usePointed.setState(NOTHING);
 
+/** Time to see a move before the next one comes. */
+const NEXT = 1000;
+
+/**
+ * Shows one thing after the other, for as long as nothing else is pointed at. With `rest`, the last
+ * one goes away by itself after that time.
+ */
+function present(frames: Partial<Pointed>[], rest?: number) {
+  let now: Pointed = NOTHING;
+  let timer: number | undefined;
+  const on = () => usePointed.getState() === now;
+  const put = (i: number) => {
+    now = { ...NOTHING, ...frames[i] };
+    usePointed.setState(now, true);
+    const last = i + 1 === frames.length;
+    if (!last || rest) timer = window.setTimeout(() => on() && (last ? stopPointing() : put(i + 1)), last ? rest : NEXT);
+  };
+  if (frames.length) put(0);
+  return {
+    on,
+    end() {
+      clearTimeout(timer);
+      if (on()) stopPointing();
+    },
+  };
+}
+
+/** Such as "+3" and "−2". */
+const signed = (points: number) => (points > 0 ? `+${points}` : points < 0 ? `−${-points}` : '0');
+
+/** Every move of a line, as something to show. */
+function framesOf({ fen, line, kind = 'idea', answers = 'quiet', counts }: LineRef): Partial<Pointed>[] {
+  const lead = (at: string) => balance(positionFromFen(at)) * (counts === 'black' ? -1 : 1);
+  const start = lead(fen);
+  let after = fen;
+  return line.map((uci, i) => {
+    const before = lead(after);
+    after = fenAfter(after, [uci]);
+    const so = lead(after);
+    const count: Shape = { from: uci.slice(2, 4), kind: so > start ? 'best' : so < start ? 'threat' : 'quiet', label: signed(so - start) };
+    return { move: { uci, after, kind: i % 2 ? answers : kind, shapes: counts && so !== before ? [count] : [] } };
+  });
+}
+
+/** Plays a line without anybody pointing at it, and then puts the pieces back. Gives back what ends it. */
+export function playOnce(line: LineRef): () => void {
+  const { end } = present(framesOf(line), 2400);
+  return end;
+}
+
 /** Long enough that a pointer on its way to something else does not stir the board. */
 const PAUSE = 80;
 /** A card lies over other things, so it waits until the pointer rests. */
@@ -35,25 +98,20 @@ let mouse = '';
 const placeOf = ({ clientX, clientY }: { clientX: number; clientY: number }) => `${clientX} ${clientY}`;
 globalThis.addEventListener?.('pointermove', (event) => (mouse = placeOf(event)), true);
 
-/** Makes an element show something while the mouse or the keyboard focus is on it. */
-function useShowing(what: () => Partial<Pointed>, key: string, pause = PAUSE) {
-  const mine = useRef<Partial<Pointed> | null>(null);
+/** Makes an element show something, or a few things in a row, while the mouse or the keyboard focus is on it. */
+function useShowing(what: () => Partial<Pointed>[], key: string, pause = PAUSE) {
+  const mine = useRef<ReturnType<typeof present> | null>(null);
   const timer = useRef<number>(undefined);
   /** Where the mouse was lying when this came under it. */
   const slidUnder = useRef<string | null>(null);
-  const isShown = () => {
-    const now = usePointed.getState();
-    return mine.current !== null && (Object.keys(mine.current) as (keyof Pointed)[]).every((part) => mine.current![part] === now[part]);
-  };
   const hide = useCallback(() => {
     clearTimeout(timer.current);
-    if (isShown()) stopPointing();
+    mine.current?.end();
     mine.current = null;
   }, []);
   const show = () => {
-    clearTimeout(timer.current);
-    mine.current = what();
-    usePointed.setState({ ...NOTHING, ...mine.current });
+    hide();
+    mine.current = present(what());
   };
   // What disappears under the pointer never sees it leave.
   useEffect(() => hide, [hide, key]);
@@ -61,7 +119,7 @@ function useShowing(what: () => Partial<Pointed>, key: string, pause = PAUSE) {
   return {
     show,
     hide,
-    shown: isShown,
+    shown: () => mine.current?.on() ?? false,
     handlers: {
       onPointerEnter: (event: PointerEvent) => {
         if (event.pointerType === 'touch') return;
@@ -105,7 +163,7 @@ function toggle({ show, hide, shown }: Showing, event: MouseEvent<HTMLElement>) 
 }
 
 const usePointing = ({ fen, uci, kind = 'idea', shapes = [] }: MoveRef) =>
-  useShowing(() => ({ move: { uci, after: fenAfter(fen, [uci]), kind, shapes } }), `${fen} ${uci}`);
+  useShowing(() => [{ move: { uci, after: fenAfter(fen, [uci]), kind, shapes } }], `${fen} ${uci}`);
 
 /** A button that is part of the text. After a real one, the line could break before a comma or a full stop. */
 const Word = (props: ComponentProps<'span'>) => (
@@ -133,7 +191,7 @@ export function MoveName({ move, onPlay, children }: { move: MoveRef; onPlay?: (
 
 /** A square or a piece in a sentence, which lights up on the board. */
 export function Spot({ spot }: { spot: SpotRef }) {
-  const showing = useShowing(() => ({ spot }), spot.squares.join(' '));
+  const showing = useShowing(() => [{ spot }], spot.squares.join(' '));
   return (
     <Word className="spot-link" {...showing.handlers} onClick={(event) => toggle(showing, event)}>
       {spot.text}
@@ -141,10 +199,20 @@ export function Spot({ spot }: { spot: SpotRef }) {
   );
 }
 
+/** A few moves in a row: the board plays them one by one, and a click begins again. */
+export function LineName({ line }: { line: LineRef }) {
+  const showing = useShowing(() => framesOf(line), `${line.fen} ${line.line.join(' ')}`);
+  return (
+    <Word className="move-link play-link" {...showing.handlers} onClick={(event) => toggle(showing, event)}>
+      <Play aria-hidden /> {line.text}
+    </Word>
+  );
+}
+
 /** A chess word, explained next to it. */
 export function Term({ id, children }: { id: string; children: ReactNode }) {
   const word = useRef<HTMLSpanElement>(null);
-  const showing = useShowing(() => ({ term: { id, word: word.current! } }), id, REST);
+  const showing = useShowing(() => [{ term: { id, word: word.current! } }], id, REST);
   return (
     <Word ref={word} className="term" aria-describedby="term-card" {...showing.handlers} onClick={(event) => toggle(showing, event)}>
       {children}
@@ -182,6 +250,7 @@ export function Say({ said, seen }: { said: Said | string; seen?: readonly strin
     .map((part, i) =>
       typeof part === 'string' ? part
       : 'uci' in part ? <MoveName key={i} move={part} />
+      : 'line' in part ? <LineName key={i} line={part} />
       : 'term' in part ? <Term key={i} id={part.term}>{part.text}</Term>
       : <Spot key={i} spot={part} />,
     );

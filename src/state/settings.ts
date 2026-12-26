@@ -50,7 +50,7 @@ export type Settings = {
 
 export type PatternProgress = { solved: string[]; tries: number };
 /** The best result in a lesson, such as the moves found in a famous game, and when it was last done. */
-export type LessonResult = { right: number; of: number; last: number };
+export type LessonResult = { right: number; of: number; last: number; /** Where it goes on: how many were right in a row, up to now. */ streak?: number };
 
 const DEFAULTS: Settings = {
   theme: 'auto',
@@ -99,6 +99,8 @@ type Store = Memory & {
   forgetOpening: (key: string) => void;
   recordPattern: (theme: string, id: string, solved: boolean) => void;
   recordLesson: (key: string, right: number, of: number) => void;
+  /** The same for something that has to go right several times in a row. */
+  recordStreak: (key: string, streak: number, of: number) => void;
 };
 
 const darkMode = matchMedia('(prefers-color-scheme: dark)');
@@ -237,6 +239,8 @@ export const useSettings = create<Store>((set, get) => {
         const best = old && old.right / old.of > right / of ? old : { right, of };
         return { lessons: { ...lessons, [key]: { ...best, last: Date.now() } } };
       }),
+    recordStreak: (key, streak, of) =>
+      make(({ lessons }) => ({ lessons: { ...lessons, [key]: { right: Math.max(lessons[key]?.right ?? 0, Math.min(streak, of)), of, streak, last: Date.now() } } })),
   };
 });
 

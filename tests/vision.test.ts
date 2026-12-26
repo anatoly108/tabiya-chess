@@ -1,16 +1,16 @@
 import { makeSquare, parseSquare } from 'chessops/util';
 import { describe, expect, it } from 'vitest';
-import { INITIAL_FEN, legalMoves, opposite, positionFromFen, turnOf } from '../src/chess/core.ts';
+import { INITIAL_FEN, legalMoves, opposite, positionFromFen, sanLine, turnOf } from '../src/chess/core.ts';
 import { exchange } from '../src/chess/trades.ts';
 import { extend, newLine } from '../src/chess/game.ts';
 import { importPgn } from '../src/chess/pgn.ts';
 import { CLASSICS } from '../src/data/classics.ts';
 import {
-  ROUNDS, attacked, covers, deal, hop, inTheGame, plainDistance, reason, route, shortestRoute, shuffled, stepsOf, winnable,
+  ROUNDS, attacked, baitIn, covers, deal, hop, inTheGame, plainDistance, reason, route, shortestRoute, shuffled, stepsOf, takeOrLeave, winnable,
   type Random, type Round, type Source,
 } from '../src/practice/vision.ts';
 import type { Said } from '../src/ui/MoveName.tsx';
-import { wordsOf } from './helpers.ts';
+import { linesOf, wordsOf } from './helpers.ts';
 
 const words = (said: Said | null) => said && wordsOf(said);
 /** The same numbers every time. */
@@ -102,6 +102,39 @@ describe('dealing the rounds', () => {
     }
   });
 
+  it('asks whether to take something, and has a good reason either way', () => {
+    for (const seed of [1, 2, 3]) {
+      const rounds = of(deal('bait', sources, seeded(seed)), 'bait');
+      expect(rounds).toHaveLength(ROUNDS);
+      expect(rounds.filter(({ free }) => free)).toHaveLength(ROUNDS / 2);
+      for (const round of rounds) {
+        const { fen, side, square, free, line } = round;
+        const pos = positionFromFen(fen);
+        // It always looks as if it could be won.
+        expect(exchange(pos, parseSquare(square)!, side)).toBeGreaterThan(0);
+        expect(line[0]!.slice(2, 4)).toBe(square);
+        expect(sanLine(fen, line)).toHaveLength(line.length);
+        const said = takeOrLeave(round);
+        expect(said).toHaveLength(free ? 1 : 2);
+        expect(linesOf(said.at(-1)!)).toEqual([sanLine(fen, line).join(' ')]);
+        if (!free) expect(words(said[1]!)).toMatch(/^But /);
+      }
+    }
+  });
+
+  it('knows when to leave a piece alone', () => {
+    // After bxa4 the knight gives check on c6 and takes the queen.
+    const fen = '3k3r/2p3pp/pb2p3/1p1pN3/Pq1P4/4PQ2/1P3KPP/R1B4R b - - 0 20';
+    const { sure, ...bait } = baitIn(fen)!;
+    expect(bait).toEqual({ square: 'a4', free: false, line: ['b5a4', 'e5c6', 'd8d7', 'c6b4'] });
+    expect(sure()).toBe(true);
+    // The engine would take it, so there must be more to it than the rules can see.
+    expect(baitIn(fen, 'b5a4')?.free).not.toBe(false);
+    // Nothing is said about a position with a checkmate to play, or without anything to take.
+    expect(baitIn('r1bqkbnr/pppp1ppp/2n5/4p2Q/2B1P3/8/PPPP1PPP/RNB1K1NR w KQkq - 2 4')).toBeNull();
+    expect(baitIn(INITIAL_FEN)).toBeNull();
+  });
+
   it('finds every check, and only checks', () => {
     const rounds = of(deal('checks', sources, seeded(5)), 'moves');
     expect(rounds).toHaveLength(ROUNDS);
@@ -141,6 +174,7 @@ describe('dealing the rounds', () => {
     // Here the pawn only stepped to the square the bishop had left.
     const away = { line: extend(newLine('r3k2r/2p2ppp/p2qpn2/1p1pN3/1b1P4/PP2P3/1P1N1PPP/R1BQK2R b KQkq - 0 12'), ['b4a5', 'b3b4']), side: 'black' as const, game: { id: 'y', opponent: 'rival' } };
     expect(inTheGame({ fen: away.line.startFen, side: 'black', lead: null, from: { source: away, ply: 0 }, kind: 'pick', whose: 'black', answer: ['b4'] })).toBeNull();
+    expect(words(inTheGame({ ...at, kind: 'bait', square: 'e5', free: true, line: ['h5e5'] }))).toBe('In the game you played Nf3, and left it there.');
     // A famous game is not the user's.
     expect(inTheGame({ ...at, from: { source: { line, side: 'white' }, ply: 6 }, kind: 'pick', whose: 'black', answer: ['f7'] })).toBeNull();
   });

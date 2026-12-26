@@ -3,7 +3,7 @@ import { ArrowLeft, ArrowRight, Check, Eye, Grid3x3, Lightbulb, Repeat, Swords, 
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { walked, type FreeBoard } from '../board/lines.ts';
 import { TryOut } from '../board/TryOut.tsx';
-import { COLOR_NAME, opposite } from '../chess/core.ts';
+import { COLOR_NAME, fenAfter, opposite, sanOf } from '../chess/core.ts';
 import { epds, extend, fenAt, lastFen, lastMoveAt, makePly, moveLabel, newLine, sideAt, type GameLine } from '../chess/game.ts';
 import { LESSONS, lessonById, noteFor, type Lesson } from '../data/repertoire.ts';
 import { liveEngine } from '../engine/browser.ts';
@@ -17,6 +17,7 @@ import { navigate } from '../state/router.ts';
 import { useSettings } from '../state/settings.ts';
 import { Board, type Shape } from '../ui/Board.tsx';
 import { Link, ask, dayWithin, useKeys } from '../ui/bits.tsx';
+import { Glyph, LABELS, isError } from '../ui/labels.tsx';
 import { MiniBoard } from '../ui/MiniBoard.tsx';
 import { MoveButton, MoveName, Say, usePointed, type Said } from '../ui/MoveName.tsx';
 import { play, soundFor } from '../ui/sound.ts';
@@ -24,7 +25,8 @@ import { count } from '../words.ts';
 import { familyOf } from '../you/report.ts';
 import { useReport } from '../you/store.ts';
 import { CleanRuns } from './CleanRuns.tsx';
-import { SITTING, dueNow, goingOn, learning, lineOf, otherLesson, sideOf, whereLeft, worthLearning, type Left } from './heart.ts';
+import { SITTING, dueNow, learning, lineOf, otherLesson, sideOf, whereLeft, worthLearning, type Left } from './heart.ts';
+import { GoingOn, Plans } from './Plans.tsx';
 
 const SIDES = ['white', 'black'] as const;
 
@@ -370,7 +372,7 @@ function LineRun({
             </div>
           </div>
           {step > 0 && <Sofar line={line} step={step} />}
-          {over && !taught && left.length > 0 && <InYourGames line={line} left={left} />}
+          {over && !taught && left.length > 0 && <InYourGames lesson={lesson} left={left} />}
           {over && <button className="text-link" onClick={() => setTrying(board)}><Grid3x3 aria-hidden />Try other moves</button>}
         </div>
       </aside>
@@ -401,15 +403,6 @@ const Note = ({ line, ply }: { line: GameLine; ply: number }) => (
   <p className="their-move"><MoveName move={{ ...lastMoveAt(line, ply + 1)!, kind: 'idea' }} /> <Say said={noteAt(line, ply)} /></p>
 );
 
-const Plans = ({ lesson }: { lesson: Lesson }) => (
-  <dl className="lesson-about">
-    <dt>Their idea</dt>
-    <dd><Say said={lesson.theirPlan} /></dd>
-    <dt>Your idea</dt>
-    <dd><Say said={lesson.yourPlan} /></dd>
-  </dl>
-);
-
 /** The moves so far. Each of them can be pointed at. */
 const Sofar = ({ line, step }: { line: GameLine; step: number }) => (
   <p className="so-far">
@@ -431,32 +424,41 @@ function Over({ lesson, taught, clean }: { lesson: Lesson; taught: boolean; clea
       {/* The reason for a move comes with the next one, and here there is none. */}
       {!taught && theirs && <Note line={line} ply={last - 1} />}
       {(!taught || theirs) && <Note line={line} ply={last} />}
-      <dl className="lesson-about">
-        <dt>How to go on</dt>
-        <dd><Say said={goingOn(lesson)} /></dd>
-        {lesson.watchOut && <><dt>Watch out</dt><dd><Say said={lesson.watchOut} /></dd></>}
-      </dl>
+      <GoingOn lesson={lesson} />
     </>
   );
 }
 
 /** Moments in the user's games where something else was played than the line has. */
-function InYourGames({ line, left }: { line: GameLine; left: Left[] }) {
+function InYourGames({ lesson, left }: { lesson: Lesson; left: Left[] }) {
+  const line = lineOf(lesson);
   return (
     <section>
       <h2>In your own games</h2>
       <ul className="moments">
-        {left.slice(0, 4).map(({ game, ply, uci }) => (
-          <li key={game.id}>
-            <MoveButton move={{ fen: fenAt(line, ply), uci, kind: 'played' }} onClick={() => navigate(`/review/${game.id}?ply=${ply + 1}`)}>
-              <Eye aria-hidden />
-              <span>
-                <strong>{moveLabel(line, ply)}{makePly(fenAt(line, ply), uci)?.san} instead of {line.plies[ply]!.san}</strong>
-                <small>{[`Against ${game.opponent}`, dayWithin(game.playedOn)].filter(Boolean).join(', ')}. {game.slips.some((slip) => slip.ply === ply) ? 'It was a mistake.' : 'It was no mistake.'}</small>
-              </span>
-            </MoveButton>
-          </li>
-        ))}
+        {left.slice(0, 4).map(({ game, ply, uci }) => {
+          const fen = fenAt(line, ply);
+          const { label, reply } = game.judged[ply]!;
+          const answer = isError(label) ? reply : null;
+          return (
+            <li key={game.id}>
+              {/* Pointed at, the board shows the move and the answer that hurts. */}
+              <MoveButton
+                move={{ fen, uci, kind: 'played', shapes: answer ? [{ from: answer.slice(0, 2), to: answer.slice(2, 4), kind: 'threat' }] : [] }}
+                onClick={() => navigate(`/review/${game.id}?ply=${ply + 1}`)}
+              >
+                <Glyph label={label} />
+                <span>
+                  <strong>{moveLabel(line, ply)}{sanOf(fen, uci)} instead of {line.plies[ply]!.san}</strong>
+                  <small>
+                    {[`Against ${game.opponent}`, dayWithin(game.playedOn)].filter(Boolean).join(', ')}.{' '}
+                    {answer ? `${LABELS[label].name}. The best answer was ${sanOf(fenAfter(fen, [uci]), answer)}.` : 'It was no mistake, only another way to play.'}
+                  </small>
+                </span>
+              </MoveButton>
+            </li>
+          );
+        })}
       </ul>
       {left.length > 4 && <p className="hint">And in {count(left.length - 4, 'more game')}.</p>}
     </section>
@@ -512,7 +514,7 @@ export function HeartSection() {
       <header className="section-head">
         <div>
           <h2>Openings by heart</h2>
-          <small>{due.length ? `${count(due.length, 'line is', 'lines are')} due. It takes a minute each.` : 'The first moves from memory, a few lines at a time.'}</small>
+          <small>{due.length ? `${count(due.length, 'line is', 'lines are')} due. About a minute${due.length > 1 ? ' each' : ''}.` : 'The first moves from memory, a few lines at a time.'}</small>
         </div>
         <div className="row">
           {due.length > 0 && <GoThrough due={due.length} />}

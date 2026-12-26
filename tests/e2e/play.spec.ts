@@ -77,6 +77,30 @@ test('warns before a blunder and lets the user decide', async ({ page }) => {
   await expect.poll(async () => (await moves(page)).length).toBe(2);
 });
 
+test('warns before a piece is given away even when that hardly matters', async ({ page }) => {
+  await openPosition(page, '6k1/pp3pp1/7p/8/8/2N2N2/PPPQ1PPP/3R1RK1 w - - 0 20', { alarm: true });
+  await dragMove(page, 'd2h6');
+  await expect(page.getByText('Wait. Look at Qxh6 again.')).toBeVisible();
+  await page.getByRole('button', { name: 'What did I miss?' }).click();
+  await expect(page.locator('.card.bad')).toContainText('comes out ahead: the queen for a pawn.');
+  await page.getByRole('button', { name: 'Take it back' }).click();
+  await expectMoves(page, []);
+});
+
+test('keeps its buttons in sight at the end of a game, whatever is opened', async ({ page }) => {
+  await page.setViewportSize({ width: 1180, height: 700 });
+  await openPosition(page, '6k1/5ppp/8/8/8/8/5PPP/R5K1 w - - 0 1');
+  await dragMove(page, 'a1a8');
+  await page.getByRole('button', { name: 'Look', exact: true }).click();
+  await page.getByRole('button', { name: 'Why is it checkmate?' }).click();
+  await expect(page.locator('.why-mate')).toContainText('Check from the rook on a8.');
+  await expect(page.locator('.tools')).toBeInViewport({ ratio: 1 });
+  // What does not fit scrolls above them.
+  await page.getByRole('button', { name: 'Review game' }).scrollIntoViewIfNeeded();
+  await expect(page.getByRole('button', { name: 'Review game' })).toBeInViewport({ ratio: 1 });
+  await expect(page.locator('.tools')).toBeInViewport({ ratio: 1 });
+});
+
 test('promotes to the chosen piece', async ({ page }) => {
   await openPosition(page, '8/P6k/8/8/8/8/8/K7 w - - 0 1');
   await clickMove(page, 'a7a8');

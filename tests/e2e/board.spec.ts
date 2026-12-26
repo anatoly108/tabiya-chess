@@ -43,13 +43,45 @@ test('tries moves for both sides, and keeps every line', async ({ page }) => {
   await clickMove(page, 'd2d4');
   await page.reload();
   await page.keyboard.press('Home');
-  await page.getByRole('button', { name: 'What was here before' }).click();
+  const before = page.locator('.boards-before button');
+  await expect(before).toHaveCount(1);
+  await before.filter({ hasText: '1.e4 e5 2.Nf3' }).click();
   await expect.poll(() => pieceOn(page, 'g5')).toBe('black pawn');
   await page.keyboard.press('Home');
-  await page.getByRole('button', { name: 'What was here before' }).click();
+  await before.filter({ hasText: '1.d4' }).click();
   await expect.poll(() => pieceOn(page, 'g5')).toBeNull();
   await page.keyboard.press('ArrowRight');
   await expect.poll(() => pieceOn(page, 'd4')).toBe('white pawn');
+});
+
+test('holds a square that was clicked, and plays the trade on it', async ({ page }) => {
+  // The knight on d5 is attacked by a knight and a rook, and protected by a pawn.
+  await page.goto('/practice');
+  await paste(page, '4k3/8/4p3/3n4/8/2N5/8/3RK3 w - - 0 1');
+  await expect.poll(() => pieceOn(page, 'd5')).toBe('black knight');
+  await page.locator('.panel').getByText('Look', { exact: true }).click();
+  const look = page.locator('.card.look');
+  await clickSquare(page, 'd5');
+  await expect(look).toContainText('knight on d5');
+  // On the way to the words the pointer leaves the board, and the card stays.
+  const trade = look.locator('.play-link');
+  await trade.hover();
+  await expect.poll(() => pieceOn(page, 'd5'), { timeout: 3000 }).toBe('white knight');
+  await expect.poll(() => pieceOn(page, 'd5'), { timeout: 3000 }).toBe('black pawn');
+  await expect.poll(() => pieceOn(page, 'd5'), { timeout: 3000 }).toBe('white rook');
+  await expect(page.locator('.board .cg-custom-svgs')).toContainText('+1');
+  await expect(look).toContainText('knight on d5');
+  // Whoever points elsewhere has the position back.
+  await page.locator('.panel h1, .panel h2, .panel h3').first().hover();
+  await expect.poll(() => pieceOn(page, 'd5')).toBe('black knight');
+  expect(await pieceOn(page, 'c3')).toBe('white knight');
+});
+
+test('says that it is over when a finished position is put on the board', async ({ page }) => {
+  await page.goto('/practice');
+  await paste(page, 'R5k1/5ppp/8/8/8/8/5PPP/6K1 b - - 0 1');
+  await expect(card(page)).toContainText('checkmate');
+  await expect(page.getByRole('button', { name: 'Play on' })).toBeDisabled();
 });
 
 test('sets up a position by hand and plays it out', async ({ page }) => {

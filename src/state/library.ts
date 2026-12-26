@@ -6,7 +6,7 @@ import { detectSide, importPgn, toNewGame } from '../chess/pgn.ts';
 import { reviewEngines } from '../engine/browser.ts';
 import { loadBook } from '../play/openings.ts';
 import { keyOf, type Card } from '../practice/cards.ts';
-import { analyseGame, strengthOf, type Review } from '../review/analyse.ts';
+import { RULES, analyseGame, judgeGame, strengthOf, type Review } from '../review/analyse.ts';
 import { reviewUpdate } from '../review/summary.ts';
 import { ApiError, api } from './api.ts';
 import { useSettings } from './settings.ts';
@@ -28,7 +28,8 @@ type LibraryStore = {
   loaded: boolean;
   /** Games to analyse: new ones, then those waiting for a second, deeper look. */
   queue: string[];
-  current: { id: string; done: number; total: number } | null;
+  /** The one being analysed, and how much of it is done, from 0 to 1. */
+  current: { id: string; share: number } | null;
   paused: boolean;
   failed: Record<string, string>;
   load: () => Promise<void>;
@@ -68,6 +69,20 @@ export const useLibrary = create<LibraryStore>((set, get) => {
     if (line && game.review) await api.saveReview(id, reviewUpdate(line, game.review as Review, side));
   };
 
+  /** Games judged by older rules get their verdicts again, from the analysis they have. */
+  const judgeAgain = async () => {
+    if ((await api.memory())['rules'] === RULES) return;
+    const book = await loadBook();
+    for (const { id, reviewed } of await api.games()) {
+      if (!reviewed) continue;
+      const { pgn, side, review, strength } = await api.game(id);
+      const line = importPgn(pgn).games[0]?.line;
+      const { positions } = review as Review;
+      if (line && positions.length === line.plies.length + 1) await api.saveReview(id, reviewUpdate(line, { ...judgeGame(line, positions, book), strength }, side));
+    }
+    await api.remember('rules', RULES);
+  };
+
   /** Games without a review keep their order; after them come second looks, the latest game first. */
   const arrange = (queue: string[]) => {
     const { games } = get();
@@ -82,7 +97,7 @@ export const useLibrary = create<LibraryStore>((set, get) => {
     const again = get().games.find((g) => g.id === id)?.reviewed ?? false;
     const abort = new AbortController();
     running = { id, again, abort };
-    set({ current: { id, done: 0, total: 1 } });
+    set({ current: { id, share: 0 } });
     try {
       const game = await api.game(id);
       if (game.strength < wanted()) {
@@ -93,7 +108,7 @@ export const useLibrary = create<LibraryStore>((set, get) => {
           book: await loadBook(),
           depth: game.reviewed ? useSettings.getState().settings.depth : 'quick',
           signal: abort.signal,
-          onProgress: (done, total) => set({ current: { id, done, total } }),
+          onProgress: (share) => set({ current: { id, share } }),
         });
         // While the engine was busy the side may have been chosen, or another tab may have finished.
         const now = await api.game(id);
@@ -140,6 +155,8 @@ export const useLibrary = create<LibraryStore>((set, get) => {
     failed: {},
 
     async load() {
+      // Before anybody sees them: pages keep what they work out from the verdicts.
+      await judgeAgain().catch((error: unknown) => console.error(error));
       await refresh();
       const { games } = get();
       const fresh = games.filter((g) => !g.reviewed);

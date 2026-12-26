@@ -2,9 +2,10 @@
 // players of the next level do differently.
 import type { Color } from '../../shared/types.ts';
 import { epdOfFen } from '../chess/core.ts';
+import { CAUSES, isTheirs, type CauseId, type Slip } from '../review/slips.ts';
 import { typical } from '../rivals/report.ts';
 import { median, mostCommon, type HabitId, type Speed, type Tally } from '../rivals/study.ts';
-import { CAUSES, STAGE, isTheirs, type CauseId, type GameFacts, type Slip } from './facts.ts';
+import { STAGE, type GameFacts } from './facts.ts';
 
 /** A slip and the game it is from. */
 export type Seen = Slip & { game: GameFacts };

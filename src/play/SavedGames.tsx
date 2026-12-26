@@ -47,7 +47,7 @@ export function SavedGames({ unfinished = false, limit, onOpen }: { /** Only tho
     <ul className="saved-games">
       {games.filter(({ about }) => !unfinished || !about.end).slice(0, limit).map((game) => {
         const { id, savedAt, about } = game;
-        const name = about.opening ?? 'Game from a set position';
+        const name = about.opening ?? (about.plies ? 'Game from a set position' : 'At the very first move');
         return (
           <li key={id} className={id === current ? 'on' : ''}>
             <button className="saved-game" onClick={() => void open(id)}>

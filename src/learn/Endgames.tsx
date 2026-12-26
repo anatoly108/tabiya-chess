@@ -65,15 +65,16 @@ const placesIn = (line: GameLine) => [line.startFen, ...line.plies.map((p) => p.
 
 function Trainer({ lesson }: { lesson: Ending }) {
   const { side } = lesson;
-  const recordLesson = useSettings((s) => s.recordLesson);
-  const before = useSettings((s) => s.lessons[`endgame:${lesson.id}`]?.right ?? 0);
+  const record = useSettings((s) => s.recordStreak);
+  const before = useSettings((s) => s.lessons[`endgame:${lesson.id}`]);
   const [line, setLine] = useState(() => newLine(lesson.deal(Math.random)));
   const [waiting, setWaiting] = useState(false);
   const [finish, setFinish] = useState<Finish | null>(null);
   const [advice, setAdvice] = useState<Advice | null>(null);
   const [showing, setShowing] = useState(false);
   const [helped, setHelped] = useState(false);
-  const [streak, setStreak] = useState(before);
+  /** Wins in a row, over all visits. A loss ends it. */
+  const [streak, setStreak] = useState(before?.streak ?? before?.right ?? 0);
   const [marked, setMarked] = useState(true);
   const pointed = usePointed((s) => s.move);
   const timer = useRef<number>(undefined);
@@ -96,10 +97,10 @@ function Trainer({ lesson }: { lesson: Ending }) {
     setFinish(result);
     setShowing(false);
     play(result.won ? 'right' : 'wrong');
-    if (!result.won) return setStreak(0);
-    if (helped || showing) return;
-    setStreak(streak + 1);
-    recordLesson(`endgame:${lesson.id}`, Math.min(streak + 1, ENOUGH), ENOUGH);
+    if (result.won && (helped || showing)) return;
+    const now = result.won ? streak + 1 : 0;
+    setStreak(now);
+    record(`endgame:${lesson.id}`, now, ENOUGH);
   };
   const deal = () => {
     clearTimeout(timer.current);
@@ -240,7 +241,7 @@ function Trainer({ lesson }: { lesson: Ending }) {
           </Switch>
           <section>
             <h2>How it is done</h2>
-            <ol className="method">{lesson.steps.map((step) => <li key={step}><Say said={step} /></li>)}</ol>
+            <ol className="method">{lesson.steps.map((step) => <li key={step}><span><Say said={step} /></span></li>)}</ol>
           </section>
         </div>
       </aside>

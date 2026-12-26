@@ -79,11 +79,22 @@ const own = (list: Mistake[]): Card[] => list.map((mistake) => ({ from: 'game', 
 /** The same mistake in two games is one exercise. */
 const once = (cards: Card[]) => [...new Map(cards.map((card) => [keyOf(card), card])).values()];
 
+/** Two positions of a game that are closer than this, in moves of both sides, look much the same. */
+const APART = 12;
+
+/** The mistakes that do not look like one before them, and then the others. */
+function spread(mistakes: Mistake[]): { first: Mistake[]; rest: Mistake[] } {
+  const [first, rest]: [Mistake[], Mistake[]] = [[], []];
+  for (const m of mistakes) (first.some((one) => one.gameId === m.gameId && Math.abs(one.ply - m.ply) < APART) ? rest : first).push(m);
+  return { first, rest };
+}
+
 /** Some of the user's mistakes, those that are due first. */
 export function dealOwn(mistakes: Mistake[]): Card[] {
   const ready = due(mistakes);
   // Nothing is due, but the user came to practise: go through them anyway.
-  return once(own(ready.length ? ready : mistakes)).slice(0, SESSION);
+  const { first, rest } = spread(ready.length ? ready : mistakes);
+  return once(own([...first, ...rest])).slice(0, SESSION);
 }
 
 /** Of today's exercises from the user's own games, how many are about what costs them the most. */
@@ -109,7 +120,7 @@ export async function dealCards(deck: string, all: Mistake[], focus: ReadonlySet
   }
   const ready = due(mistakes);
   const first = ready.filter(({ id }) => focus.has(id)).slice(0, ABOUT_FOCUS);
-  const mine = once(own([...first, ...ready.filter((m) => !first.includes(m))])).slice(0, 6);
+  const mine = once(own(spread([...first, ...ready.filter((m) => !first.includes(m))]).first)).slice(0, 6);
   // The first patterns are the easiest; harder ones join as those are solved.
   const open = PATTERNS.filter((_, i) => i < 4 || (patterns[PATTERNS[i - 3]!.id]?.solved.length ?? 0) >= 5);
   const needed = SESSION - mine.length;

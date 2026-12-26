@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { askPeople } from '../engine/people.ts';
 import { useHasMaia } from '../rivals/MaiaProgress.tsx';
-import { myRating } from '../rivals/store.ts';
+import { myLevel, myRating } from '../rivals/store.ts';
 import { MoveName } from '../ui/MoveName.tsx';
 
 /** How many people find a move. Says nothing until Maia is on this computer. */
@@ -25,7 +25,7 @@ export function Finders({ fen, uci }: { fen: string; uci: string }) {
   return (
     // The line is there from the start, so nothing moves when the number comes in.
     <p className="hint finders">
-      {n === null ? '\u00a0' : <>{n < 1 ? 'Hardly anybody at your level finds' : `${n < 20 ? 'Only ' : ''}${n} of 100 players at your level ${n === 1 ? 'finds' : 'find'}`} {move}.</>}
+      {n === null ? '\u00a0' : <>{n < 1 ? `Hardly anybody ${myLevel()} finds` : `${n < 20 ? 'Only ' : ''}${n} of 100 players ${myLevel()} ${n === 1 ? 'finds' : 'find'}`} {move}.</>}
     </p>
   );
 }

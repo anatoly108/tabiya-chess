@@ -2,7 +2,7 @@ import { Lightbulb, MessageCircleQuestion, RotateCcw } from 'lucide-react';
 import { Fragment, type ReactNode } from 'react';
 import { COLOR_NAME, opposite, positionFromFen } from '../chess/core.ts';
 import { extend, fenAt, lastFen, newLine, type GameLine } from '../chess/game.ts';
-import { sentences, tells, trouble } from '../review/explain.ts';
+import { playIt, playedOut, quietly, sentences, tells, trouble } from '../review/explain.ts';
 import { compared, leadOf, winChance } from '../review/score.ts';
 import { MoveName, Say, type MoveRef, type Said } from '../ui/MoveName.tsx';
 import { answerLength } from './exercise.ts';
@@ -14,8 +14,12 @@ const roleOn = (fen: string, square: string) =>
 
 const moves = (n: number, more = '') => `${n} ${more}${n === 1 ? 'move' : 'moves'}`;
 
-const Moves = ({ line }: { line: GameLine }) =>
-  line.plies.map((p, i) => <Fragment key={i}><MoveName move={{ fen: fenAt(line, i), uci: p.uci, kind: 'best' }} /> </Fragment>);
+const Moves = ({ line }: { line: GameLine }) => (
+  <>
+    {line.plies.map((p, i) => <Fragment key={i}><MoveName move={{ fen: fenAt(line, i), uci: p.uci, kind: 'best' }} /> </Fragment>)}
+    <Say said={playIt(line.startFen, line.plies.map(({ uci }) => uci), 'best')} />
+  </>
+);
 
 /** The task, what happened, and what to do next. */
 export function ExerciseCard({
@@ -46,8 +50,10 @@ export function ExerciseCard({
     about ? about
     : exercise.mateIn && exercise.mateIn > 1 ? <>It forces checkmate in {moves(exercise.mateIn)}: <Moves line={solution} /></>
     // The notation already says as much.
-    : !said.length || said[0] === 'Gives check.' || said[0] === 'It is checkmate.' ? null
-    : <Say said={said} />;
+    : said.length && said[0] !== 'Gives check.' && said[0] !== 'It is checkmate.' ? <Say said={exercise.rule === 'best' ? [...said, ...playedOut(exercise.fen, exercise.solution, 'best')] : said} />
+    // One move that does nothing in particular: the moves after it show what it is for.
+    : exercise.mateIn === null && exercise.rule === 'best' ? <Say said={quietly(exercise.fen, exercise.solution)} />
+    : null;
   const slow = status === 'wrong' && wrong!.why.slow;
   const mates = exercise.rule === 'mate' ? exercise.mateIn! : null;
   const took = Math.ceil(line.plies.length / 2);
@@ -82,7 +88,7 @@ export function ExerciseCard({
         </>
       ) : (
         <>
-          <h3>{COLOR_NAME[side]} to move</h3>
+          <h3>{COLOR_NAME[side]} to move{status === 'checking' && <span className="dots" role="status" aria-label="Looking at your move"><i /><i /><i /></span>}</h3>
           {settled === 0 ? <div className="task">{task}</div> : <GoingOn state={state} settled={settled} />}
           {wrong && status === 'wrong' && (
             <p className="verdict">
@@ -110,11 +116,10 @@ export function ExerciseCard({
           </Fragment>
         ) : (
           <Fragment key="open">
-            {next && hint < 2 && (
-              <button className="button" onClick={state.giveHint} disabled={!ready}>
-                <Lightbulb aria-hidden /> {hint === 0 ? 'Hint' : 'Another hint'}
-              </button>
-            )}
+            {/* It stays in its place while there is nothing to hint at, or the next button would slide under the mouse. */}
+            <button className="button" onClick={state.giveHint} disabled={!ready || !next || hint === 2}>
+              <Lightbulb aria-hidden /> {hint === 0 ? 'Hint' : 'Another hint'}
+            </button>
             <button className="button" onClick={state.reveal} disabled={!ready}>Show me</button>
             {line.plies.length > 0 && ready && <button className="button" onClick={state.retry}><RotateCcw aria-hidden /> Start over</button>}
           </Fragment>

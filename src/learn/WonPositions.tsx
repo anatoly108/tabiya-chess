@@ -6,7 +6,7 @@ import type { Review } from '../review/analyse.ts';
 import { formatScore, mateFor, winChance, type Score } from '../review/score.ts';
 import { api } from '../state/api.ts';
 import { useLibrary } from '../state/library.ts';
-import { Link } from '../ui/bits.tsx';
+import { Link, dayWithin } from '../ui/bits.tsx';
 import { MiniBoard } from '../ui/MiniBoard.tsx';
 
 type Won = { id: string; ply: number; fen: string; side: Color; opponent: string; score: Score; drawn: boolean; playedOn: string | null };
@@ -34,8 +34,8 @@ const howFar = ({ score, side }: Won) => {
   return mate ? `You had checkmate in ${mate}` : `You were winning, ${formatScore(score).replace('-', '+')}`;
 };
 
-/** Positions from the user's own games that were as good as won. */
-export function WonPositions() {
+/** Positions from the user's own games that were as good as won, the `most` recent ones. */
+export function WonPositions({ most = Infinity }: { most?: number }) {
   const games = useLibrary((s) => s.games);
   const [list, setList] = useState<Won[]>([]);
   useEffect(() => {
@@ -60,16 +60,17 @@ export function WonPositions() {
       <header>
         <h2>You were winning here</h2>
         <small>From your own games that slipped away. Play them out, this time to the end.</small>
+        {list.length > most && <Link to="/learn/endgames" className="text-link">All {list.length}</Link>}
       </header>
       <ul className="done-list">
-        {list.map((won) => (
+        {list.slice(0, most).map((won) => (
           <li key={won.id}>
             <Link to={`/review/${won.id}?ply=${won.ply}&play`} className="done-tile">
               <MiniBoard fen={won.fen} orientation={won.side} />
               <span>
                 <strong>{won.opponent}</strong>
                 <small>{howFar(won)}</small>
-                <small>{won.drawn ? 'It ended in a draw' : 'You lost it'}{won.playedOn ? `, ${won.playedOn}` : ''}</small>
+                <small>{won.drawn ? 'It ended in a draw' : 'You lost it'}{won.playedOn ? `, ${dayWithin(won.playedOn)}` : ''}</small>
               </span>
             </Link>
           </li>

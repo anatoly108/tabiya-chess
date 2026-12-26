@@ -2,13 +2,13 @@
 import { attacks, between } from 'chessops/attacks';
 import { castlingSide, type Position } from 'chessops/chess';
 import { SquareSet } from 'chessops/squareSet';
-import { isNormal, type Color, type Square } from 'chessops/types';
-import { makeSquare, parseSquare } from 'chessops/util';
+import { isNormal, type Color, type NormalMove, type Square } from 'chessops/types';
+import { makeSquare, makeUci, parseSquare } from 'chessops/util';
 import { COLOR_NAME, fenAfter, fenOf, legalMove, legalMoves, opposite, positionFromFen, turnOf } from '../chess/core.ts';
 import { answerTo, mateMoves, moveFacts, passMove, type Option } from '../chess/tactics.ts';
-import { MATED, VALUE, exchange, exchangeLater, pinOn, takers, worthOf, type Pin } from '../chess/trades.ts';
+import { MATED, VALUE, afterTake, checkAfter, exchange, exchangeLater, pinOn, settled, takers, takesOn, tradeOn, worthOf, type Pin } from '../chess/trades.ts';
 import type { Shape } from '../ui/Board.tsx';
-import type { Said, SpotRef } from '../ui/MoveName.tsx';
+import type { LineRef, Said, SpotRef } from '../ui/MoveName.tsx';
 import { times } from '../words.ts';
 
 /** How a square is marked. `styles/board.css` has a look for each. */
@@ -98,11 +98,24 @@ export function fightFor(pos: Position, square: Square): Fight {
 const worth = (pos: Position, square: Square) => VALUE[pos.board.getRole(square)!];
 export const cheapest = (pos: Position, squares: Square[]) => squares.reduce((a, b) => (worth(pos, b) < worth(pos, a) ? b : a));
 
-/** Why a piece can be won although something protects it. */
-function whyLost(pos: Position, square: Square, { attackers, guards, kingOnly, sides }: Fight): Said {
+/** The captures on a square, to be played one after the other. They count for the user, or else for whoever begins. */
+function tradeLine(pos: Position, square: Square, user: Eyes): LineRef | null {
+  const taker = opposite(pos.board.getColor(square)!);
+  const view = pos.turn === taker ? pos : passMove(pos);
+  const trade = view ? tradeOn(view, square) : [];
+  return view && trade.length ? { text: 'Play it', fen: fenOf(view), line: trade.map(makeUci), kind: 'threat', answers: 'best', counts: user ?? taker } : null;
+}
+/** The same at the end of what is said about the square. */
+export const withTrade = (said: Said, pos: Position, square: Square, user: Eyes): Said => {
+  const trade = tradeLine(pos, square, user);
+  return trade ? [...said, ' ', trade] : said;
+};
+
+/** Why a piece can be won although something protects it. With a `snag` it only looks that way. */
+function whyLost(pos: Position, square: Square, { attackers, guards, kingOnly, sides }: Fight, snag: boolean): Said {
   const by = cheapest(pos, attackers);
   if (kingOnly) return ['Only the king protects it, and a king may not step into check.'];
-  if (!guards.length) return ['It can be taken for free.'];
+  if (!guards.length) return [snag ? 'It looks free to take.' : 'It can be taken for free.'];
   if (worth(pos, by) < worth(pos, square)) return ['It is protected, but ', piece(pos, by), ' is worth less.'];
   if (sides.against > sides.for) return [`It is attacked ${times(sides.against)} and protected only ${times(sides.for)}.`];
   return start([piece(pos, cheapest(pos, guards)), ' protects it, but would be lost when it takes back.']);
@@ -122,7 +135,15 @@ const pinRow = (pos: Position, { by, behind, king }: Pin): Row => {
     : { tone: 'line', said: ['Pinned: when it moves, ', piece(pos, by, 'the', line), ' can take ', piece(pos, behind), '.'] };
 };
 
-type Where = { to: Square; mark: Mark; /** What is lost there or left behind. */ why?: 'lost' | 'mate' | Square; mates?: boolean };
+type Where = { to: Square; mark: Mark; /** What is lost there or left behind. */ why?: 'lost' | 'mate' | 'dear' | Square; mates?: boolean };
+
+/** What the other side wins by taking the pawn that has just gone two squares as if it had gone only one. */
+function takenInPassing(pos: Position): number {
+  if (pos.epSquare === undefined) return 0;
+  const to = makeSquare(pos.epSquare);
+  const takes = legalMoves(pos).filter(({ uci, san }) => uci.endsWith(to) && /^[a-h]x/.test(san));
+  return Math.max(0, ...takes.map(({ uci }) => afterTake(pos, { move: legalMove(pos, uci) as NormalMove, worth: VALUE.pawn })));
+}
 
 /** Every square a piece can go to, and what comes of it. */
 function ways(view: Position, square: Square): Where[] {
@@ -130,6 +151,9 @@ function ways(view: Position, square: Square): Where[] {
   const enemy = opposite(color);
   const name = makeSquare(square);
   const before = new Map([...view.board[color]].map((s) => [s, exchange(view, s, enemy)]));
+  /** What the other side could take anyway. */
+  const lost = passMove(view);
+  const already = lost ? settled(lost) : 0;
   return legalMoves(view).flatMap(({ uci }): Where[] => {
     if (!uci.startsWith(name) || (uci.length === 5 && uci[4] !== 'q')) return [];
     const move = legalMove(view, uci)!;
@@ -139,7 +163,7 @@ function ways(view: Position, square: Square): Where[] {
     const { to } = move;
     if (next.isCheckmate()) return [{ to, mark: 'win', mates: true }];
     const takes = worthOf(view, move);
-    const gain = takes - exchange(next, to, enemy);
+    const gain = takes - Math.max(exchange(next, to, enemy), takenInPassing(next));
     if (gain < 0) return [{ to, mark: 'risk', why: 'lost' }];
     if (mateMoves(next).length) return [{ to, mark: 'risk', why: 'mate' }];
     let left: { square: Square; cost: number } | null = null;
@@ -149,6 +173,8 @@ function ways(view: Position, square: Square): Where[] {
     }
     if (left && left.cost > gain) return [{ to, mark: 'risk', why: left.square }];
     const total = gain - (left?.cost ?? 0);
+    // What it wins may be lost again somewhere else, more than one move later.
+    if (total > 0 && afterTake(view, { move, worth: takes }) + already <= 0) return [{ to, mark: 'risk', why: 'dear' }];
     return [{ to, mark: total > 0 ? 'win' : takes ? 'trade' : 'go' }];
   });
 }
@@ -178,7 +204,10 @@ export function pointAt(fen: string, name: string, user: Eyes, quiet = false): P
   else if (!fight.kingOnly) rows.push({ said: ['Nothing protects it.'] });
   else if (quiet) rows.push({ said: ['Only its king stands next to it.'] });
   for (const from of held) rows.push({ tone: 'line', said: heldBack(pos, from, square) });
-  if (fight.gain && !quiet) rows.push({ tone: 'danger', said: whyLost(pos, square, fight) });
+  const taker = pos.turn === color ? passMove(pos) : pos;
+  const snag = fight.gain && !quiet && taker ? trap(taker, square, user) : null;
+  if (fight.gain && !quiet) rows.push({ tone: 'danger', said: snag ? whyLost(pos, square, fight, true) : withTrade(whyLost(pos, square, fight, false), pos, square, user) });
+  if (snag) rows.push({ tone: 'risk', said: snag.said });
   if (pin) rows.push(pinRow(pos, pin));
 
   const view = pos.turn === color ? pos : passMove(pos);
@@ -197,6 +226,8 @@ export function pointAt(fen: string, name: string, user: Eyes, quiet = false): P
   if (lost.length) rows.push({ tone: 'risk', said: [count(lost), ' where it would be lost.'] });
   const mated = has(({ why }) => why === 'mate');
   if (mated.length) rows.push({ tone: 'risk', said: [count(mated), ` that allow${mated.length === 1 ? 's' : ''} checkmate.`] });
+  const dear = has(({ why }) => why === 'dear');
+  if (dear.length) rows.push({ tone: 'risk', said: ['Taking ', ...named(dear), ' costs more in the end than it wins.'] });
   const leaves = new Set(places.flatMap(({ why }) => (typeof why === 'number' ? [why] : [])));
   for (const behind of leaves) {
     const from = has(({ why }) => why === behind);
@@ -239,26 +270,39 @@ function withinReach(pos: Position, color: Color): SquareSet {
   return reach;
 }
 
-/** Why taking a piece that looks free is no gain for the side to move, and what it comes to. Null when it is a gain. */
-function trap(pos: Position, square: Square, user: Eyes): { comes: number; said: Said } | null {
-  const takes = takers(pos, square, pos.turn).map((from) => {
-    const crowned = pos.board.pawn.has(from) && (square < 8 || square > 55) ? 'q' : '';
-    const facts = moveFacts(pos, makeSquare(from) + makeSquare(square) + crowned)!;
+/** Why taking something is no gain, what it comes to, and the moves that show it. The first of them is the capture. */
+export type Trap = { comes: number; said: Said; line: string[] };
+
+/** Why taking a piece that looks free is no gain for the side to move. Null when it is a gain. */
+export function trap(pos: Position, square: Square, user: Eyes): Trap | null {
+  const takes = takesOn(pos, square).map((take) => {
+    const facts = moveFacts(pos, makeUci(take.move))!;
     const but = answerTo(pos, facts);
-    return { facts, but, comes: but?.mate ? -MATED : facts.net };
+    // A check is the longer story, so it is told only when nothing simpler spoils the capture.
+    const check = but && (but.mate || facts.net <= 0) ? null : checkAfter(pos, take);
+    return { facts, but, check, comes: but?.mate ? -MATED : (check?.comes ?? facts.net) };
   });
-  const best = takes.sort((a, b) => b.comes - a.comes)[0];
-  if (!best?.but || best.comes > 0) return null;
-  const { facts, but, comes } = best;
+  // Of two that come to the same, the cheaper piece is the one to think of first.
+  const best = takes.sort((a, b) => b.comes - a.comes || VALUE[a.facts.piece] - VALUE[b.facts.piece])[0];
+  if (!best || best.comes > 0) return null;
+  const { facts, but, check, comes } = best;
   const fen = fenOf(pos);
   const taking = { fen, uci: facts.uci, kind: 'played' as const };
+  const line = [facts.uci, ...(check ? check.line.map(makeUci) : but ? [but.uci] : [])];
+  const end: Said = line.length > 1 ? [' ', { text: 'Play it', fen, line, kind: 'played', answers: 'threat', counts: user ?? pos.turn }] : [];
   const after = fenAfter(fen, [facts.uci]);
-  const answer = { fen: after, uci: but.uci, kind: 'threat' as const };
-  if (but.mate) return { comes, said: ['But ', taking, ' allows ', answer, ', checkmate.'] };
   const verb = user === null ? 's' : '';
-  const reply: Said = ['But after ', taking, `, ${who(opposite(pos.turn), user)} answer${verb} `, answer];
-  if (!but.takes) return { comes, said: [...reply, ' and make', verb, ' a queen.'] };
-  return { comes, said: [...reply, ` and take${verb} `, spot(`${whose(pos.turn, user)} ${but.takes.role} on ${but.takes.square}`, [parseSquare(but.takes.square)!]), '.'] };
+  const reply = (uci: string): Said => ['But after ', taking, `, ${who(opposite(pos.turn), user)} answer${verb} `, { fen: after, uci, kind: 'threat' }];
+  const lost = (role: string, on: string) => spot(`${whose(pos.turn, user)} ${role} on ${on}`, [parseSquare(on)!]);
+  if (check) {
+    const [answer, , last] = line.slice(1);
+    const at = last?.slice(2, 4);
+    const victim = at && positionFromFen(fenAfter(fen, line.slice(0, 3))).board.getRole(parseSquare(at)!);
+    return { comes, line, said: [...reply(answer!), ...(victim ? [`, a check, and then take${verb} `, lost(victim, at)] : [', and the check costs more than it wins']), '.', ...end] };
+  }
+  if (!but) return { comes, line, said: ['But after ', taking, ', what is taken next costs as much as it wins.'] };
+  if (but.mate) return { comes, line, said: ['But ', taking, ' allows ', { fen: after, uci: but.uci, kind: 'threat' }, ', checkmate.', ...end] };
+  return { comes, line, said: [...reply(but.uci), ...(but.takes ? [` and take${verb} `, lost(but.takes.role, but.takes.square)] : [` and make${verb} a queen`]), '.', ...end] };
 }
 
 /** Pieces that can be won, and pieces nothing protects: most tactics start with one of those. */

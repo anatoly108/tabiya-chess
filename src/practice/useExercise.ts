@@ -5,7 +5,7 @@ import { turnOf, type Color } from '../chess/core.ts';
 import { extend, lastFen, makePly, newLine, type GameLine } from '../chess/game.ts';
 import { liveEngine } from '../engine/browser.ts';
 import { play, soundFor } from '../ui/sound.ts';
-import { answerLength, judgeMove, type Exercise, type Verdict } from './exercise.ts';
+import { answerLength, judgeMove, prepare, type Exercise, type Verdict } from './exercise.ts';
 
 export type ExerciseState = {
   exercise: Exercise;
@@ -36,21 +36,26 @@ export type ExerciseState = {
   settle: () => void;
 };
 
+/** How an exercise ended, for when the user comes back to it. */
+export type Ended = { how: 'solved' | 'revealed'; /** The moves on the board. */ moves: string[]; clean: boolean; left: number | null };
+
 /** How long the reply waits after a right move, and after one that shows something worth looking at. */
 const [REPLY, LOOK] = [420, 1700];
 
 /**
  * Runs one exercise. `onDone` is called once, however often it is played again after that.
- * `other` is whether the user went another good way than the solution.
+ * `other` is whether the user went another good way than the solution. With `ended`, it begins as it
+ * was left the last time.
  */
-export function useExercise(exercise: Exercise | null, onDone?: (outcome: Outcome, other: boolean) => void): ExerciseState | null {
+export function useExercise(exercise: Exercise | null, onDone?: (outcome: Outcome, other: boolean, ended: Ended) => void, ended?: Ended | null): ExerciseState | null {
   const start = useMemo(() => (exercise ? newLine(exercise.fen) : null), [exercise]);
-  const [line, setLine] = useState(start);
-  const [status, setStatus] = useState<ExerciseState['status']>(exercise?.lead ? 'leading' : 'your-turn');
+  const opened = start && ended ? extend(start, ended.moves) : start;
+  const [line, setLine] = useState(opened);
+  const [status, setStatus] = useState<ExerciseState['status']>(ended?.how ?? (exercise?.lead ? 'leading' : 'your-turn'));
   const [wrong, setWrong] = useState<ExerciseState['wrong']>(null);
   const [hint, setHint] = useState<0 | 1 | 2>(0);
-  const [clean, setClean] = useState(true);
-  const [left, setLeft] = useState<number | null>(null);
+  const [clean, setClean] = useState(ended?.clean ?? true);
+  const [left, setLeft] = useState<number | null>(ended?.left ?? null);
   /** The moves expected from the start, which change when the user goes another way. */
   const [plan, setPlan] = useState<string[]>(exercise?.solution ?? []);
   const [current, setCurrent] = useState(exercise);
@@ -72,14 +77,17 @@ export function useExercise(exercise: Exercise | null, onDone?: (outcome: Outcom
   if (exercise !== current) {
     setCurrent(exercise);
     reset();
-    setStatus(exercise?.lead ? 'leading' : 'your-turn');
-    setClean(true);
+    setLine(opened);
+    setLeft(ended?.left ?? null);
+    setStatus(ended?.how ?? (exercise?.lead ? 'leading' : 'your-turn'));
+    setClean(ended?.clean ?? true);
   }
 
   useEffect(() => {
     abort.current = new AbortController();
     reported.current = null;
-    const { lead } = exercise ?? {};
+    if (exercise && !ended) prepare(exercise, liveEngine);
+    const lead = status === 'leading' ? exercise?.lead : undefined;
     const timer = lead
       ? setTimeout(() => {
           const ply = makePly(lead.fen, lead.uci);
@@ -91,13 +99,15 @@ export function useExercise(exercise: Exercise | null, onDone?: (outcome: Outcom
       clearTimeout(timer);
       abort.current.abort();
     };
+    // Whether there is a move to show first is settled when the exercise comes in.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [exercise]);
 
   const report = useCallback(
-    (outcome: Outcome, other = false) => {
+    (outcome: Outcome, other: boolean, ended: Ended) => {
       if (!exercise || reported.current === exercise.id) return;
       reported.current = exercise.id;
-      done.current?.(outcome, other);
+      done.current?.(outcome, other, ended);
     },
     [exercise],
   );
@@ -143,7 +153,8 @@ export function useExercise(exercise: Exercise | null, onDone?: (outcome: Outcom
         const finish = () => {
           play('right');
           setStatus('solved');
-          report(clean ? 'clean' : 'helped', ![...played, ply.uci].every((move, i) => move === exercise.solution[i]));
+          const moves = [...played, ply.uci];
+          report(clean ? 'clean' : 'helped', !moves.every((move, i) => move === exercise.solution[i]), { how: 'solved', moves, clean, left: verdict.left });
         };
         if (verdict.done) return void setTimeout(() => !signal.aborted && finish(), 200);
         setPlan([...played, ply.uci, ...verdict.rest]);
@@ -187,7 +198,7 @@ export function useExercise(exercise: Exercise | null, onDone?: (outcome: Outcom
       setWrong(null);
       setPlan(exercise.solution);
       setStatus('revealed');
-      report('shown');
+      report('shown', false, { how: 'revealed', moves: answer.plies.map((p) => p.uci), clean: false, left: null });
       // Show the whole idea, from the position it starts in, until the user takes over.
       abort.current.abort();
       abort.current = new AbortController();

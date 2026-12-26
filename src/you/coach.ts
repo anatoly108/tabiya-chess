@@ -4,9 +4,9 @@ import { describe, describeAnswer } from '../chess/describe.ts';
 import { VIDEOS, lengthOf, urlOf } from '../data/videos.ts';
 import { PATTERNS } from '../practice/patterns.ts';
 import { DRILLS } from '../practice/vision.ts';
+import { isTheirs, type CauseId } from '../review/slips.ts';
 import { times } from '../words.ts';
 import { ADVICE, HABIT_NAMES } from './advice.ts';
-import { isTheirs, type CauseId } from './facts.ts';
 import { distinct, examplesOf, familyOf, type Opening, type Report, type Seen } from './report.ts';
 
 export const INSTRUCTIONS = `You are a warm, sharp chess coach inside a training app. Your student is a beginner who wants to know what their own games have in common and what to work on.

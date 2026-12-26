@@ -5,7 +5,7 @@ import type { Previous } from '../chess/tactics.ts';
 import type { HumanView } from '../engine/maia.ts';
 import type { ArrowKind, Shape } from '../ui/Board.tsx';
 import type { Said } from '../ui/MoveName.tsx';
-import { MATE_HORIZON, type Label } from './analyse.ts';
+import { MATE_HORIZON, smallVerdict, type Label } from './analyse.ts';
 import { betterWas, overlooked, tells, trouble } from './explain.ts';
 import { leadOf, mateFor, winChance, type Worth } from './score.ts';
 
@@ -49,11 +49,8 @@ export function verdictOn(fen: string, { score: best, line }: Worth, made: Worth
   if (mate !== null && mate <= MATE_HORIZON && mateFor(score, side) === null) return 'missed-mate';
   const loss = winChance(best, side) - winChance(score, side);
   if (loss >= 20) return 'blunder';
-  const faces = mateFor(score, opposite(side));
-  if (loss >= 10 || (faces !== null && faces <= 3 && mateFor(best, opposite(side)) === null)) return 'mistake';
-  if (loss >= 5) return 'inaccuracy';
-  const more = overlooked(fen, { score: best, line }, made, previous);
-  return more ? (more.lost ? 'inaccuracy' : 'good') : loss >= 2 ? 'good' : 'excellent';
+  if (loss >= 10) return 'mistake';
+  return smallVerdict(best, score, side, overlooked(fen, { score: best, line }, made, previous));
 }
 
 export const isGood = (label: Label) => label === 'best' || label === 'excellent' || label === 'good';

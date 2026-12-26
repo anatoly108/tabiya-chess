@@ -2,7 +2,8 @@
 import { COLOR_NAME, fenAfter, fenOf, legalMoves, positionFromFen, turnOf } from '../chess/core.ts';
 import { extend, fenAt, lastMoveAt, newLine, type GameLine } from '../chess/game.ts';
 import { clearWin, describe, describeTrouble, keeps } from '../chess/describe.ts';
-import { passMove, type Previous } from '../chess/tactics.ts';
+import { leavesFree, losesPiece, passMove, type Previous } from '../chess/tactics.ts';
+import { balance } from '../chess/trades.ts';
 import type { ArrowKind } from '../ui/Board.tsx';
 import type { Said } from '../ui/MoveName.tsx';
 import type { Review } from './analyse.ts';
@@ -19,6 +20,27 @@ export const sentences = (...all: (Said | string | null)[]): Said =>
 export function movesOf(fen: string, line: readonly string[], count: number, kind: ArrowKind): Said {
   const { plies } = extend(newLine(fen), line.slice(0, count));
   return plies.flatMap((p, i): Said => [...(i ? [' '] : []), { fen: plies[i - 1]?.fen ?? fen, uci: p.uci, kind }]);
+}
+
+/** The first moves of a line, to be played on the board one after the other. */
+export const playIt = (fen: string, line: readonly string[], kind: ArrowKind): Said => (line.length > 1 ? [' ', { text: 'Play it', fen, line: [...line], kind, counts: turnOf(fen) }] : []);
+
+/** Further than this nobody follows a line. */
+const FAR = 7;
+
+/**
+ * The same as far as it takes to see what the line is about: to the checkmate, or to where everything
+ * it wins has been won. Nothing when the first move says it all.
+ */
+export function playedOut(fen: string, line: readonly string[], kind: ArrowKind): Said {
+  const { plies } = extend(newLine(fen), line.slice(0, FAR));
+  const lead = (at: string) => balance(positionFromFen(at)) * (turnOf(fen) === 'white' ? 1 : -1);
+  const mate = plies.findIndex(({ san }) => san.endsWith('#'));
+  // What it has won after each move of its own, once the other side has answered.
+  const won = plies.map((p, i) => (i % 2 ? -Infinity : Math.min(lead(p.fen), lead(plies[i + 1]?.fen ?? p.fen)) - lead(fen)));
+  const most = Math.max(0, ...won);
+  const end = mate >= 0 ? mate : most > 0 ? won.indexOf(most) : 0;
+  return end < 2 ? [] : playIt(fen, line.slice(0, end + 1), kind);
 }
 
 const passed = (fen: string): string | null => {
@@ -40,6 +62,14 @@ export function pointing(fen: string, uci: string, text: string | null): Said {
 export const tells = (fen: string, line: readonly string[], previous?: Previous, lead?: number): Said =>
   line[0] ? pointing(fen, line[0], describe(fen, line, previous, lead)) : [];
 
+/** For a good move that does nothing in particular. The next moves show what it is meant for. */
+export function quietly(fen: string, line: readonly string[]): Said {
+  const after = fenAfter(fen, line.slice(0, 1));
+  const check = positionFromFen(after).isCheck();
+  if (line.length < 3) return [check ? 'Gives check.' : 'A quiet move that keeps everything together.'];
+  return [check ? 'Gives check. It goes on with ' : 'A quiet move. It goes on with ', ...movesOf(after, line.slice(1), 4, 'idea'), '.', ...playIt(fen, line.slice(0, 5), 'idea')];
+}
+
 /**
  * What the other side does about a wrong move. `next` is their best play, `mateIn` how soon it is
  * checkmate, and `lead` how far ahead they are after the move.
@@ -53,18 +83,26 @@ export function trouble(fen: string, uci: string, next: readonly string[], mateI
   if (mateIn !== null) {
     const length = mateIn * 2 - 1;
     return mateIn <= 3 && next.length >= length
-      ? [`It lets ${them} force checkmate in ${mateIn}: `, ...movesOf(after, next, length, 'threat'), '.']
-      : [`It lets ${them} force checkmate in ${mateIn}, starting with `, reply, '.'];
+      ? [`It lets ${them} force checkmate in ${mateIn}: `, ...movesOf(after, next, length, 'threat'), '.', ...playIt(after, next.slice(0, length), 'threat')]
+      : [`It lets ${them} force checkmate in ${mateIn}, starting with `, reply, '.', ...playedOut(after, next, 'threat')];
   }
   const why = describeTrouble(after, next, { fen, uci }, lead);
-  return why ? sentences([`${them} can answer `, reply, '.'], pointing(after, next[0], why)) : [];
+  return why ? [...sentences([`${them} can answer `, reply, '.'], pointing(after, next[0], why)), ...playedOut(after, next, 'threat')] : [];
 }
+
+export type Overlooked = {
+  said: Said;
+  /** The move gives the piece away. Otherwise it leaves one that could have been had. */
+  lost: boolean;
+  /** One capture is all it takes, so there was no need to look far. */
+  plain: boolean;
+};
 
 /**
  * A piece that a move gives away, or that could have been had instead, although it hardly matters for
  * the result: whoever is far ahead or far behind has the same chances with one piece less.
  */
-export function overlooked(fen: string, best: Worth, made: Worth, previous: Previous): { said: Said; lost: boolean } | null {
+export function overlooked(fen: string, best: Worth, made: Worth, previous: Previous): Overlooked | null {
   const [uci, ...next] = made.line;
   const [better] = best.line;
   if (!uci || !better || better === uci) return null;
@@ -72,9 +110,9 @@ export function overlooked(fen: string, best: Worth, made: Worth, previous: Prev
   if (keeps(fen, best.line, previous, most) - keeps(fen, made.line, previous, lead) < 3) return null;
   const after = fenAfter(fen, [uci]);
   const loses = next[0] ? clearWin(after, next, { fen, uci }, -lead) : null;
-  if (loses) return { said: sentences([`${COLOR_NAME[turnOf(after)]} can answer `, { fen: after, uci: next[0]!, kind: 'threat' }, '.'], loses, HARMLESS), lost: true };
+  if (loses) return { said: sentences([`${COLOR_NAME[turnOf(after)]} can answer `, { fen: after, uci: next[0]!, kind: 'threat' }, '.'], loses, HARMLESS), lost: true, plain: losesPiece(fen, uci, next[0]) };
   const wins = clearWin(fen, best.line, previous, most);
-  return wins ? { said: sentences(['There was more: ', { fen, uci: better, kind: 'best' }, '.'], wins), lost: false } : null;
+  return wins ? { said: sentences(['There was more: ', { fen, uci: better, kind: 'best' }, '.'], wins), lost: false, plain: leavesFree(fen, uci, better) } : null;
 }
 const HARMLESS = 'It hardly changes who is winning, but it was avoidable.';
 
@@ -89,13 +127,18 @@ export function whatWentWrong(line: GameLine, review: Review, ply: number): Said
   const why = trouble(fen, line.plies[ply]!.uci, after.line, review.moves[ply]!.allowedMate, -leadOf(after.score, turnOf(fen)));
   if (why.length) return why;
   const next = fenAt(line, ply + 1);
-  const on: Said = after.line.length ? [`${COLOR_NAME[turnOf(next)]} goes on with `, ...movesOf(next, after.line, 3, 'threat'), '.'] : [];
+  const on: Said = after.line.length ? [`${COLOR_NAME[turnOf(next)]} goes on with `, ...movesOf(next, after.line, 3, 'threat'), '.', ...playIt(next, after.line.slice(0, 3), 'threat')] : [];
   return sentences(turnaround(before.score, after.score, turnOf(fen)), on);
 }
 
 /** The move that would have been better, and what it does. */
-export const betterWas = (fen: string, best: readonly string[], previous: Previous, lead?: number): Said =>
-  sentences(['Better was ', { fen, uci: best[0]!, kind: 'best' }, '.'], tells(fen, best, previous, lead));
+export const betterWas = (fen: string, best: readonly string[], previous: Previous, lead?: number): Said => [
+  ...sentences(['Better was ', { fen, uci: best[0]!, kind: 'best' }, '.'], tells(fen, best, previous, lead)),
+  ...playedOut(fen, best, 'best'),
+];
+
+/** What went wrong and what was better, each on its own line. */
+const apart = (wrong: Said, better: Said): Said => (wrong.length && better.length ? [...wrong, '\n', ...better] : [...wrong, ...better]);
 
 export function explain(line: GameLine, review: Review, ply: number): Said {
   const move = review.moves[ply]!;
@@ -109,26 +152,27 @@ export function explain(line: GameLine, review: Review, ply: number): Said {
   const better: Said = best[0] && best[0] !== played.uci ? betterWas(fen, best, previous, leads.best) : [];
 
   if (move.missedMate !== null)
-    return sentences([`There was checkmate in ${move.missedMate}: `, ...movesOf(fen, best, move.missedMate * 2 - 1, 'best'), '.']);
-  if (move.allowedMate !== null) return sentences(whatWentWrong(line, review, ply), better);
+    return [`There was checkmate in ${move.missedMate}: `, ...movesOf(fen, best, move.missedMate * 2 - 1, 'best'), '.', ...playIt(fen, best.slice(0, move.missedMate * 2 - 1), 'best')];
+  if (move.allowedMate !== null) return apart(whatWentWrong(line, review, ply), better);
   switch (move.label) {
     case 'missed-chance':
-      return sentences('The move before was a mistake, and this let it go.', better);
-    case 'inaccuracy': {
+      return apart(['The move before was a mistake, and this let it go.'], better);
+    case 'good':
+    case 'inaccuracy':
+    case 'mistake': {
       const small = move.before - move.after < 5 ? overlookedAt(line, review.positions, ply) : null;
-      return sentences(small?.said ?? whatWentWrong(line, review, ply), better);
+      if (small?.lost) return apart(small.said, better);
+      // A chance that was let go says already what was better.
+      return small || move.label === 'good' ? sentences(did(), small?.said ?? null) : apart(whatWentWrong(line, review, ply), better);
     }
     case 'blunder':
-    case 'mistake':
-      return sentences(whatWentWrong(line, review, ply), better);
+      return apart(whatWentWrong(line, review, ply), better);
     case 'brilliant':
       return sentences('Gives up a piece, and it works.', did());
     case 'great':
       return sentences('The only move that keeps this result.', did());
     case 'forced':
       return ['The only legal move.'];
-    case 'good':
-      return sentences(did(), overlookedAt(line, review.positions, ply)?.said ?? null);
     default:
       return sentences(did());
   }

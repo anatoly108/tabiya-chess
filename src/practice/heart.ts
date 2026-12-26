@@ -2,7 +2,7 @@
 // user's own games left them.
 import type { Color, GameSummary } from '../../shared/types.ts';
 import { INITIAL_FEN, fenAfter, fenOf, opposite, parseSanLine, positionFromFen, turnOf } from '../chess/core.ts';
-import { extend, lastFen, newLine, type GameLine } from '../chess/game.ts';
+import { extend, fenAt, lastFen, newLine, sideAt, type GameLine } from '../chess/game.ts';
 import { passMove } from '../chess/tactics.ts';
 import { LESSONS, lessonById, type Lesson } from '../data/repertoire.ts';
 import { comesBack, type OpeningProgress } from '../state/recall.ts';
@@ -21,21 +21,56 @@ export function lineOf({ id, moves }: Lesson): GameLine {
   return line;
 }
 
-/** What to do once the line is over, with its moves to be seen on the board. */
-export function goingOn(lesson: Lesson): Said {
+/** How the mistake a lesson warns of goes on, from where it leaves the line. */
+export function trapOf(lesson: Lesson): GameLine | null {
+  if (!lesson.trap) return null;
+  const [, number, dots] = /^(\d+)(\.+)/.exec(lesson.trap)!;
+  const from = newLine(fenAt(lineOf(lesson), (Number(number) - 1) * 2 + (dots === '.' ? 0 : 1)));
+  return extend(from, parseSanLine(from.startFen, lesson.trap.split(' ').map((move) => move.replace(/^\d+\.+/, '')))!.map(({ uci }) => uci));
+}
+
+/**
+ * A text about a line, with its moves to be seen on the board. They are looked for in `made`, and
+ * otherwise come after the end of the line, one after the other.
+ */
+function told(lesson: Lesson, text: string, side: Color, made: readonly GameLine[]): Said {
   const end = lastFen(lineOf(lesson));
-  /** The moves are plans, so either side may be the one to make them. */
-  const turnTo = (side: Color) => (turnOf(end) === side ? end : fenOf(passMove(positionFromFen(end))!));
-  return lesson.next.split(/[{}]/).flatMap((part, i): Said => {
-    if (i % 2 === 0) return [part];
-    const theirs = part.startsWith('…');
-    let fen = turnTo(theirs ? lesson.bot : sideOf(lesson));
-    return parseSanLine(fen, part.replace('…', '').split(' '))!.flatMap(({ uci }, at): Said => {
-      const move = { fen, uci, kind: theirs ? ('threat' as const) : ('best' as const) };
+  const user = sideOf(lesson);
+  const trap = trapOf(lesson);
+  /** Whoever begins the trap makes the mistake. */
+  const wrong = trap && sideAt(trap, 0);
+  return text.split(/[{}]/).flatMap((part, i): Said => {
+    if (i % 2 === 0) return part ? [part] : [];
+    if (part === '▸') {
+      const line = trap!.plies.map(({ uci }) => uci);
+      return [{ text: 'Play it', fen: trap!.startFen, line, kind: wrong === user ? 'slip' : 'quiet', answers: wrong === user ? 'threat' : 'best', counts: user }];
+    }
+    const who = part.startsWith('…') ? opposite(side) : side;
+    const sans = part.replace('…', '').split(' ');
+    for (const line of made) {
+      const at = sans.length > 1 ? -1 : line.plies.findIndex(({ san }, n) => san === sans[0] && sideAt(line, n) === who);
+      if (at >= 0) return [{ fen: fenAt(line, at), uci: line.plies[at]!.uci, kind: who !== user ? 'threat' : trap?.startFen === line.startFen && wrong === user ? 'slip' : 'best' }];
+    }
+    // The moves are plans, so either side may be the one to make them.
+    let fen = turnOf(end) === who ? end : fenOf(passMove(positionFromFen(end))!);
+    return parseSanLine(fen, sans)!.flatMap(({ uci }, at): Said => {
+      const move = { fen, uci, kind: who === user ? ('best' as const) : ('threat' as const) };
       fen = fenAfter(fen, [uci]);
       return at ? [' ', move] : [move];
     });
   });
+}
+
+/** What each side is after in a line, what the user has to beware of, and what to do once it is over. */
+export function plansOf(lesson: Lesson): { theirs: Said; yours: Said; watchOut: Said | null; next: Said } {
+  const user = sideOf(lesson);
+  const made = [trapOf(lesson), lineOf(lesson)].filter((line) => line !== null);
+  return {
+    theirs: told(lesson, lesson.theirPlan, lesson.bot, made),
+    yours: told(lesson, lesson.yourPlan, user, made),
+    watchOut: lesson.watchOut ? told(lesson, lesson.watchOut, user, made) : null,
+    next: told(lesson, lesson.next, user, []),
+  };
 }
 
 /** The lines the user has begun to learn, the ones that have waited longest first. */

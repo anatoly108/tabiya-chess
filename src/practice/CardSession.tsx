@@ -1,14 +1,14 @@
 import { useState, type ReactNode } from 'react';
 import { CardView } from './CardView.tsx';
 import { keyOf, type Card } from './cards.ts';
-import type { Progress } from './today.ts';
+import { START, type Progress } from './today.ts';
 
 /** Goes through exercises one after the other. */
 export function CardSession({
   cards,
   title,
   back,
-  begin = { index: 0, results: [] },
+  begin = START,
   onProgress,
   again = false,
   finish,
@@ -25,7 +25,7 @@ export function CardSession({
   /** What to show at the end, given how many were solved at the first try and which were not. */
   finish: (right: number, missed: Card[]) => ReactNode;
 }) {
-  const [{ index, results }, setProgress] = useState(begin);
+  const [{ index, results, ended = [] }, setProgress] = useState(begin);
   const go = (progress: Progress) => {
     setProgress(progress);
     onProgress?.(progress);
@@ -46,10 +46,17 @@ export function CardSession({
         </div>
       }
       last={index + 1 === cards.length}
+      ended={ended[index]}
       replay={again || typeof results[index] === 'boolean'}
-      onResult={(clean) => go({ index, results: cards.map((_, i) => (i === index ? (results[i] ?? clean) : (results[i] ?? null))) })}
-      onNext={() => go({ index: index + 1, results })}
-      onPrevious={index ? () => go({ index: index - 1, results }) : undefined}
+      onResult={(clean, how) =>
+        go({
+          index,
+          results: cards.map((_, i) => (i === index ? (results[i] ?? clean) : (results[i] ?? null))),
+          ended: cards.map((_, i) => (i === index ? how : (ended[i] ?? null))),
+        })
+      }
+      onNext={() => go({ index: index + 1, results, ended })}
+      onPrevious={index ? () => go({ index: index - 1, results, ended }) : undefined}
     />
   );
 }

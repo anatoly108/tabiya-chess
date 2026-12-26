@@ -4,12 +4,13 @@ import { engineMove, type Style } from '../bot/bot.ts';
 import { personMove, thinkingTime } from '../bot/person.ts';
 import type { Book } from '../chess/book.ts';
 import { INITIAL_FEN, opposite, parseSanLine, positionFromFen, turnOf, type Color } from '../chess/core.ts';
-import { endOf, epds, fenAt, lastFen, resultOf, type GameEnd, type GameLine } from '../chess/game.ts';
+import { endOf, epds, fenAt, lastFen, lastMoveAt, resultOf, type GameEnd, type GameLine } from '../chess/game.ts';
 import { exportPgn } from '../chess/pgn.ts';
 import { material } from '../chess/trades.ts';
 import { THREADS, botEngine, liveEngine } from '../engine/browser.ts';
 import { askPeople } from '../engine/people.ts';
-import { leadOf, mateFor, toWhite, winChance } from '../review/score.ts';
+import { overlooked } from '../review/explain.ts';
+import { leadOf, mateFor, toWhite, walksInto, winChance } from '../review/score.ts';
 import { leanOf } from '../rivals/report.ts';
 import { myRating, studyOf } from '../rivals/store.ts';
 import { useLibrary } from '../state/library.ts';
@@ -102,7 +103,7 @@ async function chooseMove(session: Session, game: LiveGame, signal: AbortSignal)
 const accepted = new Set<string>();
 const keyOf = (game: LiveGame) => `${game.id}|${game.line.plies.map((p) => p.uci).join(' ')}`;
 
-/** What to stop the user for, when their last move threw the game away. */
+/** What to stop the user for: a move that throws the game away, or leaves a piece or the king to be taken, however the game stands. */
 async function findBlunder(line: GameLine, signal: AbortSignal): Promise<Pause | null> {
   const count = line.plies.length;
   const side = opposite(turnOf(lastFen(line)));
@@ -116,13 +117,16 @@ async function findBlunder(line: GameLine, signal: AbortSignal): Promise<Pause |
     });
     const { pv, score } = lines[0]!;
     const white = toWhite(score, turnOf(fenAt(line, ply)));
-    return { chance: winChance(white, side), lead: leadOf(white, side), mateIn: mateFor(white, opposite(side)), pv };
+    return { score: white, chance: winChance(white, side), lead: leadOf(white, side), mateIn: mateFor(white, opposite(side)), line: pv };
   };
   const before = await evaluate(count - 1);
-  if (before.pv[0] === ucis.at(-1)) return null;
+  if (before.line[0] === ucis.at(-1)) return null;
   const after = await evaluate(count);
-  return before.chance - after.chance >= 18 && before.chance > 12
-    ? { kind: 'blunder', reply: after.pv.slice(0, 12), mateIn: after.mateIn, better: before.pv.slice(0, 12), leads: { better: before.lead, now: after.lead } }
+  const mate = walksInto(before.score, after.score, side);
+  const gift = overlooked(fenAt(line, count - 1), before, { score: after.score, line: [ucis.at(-1)!, ...after.line] }, lastMoveAt(line, count - 1));
+  const rings = mate === 1 || (gift?.lost && gift.plain) || (before.chance > 12 && (before.chance - after.chance >= 18 || (mate !== null && mate <= 3)));
+  return rings
+    ? { kind: 'blunder', reply: after.line.slice(0, 12), mateIn: after.mateIn, better: before.line.slice(0, 12), leads: { better: before.lead, now: after.lead } }
     : null;
 }
 

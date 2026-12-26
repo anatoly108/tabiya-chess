@@ -1,40 +1,13 @@
 // What one analysed game says about the user: where it went wrong and why, and how they played.
 import type { Color, StoredGame } from '../../shared/types.ts';
 import { INITIAL_FEN } from '../chess/core.ts';
-import { fenAt, moveNumber, sideAt, type GameLine } from '../chess/game.ts';
+import { moveNumber, sideAt } from '../chess/game.ts';
 import { importPgn } from '../chess/pgn.ts';
-import { leavesFree, losesPiece, materialSwing } from '../chess/tactics.ts';
 import { outcome, type GameOutcome } from '../games/outcome.ts';
 import type { Label, Review } from '../review/analyse.ts';
 import { winChance } from '../review/score.ts';
+import { slipAt, type Slip } from '../review/slips.ts';
 import { HABITS, habitsIn, secondsPerMove, speedIn, type HabitId, type Speed, type Tally } from '../rivals/study.ts';
-
-/**
- * Why a move was a mistake. The first three are things the opponent could do next, the three after
- * them things the user could have done.
- */
-export const CAUSES = ['hang', 'trick', 'mated', 'free', 'chance', 'mate', 'other'] as const;
-export type CauseId = (typeof CAUSES)[number];
-const THEIRS: ReadonlySet<CauseId> = new Set<CauseId>(['hang', 'trick', 'mated']);
-export const isTheirs = (cause: CauseId) => THEIRS.has(cause);
-
-export type Slip = {
-  cause: CauseId;
-  /** Winning chances it cost, 0 to 100. */
-  cost: number;
-  ply: number;
-  /** The position before the move, and the move. */
-  fen: string;
-  uci: string;
-  /** What was better. */
-  better: string | null;
-  /** The other side's best play after it. */
-  reply: string[];
-  /** How long the checkmate was that the user missed, or walked into. */
-  mateIn: number | null;
-  /** The piece that could be taken was put there by this very move. */
-  moved: boolean;
-};
 
 export type GameFacts = {
   id: string;
@@ -47,6 +20,8 @@ export type GameFacts = {
   opening: string | null;
   /** The first moves of both sides, when the game started from the usual position. */
   start: string[];
+  /** How good each of these moves was, and the best answer to it. */
+  judged: { label: Label; reply: string | null }[];
   rating: number | null;
   speed: Speed | null;
   accuracy: number | null;
@@ -62,44 +37,11 @@ export type GameFacts = {
   afterTen: number | null;
 };
 
-const SLIPS: ReadonlySet<Label> = new Set<Label>(['mistake', 'blunder', 'missed-chance', 'missed-mate']);
 /** Moves known by heart take no time and say nothing. */
 const BY_HEART = 5;
 /** Moves of both sides that belong to the opening. */
 const BOOK = 24;
 export const STAGE = 10;
-
-/** Why a move of the user went wrong, or null when it did not. */
-function slipAt(line: GameLine, review: Review, ply: number): Slip | null {
-  const move = review.moves[ply]!;
-  if (!SLIPS.has(move.label)) return null;
-  const { uci } = line.plies[ply]!;
-  const fen = fenAt(line, ply);
-  const best = review.positions[ply]!.line;
-  const reply = review.positions[ply + 1]!.line;
-  const better = best[0] && best[0] !== uci ? best[0] : null;
-  const cause = ((): CauseId => {
-    if (move.missedMate !== null) return 'mate';
-    if (move.allowedMate !== null) return 'mated';
-    if (losesPiece(fen, uci, reply[0])) return 'hang';
-    if (leavesFree(fen, uci, best[0])) return 'free';
-    const comesTo = materialSwing(fen, [uci, ...reply]);
-    if (comesTo <= -2) return 'trick';
-    if (better && materialSwing(fen, best) - Math.max(0, comesTo) >= 2) return 'chance';
-    return 'other';
-  })();
-  return {
-    cause,
-    cost: Math.max(0, move.before - move.after),
-    ply,
-    fen,
-    uci,
-    better,
-    reply,
-    mateIn: move.missedMate ?? move.allowedMate,
-    moved: cause === 'hang' && reply[0]!.slice(2, 4) === uci.slice(2, 4),
-  };
-}
 
 /** Null without an analysis, or when it is not known which player was the user. */
 export function readGame(game: StoredGame): GameFacts | null {
@@ -119,6 +61,7 @@ export function readGame(game: StoredGame): GameFacts | null {
     result: outcome(game),
     opening,
     start: startsNormally ? line.plies.slice(0, BOOK).map(({ uci }) => uci) : [],
+    judged: startsNormally ? review.moves.slice(0, BOOK).map(({ label }, ply) => ({ label, reply: review.positions[ply + 1]!.line[0] ?? null })) : [],
     rating: game.ratings[side],
     speed: speedIn(headers['TimeControl']),
     accuracy: game.accuracy?.[side] ?? null,

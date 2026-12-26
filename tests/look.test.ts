@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { INITIAL_FEN, fenAfter } from '../src/chess/core.ts';
 import { changePicture, controlPicture, kingPicture, loosePicture, pointAt, type Picture } from '../src/look/pictures.ts';
 import { withSpots } from '../src/ui/MoveName.tsx';
-import { wordsOf as words } from './helpers.ts';
+import { linesOf, wordsOf as words } from './helpers.ts';
 
 const lines = ({ rows }: Picture) => rows.map(({ said }) => words(said));
 const marked = ({ squares }: Picture, mark: string) => Object.keys(squares).filter((s) => squares[s] === mark).sort();
@@ -60,6 +60,26 @@ describe('pointing at the board', () => {
     // A rook attacked by a bishop: protected, but the trade costs two points.
     const trade = pointAt('4k3/8/8/4b3/8/8/8/R4RK1 b - - 0 1', 'a1', 'white');
     expect(lines(trade)).toContain('It is protected, but the bishop on e5 is worth less.');
+  });
+
+  it('lets the trade on a square be played', () => {
+    // Two rooks against a rook: the pawn falls, and the last one to take is White.
+    const { rows } = pointAt('3r2k1/8/8/3p4/8/8/3R4/3R2K1 w - - 0 1', 'd5', 'white');
+    const said = rows.find(({ said }) => words(said).startsWith('It is attacked twice'))!.said;
+    expect(linesOf(said)).toEqual(['Rxd5 Rxd5 Rxd5']);
+    // Nobody has to go on at a loss.
+    const free = pointAt('rnbqkb1r/pppp1ppp/5n2/4p2Q/4P3/8/PPPP1PPP/RNB1KBNR w KQkq - 2 3', 'h5', 'white');
+    expect(free.rows.flatMap(({ said }) => linesOf(said))).toEqual(['Nxh5']);
+  });
+
+  it('sees the check that makes a free piece expensive', () => {
+    // Taking on a4 looks good, but the knight gives check on c6 and takes the queen on b4.
+    const { rows } = pointAt('3k3r/2p3pp/pb2p3/1p1pN3/Pq1P4/4PQ2/1P3KPP/R1B4R b - - 0 20', 'a4', 'black');
+    const said = rows.at(-1)!.said;
+    const snag = rows.find(({ said }) => words(said).startsWith('But after'))!.said;
+    expect(words(snag)).toBe('But after bxa4, they answer Nc6+, a check, and then take your queen on b4.');
+    expect(linesOf(snag)).toEqual(['bxa4 Nc6+ Kd7 Nxb4']);
+    expect(words(said)).not.toContain('for free');
   });
 
   it('tells good captures, even trades and losing squares apart', () => {

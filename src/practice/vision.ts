@@ -4,37 +4,46 @@ import { attacks } from 'chessops/attacks';
 import { Chess, type Position } from 'chessops/chess';
 import { emptySetup } from 'chessops/setup';
 import { SquareSet } from 'chessops/squareSet';
-import { isNormal, type Role, type Square } from 'chessops/types';
-import { makeSquare, parseSquare } from 'chessops/util';
+import { isNormal, type NormalMove, type Role, type Square } from 'chessops/types';
+import { makeSquare, makeUci, parseSquare } from 'chessops/util';
 import { fenOf, legalMove, legalMoves, opposite, positionFromFen, turnOf, type Color } from '../chess/core.ts';
 import { fenAt, lastMoveAt, type GameLine } from '../chess/game.ts';
 import { mateMoves, moveFacts, passMove } from '../chess/tactics.ts';
-import { MATED, VALUE, afterTake, bestTake, exchange, priceOf, takesOn } from '../chess/trades.ts';
-import { all, cheapest, fightFor, heldBack, looking, piece, start } from '../look/pictures.ts';
+import { MATED, VALUE, afterChecks, bestTake, exchange, priceOf, settled, takesOn, tradeOn, worthOf } from '../chess/trades.ts';
+import { all, cheapest, fightFor, heldBack, looking, piece, start, trap, withTrade } from '../look/pictures.ts';
 import { times } from '../words.ts';
 import type { Said } from '../ui/MoveName.tsx';
 
-export type DrillId = 'free' | 'danger' | 'safe' | 'checks' | 'knight' | 'square';
-export type Drill = { id: DrillId; name: string; /** One line for the list. */ about: string; /** What to do, above the board. */ task: string };
+export type DrillId = 'free' | 'bait' | 'danger' | 'safe' | 'checks' | 'knight' | 'square';
+export type Drill = { id: DrillId; name: string; /** One line for the list. */ about: string; /** What to do, unless it depends on the position. */ task?: string };
 
 export const DRILLS: Drill[] = [
   { id: 'free', name: 'What can I take?', about: 'Find every piece of theirs that you can win.', task: 'Click every piece of theirs that you can take and come out ahead.' },
+  { id: 'bait', name: 'Take it or leave it?', about: 'It looks free. But what do they answer?' },
   { id: 'danger', name: 'What is in danger?', about: 'They just moved. Which of your pieces can they win?', task: 'Click every piece of yours that they can win.' },
-  { id: 'safe', name: 'Is it safe there?', about: 'One move, one question: will the piece survive?', task: 'Would the piece be safe on that square?' },
+  { id: 'safe', name: 'Is it safe there?', about: 'One move, one question: will the piece survive?' },
   { id: 'checks', name: 'Every check', about: 'Find all the moves that give check.', task: 'Play every move that gives check. The pieces go back by themselves.' },
   { id: 'knight', name: 'Knight routes', about: 'Bring the knight to a square, past everything that could take it.', task: 'Bring the knight to the marked square in as few moves as you can. Do not stop where it can be taken.' },
-  { id: 'square', name: 'Name that square', about: 'Read e4 and see it at once. Thirty seconds.', task: 'Click the square.' },
+  { id: 'square', name: 'Name that square', about: 'Read e4 and see it at once. Thirty seconds.' },
 ];
 export const ROUNDS = 10;
 
 /** A game to take positions from. */
-export type Source = { line: GameLine; side: Color; /** Where it can be looked up again. */ game?: { id: string; opponent: string } };
+export type Source = {
+  line: GameLine;
+  side: Color;
+  /** Where it can be looked up again. */
+  game?: { id: string; opponent: string };
+  /** What the engine thinks of every position, once the game has been analysed: its move, and how far ahead `side` is. */
+  known?: { best: string | undefined; lead: number }[] | undefined;
+};
 
 type Place = { fen: string; side: Color; lead: { fen: string; uci: string } | null; /** The game it comes from, and what was played in it. */ from: { source: Source; ply: number } | null };
 export type Round = Place &
   (
     | { kind: 'pick'; /** Whose pieces are asked for. */ whose: Color; answer: string[] }
     | { kind: 'judge'; uci: string; safe: boolean }
+    | ({ kind: 'bait' } & Bait)
     | { kind: 'moves'; answer: string[] }
     | { kind: 'route'; target: string; shortest: string[] }
   );
@@ -68,7 +77,7 @@ function comesOut(pos: Position, square: Square): number {
   const values = takesOn(pos, square).map((take) => {
     const next = pos.clone();
     next.play(take.move);
-    return mateMoves(next).length ? -MATED : afterTake(pos, take);
+    return mateMoves(next).length ? -MATED : afterChecks(pos, take);
   });
   return Math.max(-Infinity, ...values);
 }
@@ -96,10 +105,24 @@ export function attacked(fen: string, color: Color): string[] {
     .map(makeSquare);
 }
 
-/** Why a piece can be won, or why it cannot, for the player of `user`. */
+/** Why a piece can be won, or why it cannot, for the player of `user`. The captures can be played through. */
 export function reason(fen: string, name: string, user: Color): Said {
   const pos = positionFromFen(fen);
   const square = parseSquare(name)!;
+  return withTrade(why(pos, square, user), pos, square, user);
+}
+
+/** Why a piece looks free, and what comes of taking it. */
+export function takeOrLeave({ fen, side, square: name, free, line }: { fen: string; side: Color } & Bait): Said[] {
+  const pos = positionFromFen(fen);
+  const square = parseSquare(name)!;
+  const looks = why(pos, square, side);
+  if (!free) return [looks, trap(pos, square, side)!.said];
+  const by: Said = takesOn(pos, square).length > 1 ? [' Take it with ', { fen, uci: line[0]!, kind: 'best' }, '.'] : [];
+  return [[...looks, ...by, ' ', { text: 'Play it', fen, line, kind: 'best', answers: 'threat', counts: side }]];
+}
+
+function why(pos: Position, square: Square, user: Color): Said {
   const { color, role } = pos.board.get(square)!;
   const enemy = opposite(color);
   const [owner, taker] = color === user ? ['your', 'the'] : ['the', 'your'];
@@ -145,6 +168,8 @@ function spots(sources: readonly Source[], random: Random): Spot[] {
 
 /** How many pieces there are to find in each of the rounds. Every now and then there are none. */
 const COUNTS = [1, 1, 1, 0, 2, 1, 0, 1, 2, 1];
+/** One answer in every other round, and the other one in between. */
+const HALF = Array.from({ length: ROUNDS }, (_, i) => i % 2 === 0);
 /** Rounds of a series that may be about something missed in a game. */
 const MISSED = 5;
 
@@ -238,6 +263,61 @@ function safety(pos: Position, uci: string): boolean | null {
   return lost === comesOut(next, move.to) > 0 ? !lost : null;
 }
 
+/** A piece that looks free when the captures on its square are counted. */
+export type Bait = {
+  square: string;
+  free: boolean;
+  /** Taking it, and what they answer. */
+  line: string[];
+};
+
+/** Whether the side to move can do something else than take on this square and come out at least this well. */
+function hasBetter(pos: Position, but: Square, least: number): boolean {
+  return legalMoves(pos).some(({ uci }) => {
+    const move = legalMove(pos, uci)!;
+    if (!isNormal(move) || move.to === but) return false;
+    const next = pos.clone();
+    next.play(move);
+    return worthOf(pos, move) - settled(next) >= least && !mateMoves(next).length;
+  });
+}
+
+/**
+ * A piece of theirs that can be won on its own square, and whether it is worth taking. Null when
+ * there is none, or when the answer is open to doubt. `best` is the engine's move, if it is known.
+ * `sure` takes longer: there has to be something better than falling for it.
+ */
+export function baitIn(fen: string, best?: string): (Bait & { sure: () => boolean }) | null {
+  const pos = positionFromFen(fen);
+  // With a checkmate to play, nothing else is the right answer.
+  if (pos.isCheck() || mateMoves(pos).length) return null;
+  const wins = (square: Square) => exchange(pos, square, pos.turn);
+  const looksFree = [...pos.board[opposite(pos.turn)]].filter((square) => pos.board.getRole(square) !== 'king' && wins(square) > 0).sort((a, b) => wins(b) - wins(a));
+  for (const square of looksFree) {
+    const name = makeSquare(square);
+    const caught = best?.slice(2, 4) === name ? null : trap(pos, square, pos.turn);
+    if (caught && caught.line.length > 1 && caught.comes <= -2) return { square: name, free: false, line: caught.line, sure: () => hasBetter(pos, square, caught.comes + 2) };
+  }
+  const most = bestTake(pos)?.gain ?? 0;
+  const prize = looksFree.find((square) => (best ? best.slice(2, 4) === makeSquare(square) : comesOut(pos, square) >= Math.max(most, wins(square))));
+  if (prize === undefined) return null;
+  const first = best ? (legalMove(pos, best) as NormalMove) : takesOn(pos, prize).reduce((a, b) => (afterChecks(pos, b) > afterChecks(pos, a) ? b : a)).move;
+  return { square: makeSquare(prize), free: true, line: tradeOn(pos, prize, first).map(makeUci), sure: () => true };
+}
+
+/** So far behind that it makes no difference what else is lost. */
+const HOPELESS = -5;
+
+function baitRound(spot: Spot): Found<boolean> | null {
+  const at = place(spot);
+  const known = spot.source.known?.[spot.ply];
+  const found = baitIn(at.fen, known?.best);
+  if (!found || (!found.free && known && known.lead < HOPELESS)) return null;
+  const { sure, ...bait } = found;
+  const took = played(spot)?.slice(2, 4) === bait.square;
+  return { like: bait.free, round: { ...at, kind: 'bait', ...bait }, missed: took !== bait.free, sure };
+}
+
 function judgeRound(spot: Spot, random: Random, safe: boolean): Found<boolean> | null {
   const at = place(spot);
   const pos = positionFromFen(at.fen);
@@ -256,6 +336,7 @@ export function inTheGame(round: Round): Said | null {
   const move = played(round.from);
   if (!move || !round.from.source.game) return null;
   const it: Said = ['In the game you played ', { fen: round.fen, uci: move, kind: 'idea' }];
+  if (round.kind === 'bait') return move.slice(2, 4) === round.square ? [...it, ', and took it.'] : [...it, ', and left it there.'];
   const one = round.kind === 'pick' && round.answer.length === 1;
   if (round.kind === 'judge') return move === round.uci ? ['You played it in the game.'] : null;
   if (round.kind !== 'pick' || !round.answer.length) return null;
@@ -277,10 +358,12 @@ export function deal(id: Exclude<DrillId, 'square'>, sources: readonly Source[],
   switch (id) {
     case 'free':
       return dealFrom(sources, random, COUNTS, (spot) => pickRound(spot, 'theirs'));
+    case 'bait':
+      return dealFrom(sources, random, HALF, baitRound);
     case 'danger':
       return dealFrom(sources, random, COUNTS, (spot) => pickRound(spot, 'mine'));
     case 'safe':
-      return dealFrom(sources, random, Array.from({ length: ROUNDS }, (_, i) => i % 2 === 0), (spot) => judgeRound(spot, random, random() < 0.5), 200);
+      return dealFrom(sources, random, HALF, (spot) => judgeRound(spot, random, random() < 0.5), 200);
     case 'checks':
       return dealFrom(sources, random, [1, 1, 2, 2, 2, 3, 3, 3, 4, 4], (spot) => {
         const at = place(spot);

@@ -1,3 +1,4 @@
+import type { Position } from 'chessops/chess';
 import { ChildNode, Node, defaultGame, makePgn, parseComment, parsePgn, startingPosition, type PgnNodeData } from 'chessops/pgn';
 import { makeSanAndPlay, parseSan } from 'chessops/san';
 import type { Color, NewGame } from '../../shared/types.ts';
@@ -61,6 +62,9 @@ export function kindOfText(text: string): 'games' | 'moves' | 'position' | 'link
   return moves >= 2 && moves * 3 >= words.length * 2 ? 'moves' : null;
 }
 
+/** The result, when the moves have ended the game by themselves. */
+const endOf = (pos: Position) => (pos.isCheckmate() ? (pos.turn === 'white' ? '0-1' : '1-0') : pos.isStalemate() || pos.isInsufficientMaterial() ? '1/2-1/2' : null);
+
 /** Reads every game in a PGN text. Games without moves are left out. */
 export function importPgn(text: string): { games: ImportedGame[]; skipped: string[] } {
   const games: ImportedGame[] = [];
@@ -108,11 +112,17 @@ export function importPgn(text: string): { games: ImportedGame[]; skipped: strin
       skipped.push(`${title}${problem ?? 'There are no moves in it.'}`);
       continue;
     }
+    // Pasted moves often come without a result, though the last one says it.
+    const result = known(headers['Result']) ?? endOf(pos) ?? '*';
+    if (result !== '*' && headers['Result'] !== result) {
+      headers['Result'] = result;
+      game.headers.set('Result', result);
+    }
     games.push({
       headers,
       white,
       black,
-      result: known(headers['Result']) ?? '*',
+      result,
       playedOn: dateOf(headers['UTCDate']) ?? dateOf(headers['Date']),
       line,
       scores,

@@ -4,6 +4,7 @@ import type { Mistake } from '../../shared/types.ts';
 import { fenAfter, opposite, positionFromFen, turnOf } from '../chess/core.ts';
 import { makePly } from '../chess/game.ts';
 import type { EnginePool } from '../engine/pool.ts';
+import { overlooked } from '../review/explain.ts';
 import { mateFor, toWhite, winChance, type Score } from '../review/score.ts';
 import type { Trick } from './trick.ts';
 
@@ -54,6 +55,25 @@ const YES: Verdict = { ...NO, ok: true, done: true };
  */
 const DETOUR = 2;
 
+type Judged = { score: Score; chance: number; mated: number | null; line: string[] };
+
+/** What a move comes to for the side that plays it. */
+async function evaluate(engine: Pick<EnginePool, 'search'>, fen: string, move: string, options: { signal?: AbortSignal } = {}): Promise<Judged> {
+  const side = turnOf(fen);
+  const { lines } = await engine.search({ fen, limit: { nodes: 600_000 }, searchMoves: [move], ...options });
+  const score = toWhite(lines[0]!.score, side);
+  return { score, chance: winChance(score, side), mated: mateFor(score, opposite(side)), line: lines[0]!.pv };
+}
+
+/** What the right moves come to, for exercises where another move is compared with it. */
+const targets = new WeakMap<Exercise, Promise<Judged | null>>();
+
+/** Looks at the right move while the user is still thinking, so that the answer to another one comes sooner. */
+export function prepare(exercise: Exercise, engine: Pick<EnginePool, 'search'>) {
+  if (exercise.rule === 'mate' || exercise.mateIn !== null || targets.has(exercise)) return;
+  targets.set(exercise, evaluate(engine, exercise.fen, exercise.solution[0]!).catch(() => null));
+}
+
 /** Judges the user's move after `played`, the moves of the exercise so far. */
 export async function judgeMove(
   exercise: Exercise,
@@ -96,15 +116,13 @@ export async function judgeMove(
     // A last reply with nothing to play after it is left out.
     return { ...YES, rest, done: rest.length < 2 };
   }
-  const evaluate = async (move: string) => {
-    const { lines } = await engine.search({ fen, limit: { nodes: 600_000 }, searchMoves: [move], ...options });
-    const score = toWhite(lines[0]!.score, side);
-    return { score, chance: winChance(score, side), mated: mateFor(score, opposite(side)), pv: lines[0]!.pv };
-  };
-  const target = await evaluate(solution[step]!);
-  const tried = await evaluate(after.uci);
-  const good = target.chance - tried.chance < 5 && (tried.mated === null || target.mated !== null);
-  return good && !again ? YES : { ...NO, answer: tried.pv.slice(1), mated: tried.mated, scores: { tried: tried.score, best: target.score } };
+  const target = (step ? null : await targets.get(exercise)) ?? (await evaluate(engine, fen, solution[step]!, options));
+  signal?.throwIfAborted();
+  const tried = await evaluate(engine, fen, after.uci, options);
+  const previous = step ? { fen: fenAfter(exercise.fen, played.slice(0, -1)), uci: played[step - 1]! } : exercise.lead;
+  // Far ahead or far behind the chances stay the same with a piece less, so that is looked at too.
+  const good = target.chance - tried.chance < 5 && (tried.mated === null || target.mated !== null) && !overlooked(fen, target, tried, previous);
+  return good && !again ? YES : { ...NO, answer: tried.line.slice(1), mated: tried.mated, scores: { tried: tried.score, best: target.score } };
 }
 
 /** `longest` is the longest checkmate the user wants to play out; of a longer one only the first move is asked. */

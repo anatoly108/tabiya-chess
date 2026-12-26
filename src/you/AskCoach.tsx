@@ -4,6 +4,7 @@ import { Conversation, Paragraphs } from '../coach/CoachPanel.tsx';
 import type { Topic } from '../coach/store.ts';
 import { VIDEOS, urlOf } from '../data/videos.ts';
 import { VideoLink } from '../learn/Videos.tsx';
+import { CAUSES } from '../review/slips.ts';
 import { useLibrary } from '../state/library.ts';
 import { useSettings } from '../state/settings.ts';
 import { Link } from '../ui/bits.tsx';
@@ -11,7 +12,6 @@ import { ADVICE } from './advice.ts';
 import { EXERCISES, INSTRUCTIONS, momentAt, notesOn, questionsOn, readPointers, type Exercise } from './coach.ts';
 import { deckId, toAnswer, toFix } from './decks.ts';
 import { Example } from './Example.tsx';
-import { CAUSES } from './facts.ts';
 import type { Report, Seen } from './report.ts';
 
 /** The exercises made from the user's own mistakes, as far as there are any. */

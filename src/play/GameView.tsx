@@ -5,20 +5,20 @@ import {
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { CoachPanel } from '../coach/CoachPanel.tsx';
 import { contextKey, type CoachContext } from '../coach/facts.ts';
-import { COLOR_NAME, INITIAL_FEN, fenAfter, opposite, parseSanLine, positionFromFen, turnOf, type Color } from '../chess/core.ts';
+import { COLOR_NAME, INITIAL_FEN, opposite, parseSanLine, positionFromFen, turnOf, type Color } from '../chess/core.ts';
 import { epds, fenAt, lastFen, moveLabel, type GameEnd, type GameLine } from '../chess/game.ts';
 import type { Previous } from '../chess/tactics.ts';
 import { THREADS, liveEngine } from '../engine/browser.ts';
 import { LookCard } from '../look/LookCard.tsx';
 import { WhyMate } from '../look/WhyMate.tsx';
 import { lessonById } from '../data/repertoire.ts';
-import { goingOn } from '../practice/heart.ts';
-import { movesOf, sentences, tells, trouble } from '../review/explain.ts';
+import { GoingOn, Plans } from '../practice/Plans.tsx';
+import { playedOut, quietly, sentences, tells, trouble } from '../review/explain.ts';
 import { leadOf, toWhite } from '../review/score.ts';
 import { navigate } from '../state/router.ts';
 import { Board, type Shape } from '../ui/Board.tsx';
 import { Switch, ask, copyText, letGo, pgnFileName, saveFile, toast, useKeys } from '../ui/bits.tsx';
-import { MoveName, Say, Term, stopPointing, usePointed, type Said } from '../ui/MoveName.tsx';
+import { MoveName, Say, Term, stopPointing, usePointed } from '../ui/MoveName.tsx';
 import { MoveList, PlayerStrip, StepButtons } from '../ui/table.tsx';
 import { useClocks } from './clock.ts';
 import { SavedGames } from './SavedGames.tsx';
@@ -59,10 +59,20 @@ export function GameView({ session }: { session: Session }) {
   }, []);
 
   // Anything drawn for one position makes no sense in the next.
+  const cards = useRef<HTMLDivElement>(null);
   useEffect(() => {
     setHint(null);
     stopPointing();
   }, [fen, game.id]);
+  // What is new comes first, unless it is the look the user has just asked for. On a phone the board stays in view with it.
+  useEffect(() => {
+    cards.current?.scrollTo(0, 0);
+  }, [fen, game.id, pause, game.end]);
+  useEffect(() => {
+    if (tool !== 'look') return;
+    cards.current?.querySelector('.look')?.scrollIntoView({ block: 'nearest' });
+    document.querySelector('.board')?.scrollIntoView({ block: 'nearest' });
+  }, [tool]);
 
   const opening = useMemo(() => book?.nameOf(epds(line).slice(0, ply + 1)) ?? null, [book, line, ply]);
   const next = game.lesson === 'on' && live && !pause ? nextInLine(line, session.target) : null;
@@ -91,9 +101,11 @@ export function GameView({ session }: { session: Session }) {
     }
     try {
       const { best, lines } = await liveEngine.search({ fen, limit: { nodes: 400_000 * THREADS } });
-      const first = lines[0]?.pv[0] === best ? lines[0]! : null;
-      if (best && fenAt(activeGame(usePlay.getState().session!).line, ply) === fen)
-        setHint({ fen, uci: best, step: 1, ...(first ? { line: first.pv, lead: leadOf(toWhite(first.score, turnOf(fen)), turnOf(fen)) } : { line: [best] }) });
+      if (!best) return;
+      // At the very end it may have changed its mind. What the move is good for shows only in the moves after it.
+      const first = lines[0]?.pv[0] === best ? lines[0] : (await liveEngine.search({ fen, limit: { nodes: 200_000 * THREADS }, searchMoves: [best] })).lines[0];
+      if (first && fenAt(activeGame(usePlay.getState().session!).line, ply) === fen)
+        setHint({ fen, uci: best, step: 1, line: first.pv, lead: leadOf(toWhite(first.score, turnOf(fen)), turnOf(fen)) });
     } catch {
       toast('The engine could not find a hint. Try again.', true);
     }
@@ -201,7 +213,7 @@ export function GameView({ session }: { session: Session }) {
           </div>
         ) : (
           <>
-            <div className="cards" aria-live="polite">
+            <div className="cards" aria-live="polite" ref={cards}>
               {engineError && (
                 <div className="card bad">
                   <p>The chess engine stopped.</p>
@@ -220,14 +232,7 @@ export function GameView({ session }: { session: Session }) {
               {live && !pause && !game.end && game.lesson === 'done' && session.target && count >= session.target.moves.length && count < session.target.moves.length + 2 && (
                 <div className="card good">
                   <h3>That is the whole line.</h3>
-                  {lesson ? (
-                    <>
-                      <p>How to go on: <Say said={goingOn(lesson)} /></p>
-                      {lesson.watchOut && <p className="watch-out"><Say said={lesson.watchOut} /></p>}
-                    </>
-                  ) : (
-                    <p>From here you play on your own.</p>
-                  )}
+                  {lesson ? <GoingOn lesson={lesson} /> : <p>From here you play on your own.</p>}
                 </div>
               )}
               {hint && hint.fen === fen && !next && (
@@ -235,7 +240,7 @@ export function GameView({ session }: { session: Session }) {
                   <p>
                     {hint.step === 1
                       ? `Look at your ${positionFromFen(fen).board.getRole(squareIndex(hint.uci))} on ${hint.uci.slice(0, 2)}.`
-                      : <><MoveName move={{ fen, uci: hint.uci, kind: 'hint' }} /> <Say said={what.length ? what : quietly(fen, hint.line)} /></>}
+                      : <><MoveName move={{ fen, uci: hint.uci, kind: 'hint' }} /> <Say said={what.length ? [...what, ...playedOut(fen, hint.line, 'hint')] : quietly(fen, hint.line)} /></>}
                   </p>
                   <div className="row">
                     {hint.step === 1 && <button className="button" onClick={() => void askHint()}>Show the move</button>}
@@ -277,10 +282,6 @@ export function GameView({ session }: { session: Session }) {
     </div>
   );
 }
-
-/** For a good move that does nothing in particular. The next moves show what it is meant for. */
-const quietly = (fen: string, line: readonly string[]): Said =>
-  line.length > 2 ? ['A quiet move. It goes on with ', ...movesOf(fenAfter(fen, line.slice(0, 1)), line.slice(1), 4, 'idea'), '.'] : ['A quiet move that keeps everything together.'];
 
 const squareIndex = (uci: string) => 'abcdefgh'.indexOf(uci[0]!) + 8 * (Number(uci[1]) - 1);
 
@@ -382,14 +383,7 @@ function LessonCard({
   const show = setup.guide === 'show';
   return (
     <div className="card lesson">
-      {ply < 2 && target?.lesson && show && (
-        <dl className="lesson-about">
-          <dt>Their idea</dt>
-          <dd><Say said={[target.lesson.theirPlan]} /></dd>
-          <dt>Your idea</dt>
-          <dd><Say said={[target.lesson.yourPlan]} /></dd>
-        </dl>
-      )}
+      {ply < 2 && target?.lesson && show && <Plans lesson={target.lesson} />}
       {last && usersTurn && (
         <p className="their-move">
           <MoveName move={last} /> {lastNote && <Say said={[lastNote]} />}
@@ -456,7 +450,7 @@ function PauseCard({ session }: { session: Session }) {
       <h3>{chance ? <>Wait. There is something much better than {played}.</> : <>Wait. Look at {played} again.</>}</h3>
       <p>
         {!revealed ? (chance ? 'Look at every check, capture and attack of your own.' : 'What are their checks, captures and attacks now?')
-          : chance ? <Say said={sentences([chance, '.'], tells(last.fen, better, moveBefore(line, line.plies.length - 1), leads?.better))} />
+          : chance ? <Say said={[...sentences([chance, '.'], tells(last.fen, better, moveBefore(line, line.plies.length - 1), leads?.better)), ...playedOut(last.fen, better, 'best')]} />
           : danger.length ? <Say said={danger} />
           : 'It leaves you much worse off.'}
       </p>
@@ -532,8 +526,8 @@ function ResultCard({
             <button className="button" onClick={onNew}>New game</button>
           </>
         )}
-        <button className="icon-button" title="Copy PGN" aria-label="Copy PGN" onClick={() => void copyText(sessionPgn(session, game, opening), 'PGN copied')}><Copy /></button>
       </div>
+      <button className="text-link" onClick={() => void copyText(sessionPgn(session, game, opening), 'PGN copied')}><Copy aria-hidden />Copy PGN</button>
     </div>
   );
 }

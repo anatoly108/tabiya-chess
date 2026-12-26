@@ -1,8 +1,8 @@
 // What each kind of mistake is called, what to ask before a move to avoid it, and where to train it.
 import { videoById, type Video } from '../data/videos.ts';
+import type { CauseId } from '../review/slips.ts';
 import type { HabitId } from '../rivals/study.ts';
 import { count } from '../words.ts';
-import type { CauseId } from './facts.ts';
 import type { Opening, Report, Stage } from './report.ts';
 
 export type Advice = {
@@ -28,7 +28,7 @@ export const ADVICE: Record<CauseId, Advice> = {
     name: 'Walking into a trick',
     about: 'You moved, and they had a fork, a pin or a few forcing moves that win something.',
     ask: 'If it were their move now, what would they play?',
-    train: [{ to: '/practice/fork', name: 'Fork' }, { to: '/practice/pin', name: 'Pin' }],
+    train: [{ to: '/practice/see/bait', name: 'Take it or leave it?' }, { to: '/practice/fork', name: 'Fork' }, { to: '/practice/pin', name: 'Pin' }],
     watch: videoById('MbMslp2WcI0'),
   },
   mated: {

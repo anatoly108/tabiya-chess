@@ -236,9 +236,16 @@ export const TERM_GROUPS: { name: string; terms: Term[] }[] = [
       {
         id: 'open-file',
         name: 'Open file',
-        find: 'open files?',
+        find: 'open (?:[a-h]-)?files?',
         text: 'A file without any pawns. That is where rooks belong, because nothing stands in their way.',
         show: { fen: '6k1/pp3ppp/8/8/8/8/PP3PPP/R5K1 w - - 0 1', moves: 'a1d1', arrows: 'd1d8' },
+      },
+      {
+        id: 'half-open-file',
+        name: 'Half-open file',
+        find: 'half-open (?:[a-h]-)?files?',
+        text: 'A file where you have no pawn any more, but the other side still has one. A rook of yours that stands there attacks that pawn from far away.',
+        show: { fen: '6k1/pp3ppp/3p4/8/8/8/PP3PPP/R5K1 w - - 0 1', moves: 'a1d1', arrows: 'd1d6' },
       },
       {
         id: 'outpost',

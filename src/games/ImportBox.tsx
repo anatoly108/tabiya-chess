@@ -111,6 +111,7 @@ export function ImportBox({ compact = false }: { compact?: boolean }) {
       setError('The browser did not allow reading the clipboard. Click into the box and press Cmd+V.');
       return;
     }
+    if (!clip.trim()) return setError(`Nothing is copied yet. ${HOW}`);
     await run(clip);
   };
 

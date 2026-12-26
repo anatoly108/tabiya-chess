@@ -2,12 +2,12 @@
 // coach honest by handing it facts instead of asking it to read the board.
 import { attacks } from 'chessops/attacks';
 import type { Position } from 'chessops/chess';
-import { isNormal, type Role, type Square } from 'chessops/types';
+import { isNormal, type NormalMove, type Role, type Square } from 'chessops/types';
 import { makeSquare, parseSquare } from 'chessops/util';
-import { legalMove, opposite, positionFromFen } from './core.ts';
+import { legalMove, legalMoves, opposite, positionFromFen } from './core.ts';
 import { at, describePlan, list, stopsMate } from './plans.ts';
-import { PIECE, answerTo, loosePieces, materialSwing, moveFacts, type Previous } from './tactics.ts';
-import { MATED, VALUE, exchange, material, pinOn } from './trades.ts';
+import { PIECE, answerTo, loosePieces, materialSwing, moveFacts, passMove, type Previous } from './tactics.ts';
+import { MATED, VALUE, afterTake, exchange, material, pinOn, settled, takesOn, worthOf } from './trades.ts';
 
 /** What the move just before took, and where. */
 function takenBy(previous: Previous): { role: Role; square: string } | null {
@@ -38,6 +38,16 @@ const join = (...parts: (string | null)[]) => parts.filter(Boolean).join(' ') ||
 /** That a move gives check needs no words when there is more to say about it. */
 const quiet = (text: string | null) => (text === 'Gives check.' ? null : text);
 
+/** Whether one of several pieces that are attacked at once is lost, whatever the side to move does about it. */
+function oneFalls(pos: Position, attacked: readonly Square[]): boolean {
+  return legalMoves(pos).every(({ uci }) => {
+    const move = legalMove(pos, uci) as NormalMove;
+    const next = pos.clone();
+    next.play(move);
+    return [move.to, ...attacked.filter((square) => square !== move.from)].some((square) => exchange(next, square, next.turn) > worthOf(pos, move));
+  });
+}
+
 /** What the piece on a square attacks at once and holds in place: skewers and pins. */
 function lineUp(pos: Position, from: Square): string | null {
   const piece = pos.board.get(from)!;
@@ -48,10 +58,16 @@ function lineUp(pos: Position, from: Square): string | null {
     const role = pos.board.getRole(front)!;
     const behind = attacks(piece, from, occupied.without(front)).diff(attacks(piece, from, occupied)).intersect(pos.board[enemy]).first();
     const hidden = behind === undefined ? undefined : pos.board.getRole(behind)!;
-    if (behind !== undefined && hidden && VALUE[role] > VALUE[hidden] && hidden !== 'pawn' && (role === 'king' || VALUE[role] > VALUE[piece.role]) && exchange(pos, behind, piece.color, occupied.without(front)) >= 2)
+    if (behind !== undefined && hidden && VALUE[role] > VALUE[hidden] && hidden !== 'pawn' && (role === 'king' || VALUE[role] > VALUE[piece.role]) && exchange(pos, behind, piece.color, occupied.without(front)) >= 2 && oneFalls(pos, [front, behind]))
       return `A skewer: the ${role} on ${makeSquare(front)} has to move, and behind it stands the ${hidden} on ${makeSquare(behind)}.`;
   }
   return null;
+}
+
+/** Whether the other side would gain by taking a piece, with everything that follows from it. */
+function inDanger(pos: Position, square: Square): boolean {
+  const view = passMove(pos);
+  return !view || takesOn(view, square).some((take) => afterTake(view, take) + settled(pos) > 0);
 }
 
 function newPin(before: Position, after: Position, from: Square, to: Square): string | null {
@@ -127,6 +143,7 @@ function tell(fen: string, uci: string, previous: Previous): Told | null {
     return say(VALUE[capture] === VALUE[piece] ? `Trades the ${piece} for ${what}${withCheck}.` : `An even trade on ${to}.`);
   }
 
+  if (facts.risky && pos.isCheck() && piece !== 'king') return say(`Blocks the check, but the ${piece} on ${to} can be taken.`);
   if (facts.risky) return say(piece === 'king' ? null : `Offers the ${piece} on ${to}${check ? ', with check' : ''}.`);
   const king = next.board.kingOf(opposite(me))!;
   const checkers = next.kingAttackers(king, me, next.board.occupied);
@@ -135,8 +152,10 @@ function tell(fen: string, uci: string, previous: Previous): Told | null {
     const by = `the ${next.board.getRole(checkers.first()!)} on ${makeSquare(checkers.first()!)}`;
     return say(direct.length ? `A discovered check from ${by}, and it attacks ${list(direct.map(at))} at the same time.` : `A discovered check from ${by}.`);
   }
-  if (check && direct.length) return say(`A fork: check, and it attacks ${list(direct.map(at))} at the same time.`);
-  if (direct.length >= 2) return say(`A fork: it attacks ${list(direct.map(at))} at the same time.`);
+  // Only one of them can be saved. When both can, it is just an attack.
+  const fork = direct.length > (check ? 0 : 1) && oneFalls(next, direct.map((p) => parseSquare(p.square)!));
+  if (check && direct.length) return say(fork ? `A fork: check, and it attacks ${list(direct.map(at))} at the same time.` : `Gives check and attacks ${list(direct.map(at))}.`);
+  if (fork) return say(`A fork: it attacks ${list(direct.map(at))} at the same time.`);
   if (facts.threatensMate) return say(`Threatens checkmate with ${facts.threatensMate}.`);
   if (uncovered.length) return say(`${check ? 'Gives check and uncovers' : 'Uncovers'} an attack on ${list(uncovered.map(at))}.`);
   const line = stays ? lineUp(next, square) : null;
@@ -147,7 +166,7 @@ function tell(fen: string, uci: string, previous: Previous): Told | null {
   const still = new Set(loosePieces(next, me).map((p) => p.square));
   const rescued = loosePieces(pos, me)
     .filter((p) => p.gain >= 2)
-    .find((p) => (p.square === facts.from ? facts.risky === 0 : !still.has(p.square)));
+    .find((p) => (p.square === facts.from ? facts.risky === 0 : !still.has(p.square)) && inDanger(pos, parseSquare(p.square)!));
   if (rescued) return say(`Saves ${at(rescued)}, which was in danger.`);
   if (facts.castles) return say('Brings the king to safety and the rook into play.');
   if (check) return say('Gives check.');

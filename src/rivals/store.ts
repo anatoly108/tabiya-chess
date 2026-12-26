@@ -99,4 +99,9 @@ export async function studyOf(name: string): Promise<Study | null> {
   return useRivals.getState().players[name.toLowerCase()]?.study ?? null;
 }
 
-export const myRating = () => ratingIn(useLibrary.getState().games) ?? 600;
+/** The rating the user's own games show, or null when none of them has one. */
+const shownRating = () => ratingIn(useLibrary.getState().games);
+/** Without a rating, the one of somebody who has begun not long ago. */
+export const myRating = () => shownRating() ?? 600;
+/** Who "people like you" are, in words. */
+export const myLevel = () => (shownRating() === null ? `rated around ${myRating()}` : 'at your level');

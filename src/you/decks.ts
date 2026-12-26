@@ -3,8 +3,8 @@
 import type { DoneExercise, Mistake } from '../../shared/types.ts';
 import { fenAfter, positionFromFen } from '../chess/core.ts';
 import { dealOwn, inReach, keyOf, type Card } from '../practice/cards.ts';
+import { CAUSES, isTheirs, type CauseId } from '../review/slips.ts';
 import { ADVICE } from './advice.ts';
-import { CAUSES, isTheirs, type CauseId } from './facts.ts';
 import { distinct, type Report, type Seen } from './report.ts';
 
 const SESSION = 10;

@@ -67,7 +67,7 @@ describe('what a move is worth next to the best one', () => {
     const fen = 'r1b2rk1/1pp1npbp/5np1/p7/2BQ1P2/N1Pp1N1P/PP3K2/R1B4q w - - 4 16';
     const [best, made] = [{ score: { cp: -760 }, line: ['d4e3'] }, { score: { cp: -1100 }, line: ['d4f6', 'g7f6'] }];
     const verdict = verdictOn(fen, best, made);
-    expect(verdict).toBe('inaccuracy');
+    expect(verdict).toBe('mistake');
     expect(words(aboutMove(fen, 'd4f6', made, verdict, best, null))).toBe('Black can answer Bxf6. Takes back on f6 and comes out ahead: the queen for a knight. It hardly changes who is winning, but it was avoidable.');
   });
 });

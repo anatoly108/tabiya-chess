@@ -1,6 +1,6 @@
 import { ArrowLeftRight, MessageCircleQuestion, X } from 'lucide-react';
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
-import { COLOR_NAME, INITIAL_FEN, opposite, turnOf, type Color } from '../chess/core.ts';
+import { COLOR_NAME, INITIAL_FEN, opposite, positionFromFen, turnOf, type Color } from '../chess/core.ts';
 import { epds, fenAt, lastMoveAt, moveLabel, sideAt, type Ply } from '../chess/game.ts';
 import type { Previous } from '../chess/tactics.ts';
 import { CoachPanel } from '../coach/CoachPanel.tsx';
@@ -12,7 +12,7 @@ import { useBook } from '../play/SetupView.tsx';
 import { Choices } from '../review/Choices.tsx';
 import type { Label } from '../review/analyse.ts';
 import { aboutMove, isGood, verdictOn } from '../review/choices.ts';
-import { movesOf, tells } from '../review/explain.ts';
+import { movesOf, playIt, tells } from '../review/explain.ts';
 import { describeScore, leadOf } from '../review/score.ts';
 import { useLiveScore, type LiveScore } from '../review/useLiveScore.ts';
 import { Board } from '../ui/Board.tsx';
@@ -37,6 +37,17 @@ function verdictFor(was: LiveScore | undefined, { fen, uci }: { fen: string; uci
   if (!was || !sure(live)) return null;
   if (was.line[0] === uci) return 'best';
   return live.done || live.depth >= was.depth - 2 ? verdictOn(fen, was, { score: live.score, line: [uci, ...live.line] }, previous) : null;
+}
+
+/** How it ended, when the position is the end of a game. */
+function endOf(fen: string): string | null {
+  const pos = positionFromFen(fen);
+  return (
+    pos.isCheckmate() ? `Checkmate. ${COLOR_NAME[opposite(pos.turn)]} has won.`
+    : pos.isStalemate() ? 'Stalemate. The game is a draw.'
+    : pos.isInsufficientMaterial() ? 'A draw: with these pieces nobody can give checkmate.'
+    : null
+  );
 }
 
 /** A board on which both sides can be moved, with everything there is to look at beside it. */
@@ -123,6 +134,7 @@ export function FreeStage({
     return talkAbout(line, ply, { note, opening, question: `What does ${san} do, and is it any good?` });
   }, [line, ply, note, opening]);
   const next = line.plies[ply];
+  const end = useMemo(() => endOf(fen), [fen]);
   const boardFen = preview?.after ?? fen;
   const strip = (color: Color) => <PlayerStrip color={color} name={COLOR_NAME[color]} fen={boardFen} active={turnOf(boardFen) === color} />;
 
@@ -156,7 +168,15 @@ export function FreeStage({
 
         <div className="told">
           {ply === 0 ? (
-            <div className="card">{begin}</div>
+            <div className="card">
+              {end && (
+                <>
+                  <h3>{end}</h3>
+                  <WhyMate key={fen} fen={fen} user={null} />
+                </>
+              )}
+              {begin}
+            </div>
           ) : (
             <LastMove board={board} live={live} onAsk={tab === 'ask' ? undefined : () => { setAutoAsk(true); setTab('ask'); }} looking={tab === 'look'} />
           )}
@@ -235,7 +255,7 @@ function LastMove({ board: { line, ply }, live, onAsk, looking }: { board: FreeB
       {live && (
         <p className="hint">
           {describeScore(live.score)}.{' '}
-          {live.line.length > 0 && <>Stockfish would go on with <Say said={movesOf(after, live.line, 3, 'best')} />.</>}
+          {live.line.length > 0 && <>Stockfish would go on with <Say said={[...movesOf(after, live.line, 3, 'best'), '.', ...playIt(after, live.line.slice(0, 5), 'best')]} /></>}
         </p>
       )}
       <div className="row">

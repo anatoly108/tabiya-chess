@@ -1,5 +1,5 @@
 import { Crown } from 'lucide-react';
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { positionFromFen } from '../chess/core.ts';
 import { Rows, usePicture } from './LookCard.tsx';
 import { kingPicture, type Eyes } from './pictures.ts';
@@ -19,5 +19,9 @@ export function WhyMate({ fen, user, open: opened = false }: { fen: string; user
 function Explained({ fen, user }: { fen: string; user: Eyes }) {
   const picture = useMemo(() => kingPicture(fen, user), [fen, user]);
   usePicture(fen, picture);
-  return <div className="look-text why-mate"><Rows picture={picture} /></div>;
+  const text = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    text.current?.scrollIntoView({ block: 'nearest' });
+  }, []);
+  return <div className="look-text why-mate" ref={text}><Rows picture={picture} /></div>;
 }

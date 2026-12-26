@@ -3,9 +3,9 @@ import { describe, expect, it } from 'vitest';
 import { extend, newLine } from '../src/chess/game.ts';
 import { describe as inWords } from '../src/chess/describe.ts';
 import { judgeGame, type PositionEval } from '../src/review/analyse.ts';
-import { explain, trouble } from '../src/review/explain.ts';
+import { betterWas, explain, playedOut, trouble } from '../src/review/explain.ts';
 import type { Score } from '../src/review/score.ts';
-import { wordsOf as words } from './helpers.ts';
+import { linesOf, wordsOf as words } from './helpers.ts';
 
 /** A move with the best play after it, as the engine gives it. */
 const move = (fen: string, line: string) => inWords(fen, line.split(' '));
@@ -36,6 +36,30 @@ describe('what a wrong move allows', () => {
   });
 });
 
+describe('lines that can be played on the board', () => {
+  const out = (fen: string, line: string) => linesOf(playedOut(fen, line.split(' '), 'best'));
+
+  it('go on to where everything has been won, and no further', () => {
+    // The knight forks the king and the rook, the king moves, the knight takes. What comes after that is another story.
+    const fork = 'r3k2r/ppp2ppp/8/3N4/8/8/PPP2PPP/R3K2R w KQkq - 0 1';
+    expect(out(fork, 'd5c7 e8d7 c7a8 h8a8 e1c1')).toEqual(['Nxc7+ Kd7 Nxa8']);
+    // The first move takes the queen, and nothing more is won.
+    expect(out('3qk3/8/8/8/8/8/8/3RK3 w - - 0 1', 'd1d8 e8d8 e1d2 d8d7')).toEqual([]);
+    expect(out('4k3/8/8/8/8/8/4P3/4K3 w - - 0 1', 'e2e4 e8e7 e1e2')).toEqual([]);
+  });
+
+  it('or to the checkmate', () => {
+    expect(out('r1bqkb1r/pppp1ppp/2n2n2/4p2Q/2B1P3/8/PPPP1PPP/RNB1K1NR w KQkq - 4 4', 'h5f7')).toEqual([]);
+    expect(linesOf(trouble('r1R3k1/pp3ppp/1q1p4/3bp3/3bP3/8/5PPP/2R3K1 b - - 1 21', 'a8c8', ['c1c8', 'b6d8', 'c8d8'], 2))).toEqual(['Rxc8+ Qd8 Rxd8#']);
+  });
+
+  it('come after what is said about the better move', () => {
+    const said = betterWas('r3k2r/ppp2ppp/8/3N4/8/8/PPP2PPP/R3K2R w KQkq - 0 1', ['d5c7', 'e8d7', 'c7a8'], null);
+    expect(words(said)).toBe('Better was Nxc7+. Wins the pawn on c7 with check. It also attacks the rook on a8.');
+    expect(linesOf(said)).toEqual(['Nxc7+ Kd7 Nxa8']);
+  });
+});
+
 describe('a move that hardly changes who is winning', () => {
   const said = (fen: string, uci: string, before: [Score, string], after: [Score, string]) => {
     const line = extend(newLine(fen), [uci]);
@@ -46,12 +70,12 @@ describe('a move that hardly changes who is winning', () => {
 
   it('still says that it gives the queen away', () => {
     expect(said('r2k1Q2/ppp3p1/2nn2Np/2q1p3/2p5/1P6/P1PP1PPP/RNB2RK1 b - - 0 13', 'd6e8', [{ cp: 1104 }, 'd8d7 f8g7 d7c8 c1a3'], [{ cp: 1440 }, 'f8c5 e8d6 c1a3 e5e4']))
-      .toBe('inaccuracy: White can answer Qxc5. Wins the queen on c5. It hardly changes who is winning, but it was avoidable. Better was Kd7. Uncovers an attack on the queen on f8.');
+      .toBe('mistake: White can answer Qxc5. Wins the queen on c5. It hardly changes who is winning, but it was avoidable. Better was Kd7. Uncovers an attack on the queen on f8.');
   });
 
   it('and that there was a queen to take', () => {
     // The knight that takes the queen is taken back on a5, and the bishop takes the queen on f4.
     expect(said('5k2/r7/p1np3p/3Np1p1/4Pqb1/1P1P4/1PPQ1PP1/R1B2RK1 w - - 3 21', 'd2a5', [{ cp: 1002 }, 'd5f4 g5f4 f2f3 g4e6 c2c3 e6b3 g1f2 f8g7'], [{ cp: 821 }, 'c6a5 c1f4 g5f4 f2f3 g4h3 a1a5 a7g7 f1f2']))
-      .toBe('good: Offers the queen on a5. The material comes back within a few moves. There was more: Nxf4. Wins the queen on f4 for a knight.');
+      .toBe('inaccuracy: Offers the queen on a5. The material comes back within a few moves. There was more: Nxf4. Wins the queen on f4 for a knight.');
   });
 });

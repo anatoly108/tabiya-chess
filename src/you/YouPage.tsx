@@ -7,10 +7,12 @@ import { lengthOf } from '../data/videos.ts';
 import { ChessCom } from '../games/ChessCom.tsx';
 import { FirstGame } from '../games/FirstGame.tsx';
 import { VideoLink } from '../learn/Videos.tsx';
+import { WonPositions } from '../learn/WonPositions.tsx';
 import { leaveGame } from '../play/controller.ts';
 import { bookKey, targetFor } from '../play/openings.ts';
 import { deal, useBook } from '../play/SetupView.tsx';
 import { usePlay } from '../play/store.ts';
+import type { CauseId } from '../review/slips.ts';
 import { useLibrary } from '../state/library.ts';
 import { navigate, useChoice } from '../state/router.ts';
 import { useSettings } from '../state/settings.ts';
@@ -22,7 +24,6 @@ import { GameByGame, StageChart, StepChart } from './charts.tsx';
 import { deckId, toAnswer, toFix } from './decks.ts';
 import { AskCoach } from './AskCoach.tsx';
 import { Example } from './Example.tsx';
-import type { CauseId } from './facts.ts';
 import { FEWEST, examplesOf, type Cause, type Opening, type Report } from './report.ts';
 import { gamesToRead, useReport } from './store.ts';
 
@@ -58,7 +59,7 @@ export function YouPage() {
             {ready + coming >= FEWEST ? `Your games are being analysed. It appears once ${FEWEST} of them are done.` : `It needs at least ${FEWEST} games you have played, ${ready + coming ? `and there ${ready + coming === 1 ? 'is one' : `are ${ready + coming}`} so far` : 'and there are none yet'}.`}
           </p>
           {ready + coming < FEWEST && <ChessCom />}
-          {games.length ? <div className="row"><Link to="/games" className="button">Your games</Link></div> : <FirstGame />}
+          {games.length ? <div className="row"><Link to="/games" className="button">Your games</Link></div> : <FirstGame then={`After ${FEWEST} games you see here what costs you the most.`} />}
         </>
       )}
     </div>
@@ -138,6 +139,7 @@ function ReportPage({ report }: { report: Report }) {
 
       <GameByGame games={games} />
       <Openings openings={report.openings} />
+      <WonPositions most={3} />
     </div>
   );
 }
