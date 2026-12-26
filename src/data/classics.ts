@@ -494,7 +494,7 @@ export const CLASSICS: Classic[] = [
     notes: {
       '11.': 'White moves the bishop a second time. His king is still in the middle.',
       '11...': 'The knight jumps to the edge, where another knight can take it. If Nxa4, then Nxe4 attacks the queen on c5 and the bishop on g5.',
-      '13...': 'Black takes the pawn in the middle and opens the e-file. The white king is still on e1.',
+      '13...': 'Black takes the pawn in the middle. If White takes on e7, the e-file is open, and the white king is still on e1.',
       '14...': 'Black gives material to be faster. Every piece gets an open line.',
       '16...': 'Check. The king has to go to f1 and shuts in the rook on h1.',
       '17.': 'White attacks the queen on b6, and there seems to be no good answer.',

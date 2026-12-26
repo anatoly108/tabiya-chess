@@ -1,5 +1,5 @@
 // Picks beginner-friendly pattern puzzles from the CC0 Lichess puzzle database.
-// Usage: node scripts/build-puzzles.ts <lichess_db_puzzle.csv, or the first part of it>
+// Usage: node scripts/build-puzzles.ts <lichess_db_puzzle.csv, or the first part of it> [where to write them]
 import { createReadStream, writeFileSync } from 'node:fs';
 import { createInterface } from 'node:readline';
 import { attacks, between, kingAttacks, ray } from 'chessops/attacks';
@@ -20,10 +20,9 @@ const NAMED = MATES.map(({ id }) => id).filter((id) => !THEMES.includes(id));
 const MAX_RATING: Record<string, number> = { mateIn3: 1500, smotheredMate: 1500, skewer: 1400, discoveredAttack: 1400, trappedPiece: 1500 };
 
 const VALUE: Record<Role, number> = { pawn: 1, knight: 3, bishop: 3, rook: 5, queen: 9, king: 100 };
-const guarded = (pos: Chess, square: number) => {
-  const piece = pos.board.get(square)!;
-  return pos.kingAttackers(square, piece.color, pos.board.occupied).nonEmpty();
-};
+/** The pieces that protect the one on a square. */
+const helpers = (pos: Chess, square: number) => [...pos.kingAttackers(square, pos.board.getColor(square)!, pos.board.occupied)];
+const guarded = (pos: Chess, square: number) => helpers(pos, square).length > 0;
 
 /**
  * The database tags a puzzle when a theme shows up anywhere in it. A beginner needs the very first
@@ -63,8 +62,29 @@ function shows(theme: string, fen: string, moves: string): boolean {
   return check(before, after, first!, next);
 }
 
-/** Patterns the database has no name for, told by the position on the board at the end. */
+/** What the position at the end has to look like. The database names some patterns more loosely than the lessons do. */
 const SHAPES: Record<string, (mated: Chess, to: number) => boolean> = {
+  // The king between two pieces of its own, and a queen that gives check.
+  epauletteMate: (pos, to) => {
+    const king = pos.board.kingOf(pos.turn)!;
+    const own = (square: number) => kingAttacks(king).has(square) && pos.board.getColor(square) === pos.turn;
+    return pos.board.getRole(to) === 'queen' && [1, 8].some((step) => own(king - step) && own(king + step));
+  },
+  // Rook and queen: one gives check from right next to the king, the other protects it.
+  killBoxMate: (pos, to) => {
+    const other = { rook: 'queen', queen: 'rook' }[pos.board.getRole(to) as string];
+    return kingAttacks(pos.board.kingOf(pos.turn)!).has(to) && helpers(pos, to).some((square) => pos.board.getRole(square) === other);
+  },
+  // One bishop gives check, the other covers squares the king could go to.
+  doubleBishopMate: (pos, to) => {
+    const { board } = pos;
+    const king = board.kingOf(pos.turn)!;
+    if (board.getRole(to) !== 'bishop') return false;
+    const open = [...kingAttacks(king)].filter((square) => board.getColor(square) !== pos.turn);
+    return [...board.pieces(opposite(pos.turn), 'bishop')].some(
+      (square) => square !== to && open.some((way) => attacks(board.get(square)!, square, board.occupied.without(king)).has(way)),
+    );
+  },
   // The queen right next to the king, protected.
   helperMate: (pos, to) => {
     const king = pos.board.kingOf(pos.turn)!;
@@ -93,6 +113,9 @@ const SHAPES: Record<string, (mated: Chess, to: number) => boolean> = {
     });
   },
 };
+
+/** Patterns the database has no name for, told by the position alone. */
+const NAMELESS = ['helperMate', 'scholarsMate', 'ladderMate'];
 
 function ends(theme: string, fen: string, moves: string): boolean {
   const pos = positionFromFen(fen);
@@ -125,7 +148,7 @@ for await (const row of rows) {
   if (Number(rating) > 1500 || !tags.some((tag) => /^mateIn[123]$/.test(tag))) continue;
   const named = NAMED.filter((theme) => tags.includes(theme));
   // One puzzle shows one pattern. Whatever has a name of its own is not a plain protected queen.
-  const fits = named.length ? named : tags.includes('backRankMate') || tags.includes('smotheredMate') ? [] : Object.keys(SHAPES);
+  const fits = named.length ? named : tags.includes('backRankMate') || tags.includes('smotheredMate') ? [] : NAMELESS;
   if (named.length > 1) continue;
   for (const theme of fits) if (ends(theme, fen!, moves!)) mates.get(theme)!.push([id!, fen!, moves!, Number(rating)]);
 }
@@ -145,4 +168,4 @@ function pick(from: Map<string, Puzzle[]>, most: number) {
 }
 pick(pools, PER_THEME);
 pick(mates, PER_MATE);
-writeFileSync('src/data/puzzles.json', JSON.stringify(Object.fromEntries([...THEMES, ...NAMED].map((t) => [t, out[t]]))));
+writeFileSync(process.argv[3] ?? 'src/data/puzzles.json', JSON.stringify(Object.fromEntries([...THEMES, ...NAMED].map((t) => [t, out[t]]))));
