@@ -1,7 +1,7 @@
 import { ArrowRight, CalendarCheck, Check, Crosshair, Grid2x2, Hand, HandCoins, History, RotateCcw, Route, ShieldAlert, ShieldQuestion, Target, Trophy } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import type { Mistake } from '../../shared/types.ts';
-import { useLibrary } from '../state/library.ts';
+import { useGames, useLibrary } from '../state/library.ts';
 import { useSettings } from '../state/settings.ts';
 import { Link, Segmented } from '../ui/bits.tsx';
 import { LABELS } from '../ui/labels.tsx';
@@ -33,7 +33,7 @@ const DRILL_ICONS: Record<DrillId, typeof Route> = {
 };
 
 function Decks() {
-  const { mistakes: found, games, loaded, queue, done } = useLibrary();
+  const { mistakes: found, games, loaded, queue, done } = useGames();
   const { patterns, lessons, change } = useSettings();
   const { report } = useReport();
   const { mateLimit } = useSettings((s) => s.settings);
@@ -194,7 +194,7 @@ const Boxes = ({ mistakes, tone }: { mistakes: Mistake[]; tone: string }) =>
   mistakes.length ? <Meter part={mistakes.filter((m) => m.box >= 3).length} of={mistakes.length} word="known by heart" tone={tone} /> : null;
 
 function Session({ deck }: { deck: string }) {
-  const { loaded } = useLibrary();
+  const loaded = useLibrary((s) => s.loaded);
   const [dealt, setDealt] = useState<Dealt | null>(null);
   const [round, setRound] = useState(0);
   const daily = deck === 'today';

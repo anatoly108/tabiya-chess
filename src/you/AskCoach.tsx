@@ -6,7 +6,7 @@ import { termsIn } from '../data/terms.ts';
 import { VIDEOS, urlOf } from '../data/videos.ts';
 import { VideoLink } from '../learn/Videos.tsx';
 import { CAUSES } from '../review/slips.ts';
-import { useLibrary } from '../state/library.ts';
+import { useGames } from '../state/library.ts';
 import { useSettings } from '../state/settings.ts';
 import { Link } from '../ui/bits.tsx';
 import { MoveName, Say, usePointed } from '../ui/MoveName.tsx';
@@ -33,7 +33,7 @@ const practice = (done: readonly DoneExercise[]) =>
 
 /** Questions about the user's games as a whole. */
 export function AskCoach({ report }: { report: Report }) {
-  const { mistakes, done } = useLibrary();
+  const { mistakes, done } = useGames();
   const longest = useSettings((s) => s.settings.mateLimit);
   const topic: Topic = {
     instructions: INSTRUCTIONS,

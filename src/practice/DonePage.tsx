@@ -3,7 +3,7 @@ import { Check, Eye, Lightbulb, Play } from 'lucide-react';
 import { useEffect, useMemo, useState } from 'react';
 import type { DoneExercise, Outcome } from '../../shared/types.ts';
 import { turnOf } from '../chess/core.ts';
-import { useLibrary } from '../state/library.ts';
+import { useGames } from '../state/library.ts';
 import { navigate, useRoute } from '../state/router.ts';
 import { useSettings } from '../state/settings.ts';
 import { Link, Segmented, dayName } from '../ui/bits.tsx';
@@ -35,7 +35,7 @@ const groupOf = ({ card }: Item): Filter =>
 
 /** Patterns solved before finished exercises were remembered are known by their number only. */
 function useItems(): Item[] | null {
-  const { done, loaded } = useLibrary();
+  const { done, loaded } = useGames();
   const patterns = useSettings((s) => s.patterns);
   const [older, setOlder] = useState<Item[] | null>(null);
   useEffect(() => {

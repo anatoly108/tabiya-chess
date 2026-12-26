@@ -4,7 +4,7 @@ import type { GameSummary } from '../../shared/types.ts';
 import { SavedGames } from '../play/SavedGames.tsx';
 import { useSaved } from '../play/saved.ts';
 import { opponentsIn } from '../rivals/met.ts';
-import { useLibrary } from '../state/library.ts';
+import { useGames, useLibrary } from '../state/library.ts';
 import { navigate, useRoute } from '../state/router.ts';
 import { Dialog, Link, Segmented, dayOf, toast } from '../ui/bits.tsx';
 import { LABELS } from '../ui/labels.tsx';
@@ -19,7 +19,7 @@ import { outcome, resultOf } from './outcome.ts';
 type Filter = 'all' | 'imported' | 'played';
 
 export function GamesPage() {
-  const { games, loaded, remove } = useLibrary();
+  const { games, loaded, remove } = useGames();
   const { search } = useRoute();
   const [filter, setFilter] = useState(() => (search.get('show') ?? 'all') as Filter);
   const [query, setQuery] = useState(() => search.get('q') ?? '');

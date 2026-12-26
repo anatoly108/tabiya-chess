@@ -1,5 +1,6 @@
 // Every game the user has played here or imported, and the queue that analyses them.
 import { create } from 'zustand';
+import { useShallow } from 'zustand/react/shallow';
 import type { Color, DoneExercise, GameSummary, Mistake, NewGame, Outcome } from '../../shared/types.ts';
 import { epds } from '../chess/game.ts';
 import { detectSide, importPgn, toNewGame } from '../chess/pgn.ts';
@@ -56,7 +57,11 @@ let running: { id: string; again: boolean; abort: AbortController } | null = nul
 const wanted = () => strengthOf(useSettings.getState().settings.depth);
 
 export const useLibrary = create<LibraryStore>((set, get) => {
+  /** Nobody sees the games before they are judged by the rules of today: pages keep what they work out from the verdicts. */
+  let judged: Promise<void> = Promise.resolve();
+
   const refresh = async () => {
+    await judged;
     const [games, mistakes, done] = await Promise.all([api.games(), api.mistakes(), api.done()]);
     set({ games, mistakes, done, loaded: true });
   };
@@ -155,8 +160,7 @@ export const useLibrary = create<LibraryStore>((set, get) => {
     failed: {},
 
     async load() {
-      // Before anybody sees them: pages keep what they work out from the verdicts.
-      await judgeAgain().catch((error: unknown) => console.error(error));
+      judged = judgeAgain().catch((error: unknown) => console.error(error));
       await refresh();
       const { games } = get();
       const fresh = games.filter((g) => !g.reviewed);
@@ -249,3 +253,6 @@ export const useLibrary = create<LibraryStore>((set, get) => {
     },
   };
 });
+
+/** The library without how far the analysis is: that moves on several times a second, and a page need not be drawn again for it. */
+export const useGames = () => useLibrary(useShallow(({ current, ...rest }) => rest));

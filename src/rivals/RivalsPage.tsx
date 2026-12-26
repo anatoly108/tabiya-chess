@@ -8,7 +8,7 @@ import { OUTCOME, outcome } from '../games/outcome.ts';
 import { TimeChoice, useBook } from '../play/SetupView.tsx';
 import { leaveGame } from '../play/controller.ts';
 import { usePlay } from '../play/store.ts';
-import { useLibrary } from '../state/library.ts';
+import { useGames, useLibrary } from '../state/library.ts';
 import { navigate } from '../state/router.ts';
 import { useSettings } from '../state/settings.ts';
 import { PieceIcon } from '../ui/Board.tsx';
@@ -101,7 +101,7 @@ function RivalPage({ name }: { name: string }) {
   const known = players[name.toLowerCase()];
   const progress = reading[name.toLowerCase()];
   const [error, setError] = useState<string | null>(null);
-  const { games, loaded: gamesLoaded } = useLibrary();
+  const { games, loaded: gamesLoaded } = useGames();
   const met = useMemo(() => opponentsIn(games).find((o) => o.name.toLowerCase() === name.toLowerCase()), [games, name]);
 
   const read = () => {

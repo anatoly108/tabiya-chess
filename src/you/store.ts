@@ -3,7 +3,7 @@ import { useEffect } from 'react';
 import { create } from 'zustand';
 import type { GameSummary } from '../../shared/types.ts';
 import { api } from '../state/api.ts';
-import { useLibrary } from '../state/library.ts';
+import { useGames, useLibrary } from '../state/library.ts';
 import { readGame, type GameFacts } from './facts.ts';
 import { LATEST, reportOf, type Report } from './report.ts';
 
@@ -75,7 +75,7 @@ export function readYou(): Promise<Report | null> {
 
 /** The report, kept up to date while the page is open. */
 export function useReport(): YouStore {
-  const { games, loaded } = useLibrary();
+  const { games, loaded } = useGames();
   useEffect(() => {
     if (loaded) readYou().catch(() => undefined);
   }, [games, loaded]);

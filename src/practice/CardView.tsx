@@ -8,7 +8,7 @@ import type { CoachContext } from '../coach/facts.ts';
 import type { Review } from '../review/analyse.ts';
 import { sentences, whatWentWrong } from '../review/explain.ts';
 import { api } from '../state/api.ts';
-import { useLibrary } from '../state/library.ts';
+import { useGames, useLibrary } from '../state/library.ts';
 import { useSettings } from '../state/settings.ts';
 import { Link, dayWithin } from '../ui/bits.tsx';
 import { MoveName, Say, type Said } from '../ui/MoveName.tsx';
@@ -46,7 +46,7 @@ export function CardView({
   onNext: () => void;
   onPrevious?: (() => void) | undefined;
 }) {
-  const { attempt, finish } = useLibrary();
+  const { attempt, finish } = useGames();
   const known = useLibrary((s) => card.from === 'game' && s.games.some((g) => g.id === card.mistake.gameId));
   const recordPattern = useSettings((s) => s.recordPattern);
   const longest = useSettings((s) => s.settings.mateLimit);

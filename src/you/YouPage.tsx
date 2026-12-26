@@ -13,7 +13,7 @@ import { bookKey, targetFor } from '../play/openings.ts';
 import { deal, useBook } from '../play/SetupView.tsx';
 import { usePlay } from '../play/store.ts';
 import type { CauseId } from '../review/slips.ts';
-import { useLibrary } from '../state/library.ts';
+import { useGames, useLibrary } from '../state/library.ts';
 import { navigate, useChoice } from '../state/router.ts';
 import { useSettings } from '../state/settings.ts';
 import { Link, dayWithin } from '../ui/bits.tsx';
@@ -29,7 +29,7 @@ import { gamesToRead, useReport } from './store.ts';
 
 /** What the user's own games say about them, and what to do about it. */
 export function YouPage() {
-  const { loaded, games, queue } = useLibrary();
+  const { loaded, games, queue } = useGames();
   const { report, read, progress, problem } = useReport();
   if (report) return <ReportPage report={report} />;
   if (!loaded || (!read && !problem)) {
