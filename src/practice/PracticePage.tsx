@@ -1,18 +1,13 @@
 import { ArrowRight, CalendarCheck, Check, Crosshair, Grid2x2, HandCoins, History, RotateCcw, Route, ShieldAlert, ShieldQuestion, Target, Trophy } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import type { Mistake } from '../../shared/types.ts';
-import { opposite } from '../chess/core.ts';
-import { lessonById, type Lesson } from '../data/repertoire.ts';
-import { leaveGame } from '../play/controller.ts';
-import { targetFor } from '../play/openings.ts';
-import { usePlay } from '../play/store.ts';
 import { useLibrary } from '../state/library.ts';
-import { navigate } from '../state/router.ts';
 import { useSettings } from '../state/settings.ts';
 import { Link, Segmented } from '../ui/bits.tsx';
 import { LABELS } from '../ui/labels.tsx';
 import { CardSession } from './CardSession.tsx';
 import { DonePage } from './DonePage.tsx';
+import { HeartPage, HeartSection } from './HeartPage.tsx';
 import { KINDS, dealCards, due, inReach, type Card } from './cards.ts';
 import { PATTERNS, patternById } from './patterns.ts';
 import { keepToday, readToday, type Progress } from './today.ts';
@@ -24,7 +19,7 @@ import { readYou, useReport } from '../you/store.ts';
 import { ADVICE } from '../you/advice.ts';
 
 export function PracticePage({ deck, item }: { deck: string | null; item: string | null }) {
-  return deck === 'done' ? <DonePage /> : deck === 'see' ? <VisionPage id={item} /> : deck ? <Session deck={deck} /> : <Decks />;
+  return deck === 'done' ? <DonePage /> : deck === 'see' ? <VisionPage id={item} /> : deck === 'openings' ? <HeartPage id={item} /> : deck ? <Session deck={deck} /> : <Decks />;
 }
 
 const DRILL_ICONS: Record<DrillId, typeof Route> = {
@@ -38,26 +33,14 @@ const DRILL_ICONS: Record<DrillId, typeof Route> = {
 
 function Decks() {
   const { mistakes: found, games, loaded, queue, done } = useLibrary();
-  const { patterns, openings, lessons, change } = useSettings();
+  const { patterns, lessons, change } = useSettings();
   const { report } = useReport();
-  const start = usePlay((s) => s.start);
-  const { setup, mateLimit } = useSettings((s) => s.settings);
+  const { mateLimit } = useSettings((s) => s.settings);
   const mistakes = found.filter((m) => inReach(m, mateLimit));
   const longer = found.length - mistakes.length;
-  const test = async (lesson: Lesson) => {
-    if (!(await leaveGame())) return;
-    start({ ...setup, color: opposite(lesson.bot), openings: [lesson.id], guide: 'test' }, targetFor(lesson.id, null));
-    navigate('/');
-  };
   const waiting = due(mistakes).length;
   const [today] = useState(readToday);
   const left = today ? today.cards.length - today.index : 0;
-  const learned = Object.entries(openings)
-    .flatMap(([key, progress]) => {
-      const lesson = lessonById(key);
-      return lesson ? [{ lesson, progress }] : [];
-    })
-    .sort((a, b) => a.progress.clean - b.progress.clean || a.progress.last - b.progress.last);
 
   return (
     <div className="page">
@@ -151,6 +134,8 @@ function Decks() {
         )}
       </section>
 
+      <HeartSection />
+
       <section>
         <header>
           <h2>See the board</h2>
@@ -187,30 +172,6 @@ function Decks() {
           })}
         </div>
       </section>
-
-      {learned.length > 0 && (
-        <section>
-          <h2>Openings you are learning</h2>
-          <ul className="learned">
-            {learned.map(({ lesson, progress }) => (
-              <li key={lesson.id}>
-                <span>
-                  <strong>{lesson.name}</strong>
-                  <small>
-                    {progress.clean >= 3 ? 'You know this one' : `${progress.clean} of 3 clean runs from memory`}
-                  </small>
-                </span>
-                <button
-                  className="button"
-                  onClick={() => void test(lesson)}
-                >
-                  Test me
-                </button>
-              </li>
-            ))}
-          </ul>
-        </section>
-      )}
     </div>
   );
 }

@@ -1,0 +1,516 @@
+// Openings by heart: the first moves from memory, line by line.
+import { ArrowLeft, ArrowRight, Check, Eye, Grid3x3, Lightbulb, Repeat, Swords, Trash2, Trophy, X } from 'lucide-react';
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { boardLink } from '../board/lines.ts';
+import { opposite } from '../chess/core.ts';
+import { epds, extend, fenAt, lastFen, lastMoveAt, makePly, moveLabel, newLine, sideAt, type GameLine } from '../chess/game.ts';
+import { LESSONS, lessonById, noteFor, type Lesson } from '../data/repertoire.ts';
+import { liveEngine } from '../engine/browser.ts';
+import { leaveGame } from '../play/controller.ts';
+import { targetFor } from '../play/openings.ts';
+import { useBook } from '../play/SetupView.tsx';
+import { usePlay } from '../play/store.ts';
+import { sentences, trouble } from '../review/explain.ts';
+import { mateFor, toWhite, winChance } from '../review/score.ts';
+import { useLibrary } from '../state/library.ts';
+import { KNOWN, comesBack, inDays } from '../state/recall.ts';
+import { navigate } from '../state/router.ts';
+import { useSettings } from '../state/settings.ts';
+import { Board, type Shape } from '../ui/Board.tsx';
+import { Link, ask, dayWithin, useKeys } from '../ui/bits.tsx';
+import { MiniBoard } from '../ui/MiniBoard.tsx';
+import { MoveButton, MoveName, Say, usePointed, type Said } from '../ui/MoveName.tsx';
+import { play, soundFor } from '../ui/sound.ts';
+import { count } from '../words.ts';
+import { useReport } from '../you/store.ts';
+import { dueNow, learning, lineOf, otherLesson, sideOf, whereLeft, worthLearning, type Left } from './heart.ts';
+
+const NAME = { white: 'White', black: 'Black' };
+const SIDES = ['white', 'black'] as const;
+
+export function HeartPage({ id }: { id: string | null }) {
+  const loaded = useLibrary((s) => s.loaded);
+  const lesson = id === null || id === 'now' ? undefined : lessonById(id);
+  if (!loaded) return <div className="page" aria-busy="true" />;
+  return lesson ? <Sitting key={lesson.id} first={[lesson]} /> : id === 'now' ? <Due /> : <Lines />;
+}
+
+/** Everything that is due, as it was when the page was opened. */
+function Due() {
+  const [due] = useState(() => dueNow(useSettings.getState().openings, Date.now()));
+  return due.length ? <Sitting first={due} /> : <Lines />;
+}
+
+// ---- All lines -----------------------------------------------------------------------------------
+
+function Lines() {
+  const openings = useSettings((s) => s.openings);
+  const games = useLibrary((s) => s.games);
+  const [all, setAll] = useState(false);
+  const known = learning(openings);
+  const due = dueNow(openings, Date.now()).length;
+  const next = known.find(({ back }) => back > Date.now());
+  return (
+    <div className="page wide">
+      <header className="page-head">
+        <h1>Openings by heart</h1>
+        <Link to="/practice" className="button">All practice</Link>
+      </header>
+      <p className="hint">Learn the first moves with a reason for each of them, then play them from memory. Every line comes back a little before you would forget it.</p>
+
+      {known.length > 0 && (
+        <section>
+          <header className="section-head">
+            <div>
+              <h2>Your lines</h2>
+              <small>{due ? `${count(due, 'line is', 'lines are')} due` : next ? `Nothing is due. The next one comes back ${inDays(next.back, Date.now())}.` : ''}</small>
+            </div>
+            {due > 0 && <Link to="/practice/openings/now" className="button primary">Go through {due === 1 ? 'it' : 'them'} <ArrowRight aria-hidden /></Link>}
+          </header>
+          <div className="tiles">{known.map(({ lesson }) => <LineTile key={lesson.id} lesson={lesson} removable />)}</div>
+        </section>
+      )}
+
+      <Next games={games.length > 0} />
+
+      <section>
+        <header className="section-head">
+          <div>
+            <h2>All openings</h2>
+            <small>{LESSONS.length} lines, for both sides of the board.</small>
+          </div>
+          <button className="button" aria-expanded={all} onClick={() => setAll(!all)}>{all ? 'Hide them' : 'Show them'}</button>
+        </header>
+        {all && SIDES.map((side) => (
+          <div key={side} className="lines-of">
+            <h3><span className={`disc ${side}`} /> You play {NAME[side]}</h3>
+            <div className="tiles">{LESSONS.filter((lesson) => sideOf(lesson) === side).map((lesson) => <LineTile key={lesson.id} lesson={lesson} />)}</div>
+          </div>
+        ))}
+      </section>
+    </div>
+  );
+}
+
+/** Lines the user has not learned yet, chosen by what comes up in their games. */
+function Next({ games }: { games: boolean }) {
+  const openings = useSettings((s) => s.openings);
+  const library = useLibrary((s) => s.games);
+  const choice = useMemo(() => SIDES.map((side) => ({ side, list: worthLearning(library, openings, side).slice(0, 3) })), [library, openings]);
+  return (
+    <section>
+      <header>
+        <h2>Worth learning next</h2>
+        <small>{games ? 'What you meet most in your own games.' : 'What everybody meets sooner or later.'}</small>
+      </header>
+      <div className="next-lines">
+        {choice.map(({ side, list }) => (
+          <div key={side} className="lines-of">
+            <h3><span className={`disc ${side}`} /> You play {NAME[side]}</h3>
+            <div className="tiles">{list.map(({ lesson, met }) => <LineTile key={lesson.id} lesson={lesson} met={met} />)}</div>
+          </div>
+        ))}
+      </div>
+    </section>
+  );
+}
+
+/** The position a line leads to, and how well it is known. */
+export function LineTile({ lesson, met = 0, removable = false }: { lesson: Lesson; met?: number; removable?: boolean }) {
+  const progress = useSettings((s) => s.openings[lesson.id]);
+  const forget = useSettings((s) => s.forgetOpening);
+  const line = lineOf(lesson);
+  const clean = Math.min(KNOWN, progress?.clean ?? 0);
+  const back = progress && comesBack(progress);
+  return (
+    <div className="line-tile">
+      <Link to={`/practice/openings/${lesson.id}`} className="tile">
+        <MiniBoard fen={lastFen(line)} orientation={sideOf(lesson)} />
+        <span>
+          <strong>{lesson.name}</strong>
+          <small>{progress ? `You play ${NAME[sideOf(lesson)]}` : lesson.about}</small>
+          {progress ? (
+            <small className="line-known">
+              <span className="pips" title={clean === KNOWN ? 'You know this one' : `${clean} of ${KNOWN} clean runs from memory`}>
+                {Array.from({ length: KNOWN }, (_, i) => <i key={i} className={i < clean ? 'on' : ''} />)}
+              </span>
+              {back! <= Date.now() ? 'Due now' : `Comes back ${inDays(back!, Date.now())}`}
+            </small>
+          ) : met > 0 ? (
+            <small className="line-met">In {count(met, 'game')} of yours</small>
+          ) : null}
+        </span>
+      </Link>
+      {removable && (
+        <button
+          className="icon-button"
+          aria-label={`Stop learning ${lesson.name}`}
+          title="Stop learning this line"
+          onClick={async () => {
+            if (await ask({ title: `Stop learning ${lesson.name}?`, text: 'It does not come back any more. You can start again whenever you like.', yes: 'Stop', no: 'Keep it' })) forget(lesson.id);
+          }}
+        >
+          <Trash2 />
+        </button>
+      )}
+    </div>
+  );
+}
+
+// ---- Going through lines ---------------------------------------------------------------------------
+
+type Run = { lesson: Lesson; /** With an arrow and a reason for every move. */ taught: boolean; clean: boolean | null };
+
+function Sitting({ first }: { first: Lesson[] }) {
+  const known = useSettings((s) => s.openings);
+  const record = useSettings((s) => s.recordOpening);
+  // A new line is shown once, and then asked right away.
+  const [runs, setRuns] = useState<Run[]>(() =>
+    first.flatMap((lesson): Run[] => [...(known[lesson.id]?.runs ? [] : [{ lesson, taught: true, clean: null }]), { lesson, taught: false, clean: null }]),
+  );
+  const [index, setIndex] = useState(0);
+  const run = runs[index];
+  if (!run) return <Finished runs={runs.filter(({ taught }) => !taught)} />;
+  const { lesson } = run;
+  const done = (clean: boolean) => {
+    if (run.clean !== null) return;
+    record(lesson.id, run.taught ? null : clean);
+    const now = runs.map((one, i) => (i === index ? { ...one, clean: run.taught || clean } : one));
+    // What went wrong comes up once more at the end.
+    const again = !run.taught && !clean && !now.slice(index + 1).some((one) => one.lesson === lesson);
+    setRuns(again ? [...now, { lesson, taught: false, clean: null }] : now);
+  };
+  const last = index + 1 === runs.length;
+  return (
+    <LineRun
+      key={`${index} ${run.taught}`}
+      lesson={lesson}
+      taught={run.taught}
+      place={
+        <div className="session-dots" aria-label={`Line ${index + 1} of ${runs.length}`}>
+          {runs.map(({ clean }, i) => <i key={i} className={i === index ? 'now' : clean === null ? '' : clean ? 'right' : 'wrong'} />)}
+        </div>
+      }
+      onDone={done}
+      onTeach={() => setRuns([...runs.slice(0, index), { lesson, taught: true, clean: null }, ...runs.slice(index)])}
+      onNext={() => setIndex(index + 1)}
+      next={run.taught ? 'Now from memory' : last ? 'Finish' : runs[index + 1]!.lesson === lesson ? 'Once more' : 'Next line'}
+    />
+  );
+}
+
+/** Long enough to see what the move did. */
+const REPLY = 700;
+
+type Tried = { uci: string; after: string; back: boolean; said: Said };
+
+/** One line on the board. The other side answers by itself. */
+function LineRun({
+  lesson,
+  taught,
+  place,
+  onDone,
+  onTeach,
+  onNext,
+  next,
+}: {
+  lesson: Lesson;
+  taught: boolean;
+  place: ReactNode;
+  onDone: (clean: boolean) => void;
+  /** Shows the line first, before it is asked. */
+  onTeach: () => void;
+  onNext: () => void;
+  next: string;
+}) {
+  const line = lineOf(lesson);
+  const side = sideOf(lesson);
+  const book = useBook();
+  const [step, setStep] = useState(0);
+  const [help, setHelp] = useState<0 | 1 | 2>(taught ? 2 : 0);
+  const [clean, setClean] = useState(true);
+  const [tried, setTried] = useState<Tried | null>(null);
+  const pointed = usePointed((s) => s.move);
+  const over = step === line.plies.length;
+  const mine = !over && sideAt(line, step) === side;
+  const fen = fenAt(line, step);
+  const wanted = mine ? line.plies[step]! : null;
+  const done = useRef(onDone);
+  useEffect(() => {
+    done.current = onDone;
+  });
+
+  const go = () => {
+    play(soundFor(line.plies[step]!.san));
+    setStep(step + 1);
+    setTried(null);
+    setHelp(taught ? 2 : 0);
+  };
+  useEffect(() => {
+    if (over || mine) return;
+    const timer = setTimeout(go, REPLY);
+    return () => clearTimeout(timer);
+  });
+  useEffect(() => {
+    if (!over) return;
+    play('right');
+    done.current(clean);
+  }, [over, clean]);
+  useKeys((event) => {
+    if (event.key === 'Enter' && over && !(event.target as HTMLElement).closest('button, a')) onNext();
+  });
+
+  const move = (uci: string) => {
+    const made = wanted && makePly(fen, uci);
+    if (!made) return;
+    if (made.uci === wanted.uci) return go();
+    play(soundFor(made.san));
+    const it = { fen, uci: made.uci, kind: 'played' as const };
+    const other = otherLesson(lesson, step, made.san);
+    // Another opening is no mistake, only another plan.
+    if (!other && !taught) {
+      setClean(false);
+      play('wrong');
+    }
+    const named = book?.nameOf(epds(extend({ ...line, plies: line.plies.slice(0, step) }, [made.uci])));
+    const name = named && named.ply === step + 1 ? named.name : null;
+    const what: Said = other ? [it, ` is fine too: it begins another opening, ${other.name}. This line goes on with a different move.`]
+      : name && name !== lesson.name ? [it, ` belongs to another opening: ${name}.`]
+      : [it, ' is not the move of this line.'];
+    const now: Tried = { uci: made.uci, after: made.fen, back: false, said: what };
+    setTried(now);
+    // It stays on the board long enough to be seen.
+    setTimeout(() => setTried((t) => (t === now || t?.after === now.after ? { ...t, back: true } : t)), 650);
+    if (!other)
+      void harm(fen, made.uci).then((why) => why.length && setTried((t) => (t?.after === now.after ? { ...t, said: sentences(what, why) } : t)));
+  };
+
+  const facts = useReport().games;
+  const left = useMemo(() => (over && !taught ? whereLeft(lesson, facts) : []), [over, taught, lesson, facts]);
+
+  const shapes: Shape[] = pointed ? [{ from: pointed.uci.slice(0, 2), to: pointed.uci.slice(2, 4), kind: pointed.kind }]
+    : wanted && help && (!tried || tried.back) ? [{ from: wanted.uci.slice(0, 2), ...(help === 2 ? { to: wanted.uci.slice(2, 4) } : {}), kind: taught ? 'best' : 'hint' }]
+    : [];
+  const shown = tried && !tried.back ? tried : null;
+  return (
+    <div className="stage">
+      <section className="table">
+        <div className="table-in alone">
+          <Board
+            fen={pointed ? pointed.after : shown ? shown.after : fen}
+            orientation={side}
+            lastMove={pointed ? pointed.uci : shown ? shown.uci : (line.plies[step - 1]?.uci ?? null)}
+            movable={wanted && !pointed && !shown ? side : null}
+            onMove={move}
+            shapes={shapes}
+          />
+        </div>
+      </section>
+      <aside className="panel">
+        <header className="panel-head">
+          <Link to="/practice/openings" className="icon-button"><ArrowLeft aria-label="Back" /></Link>
+          <h1>{lesson.name}</h1>
+        </header>
+        {place}
+        <div className="panel-scroll">
+          <div className={`card lesson ${over ? 'good' : tried && !taught ? 'bad' : ''}`} aria-live="polite">
+            {over ? (
+              <Over lesson={lesson} taught={taught} clean={clean} />
+            ) : (
+              <>
+                {taught && step < 2 && <Plans lesson={lesson} />}
+                {!taught && step > 1 && mine && <Note line={line} ply={step - 2} />}
+                {step > 0 && <Note line={line} ply={step - 1} />}
+                {!step && !wanted && <p className="their-move">You play Black. White begins.</p>}
+                {wanted && (
+                  <p className="your-move">
+                    {help === 2 ? <><MoveName move={{ fen, uci: wanted.uci, kind: 'best' }} /> <Say said={noteAt(line, step)} /></>
+                      : help === 1 ? <Say said={`Look at the piece on ${wanted.uci.slice(0, 2)}.`} />
+                      : step < 2 ? `You play ${NAME[side]}. What is your first move?`
+                      : 'Your move. What comes next?'}
+                  </p>
+                )}
+                {tried && <p className="verdict"><Say said={tried.said} /></p>}
+              </>
+            )}
+            <div className="row">
+              {over ? (
+                <>
+                  <button className="button primary" onClick={onNext} autoFocus>{next} <ArrowRight aria-hidden /></button>
+                  {!taught && <PlayIt lesson={lesson} />}
+                </>
+              ) : (
+                !taught && (
+                  <>
+                    <button className="button" disabled={!wanted || help === 2} onClick={() => { setClean(false); setHelp(help === 0 ? 1 : 2); }}>
+                      <Lightbulb aria-hidden /> {help === 0 ? 'Hint' : 'Show me'}
+                    </button>
+                    {step < 2 && <button className="button" onClick={onTeach}><Eye aria-hidden /> Show me the line first</button>}
+                    {step > 1 && <button className="button" onClick={onNext}>Skip</button>}
+                  </>
+                )
+              )}
+            </div>
+          </div>
+          {step > 0 && <Sofar line={line} step={step} />}
+          {over && !taught && left.length > 0 && <InYourGames line={line} left={left} />}
+          {over && <Link className="text-link" to={boardLink(line)}><Grid3x3 aria-hidden />Try other moves from here</Link>}
+        </div>
+      </aside>
+    </div>
+  );
+}
+
+/** What the other side can do about a move that is not in the line, or that it is not so bad. */
+async function harm(fen: string, uci: string): Promise<Said> {
+  const after = makePly(fen, uci)!.fen;
+  const side = sideAt(newLine(fen), 0);
+  const limit = { nodes: 250_000 };
+  const [then, before] = await Promise.all([liveEngine.search({ fen: after, limit }), liveEngine.search({ fen, limit })]);
+  if (!then.lines[0] || !before.lines[0]) return [];
+  const score = toWhite(then.lines[0].score, opposite(side));
+  const cost = winChance(toWhite(before.lines[0].score, side), side) - winChance(score, side);
+  if (cost < 5) return ['It is playable, but this line goes on with another one.'];
+  const { pv } = then.lines[0];
+  const why = trouble(fen, uci, pv, mateFor(score, opposite(side)));
+  // A pawn that is won back much later was still there to be taken.
+  return why.length ? why : trouble(fen, uci, pv.slice(0, 1), null);
+}
+
+const noteAt = (line: GameLine, ply: number): Said => [noteFor(line.plies.slice(0, ply + 1).map(({ san }) => san)) ?? ''];
+
+const Note = ({ line, ply }: { line: GameLine; ply: number }) => (
+  <p className="their-move"><MoveName move={{ ...lastMoveAt(line, ply + 1)!, kind: 'idea' }} /> <Say said={noteAt(line, ply)} /></p>
+);
+
+const Plans = ({ lesson }: { lesson: Lesson }) => (
+  <dl className="lesson-about">
+    <dt>Their idea</dt>
+    <dd><Say said={lesson.theirPlan} /></dd>
+    <dt>Your idea</dt>
+    <dd><Say said={lesson.yourPlan} /></dd>
+  </dl>
+);
+
+/** The moves so far. Each of them can be pointed at. */
+const Sofar = ({ line, step }: { line: GameLine; step: number }) => (
+  <p className="so-far">
+    {line.plies.slice(0, step).map(({ uci }, i) => (
+      <span key={i}>{(i % 2 === 0) && <i>{moveLabel(line, i)}</i>}<MoveName move={{ fen: fenAt(line, i), uci, kind: 'idea' }} /> </span>
+    ))}
+  </p>
+);
+
+function Over({ lesson, taught, clean }: { lesson: Lesson; taught: boolean; clean: boolean }) {
+  const progress = useSettings((s) => s.openings[lesson.id]);
+  return (
+    <>
+      <h3>{taught ? 'That is the whole line.' : clean ? 'By heart, without a slip.' : 'Done. Once more a little later.'}</h3>
+      {!taught && clean && progress && <p>It comes back {inDays(comesBack(progress), Date.now())}.</p>}
+      <dl className="lesson-about">
+        <dt>How to go on</dt>
+        <dd><Say said={lesson.yourPlan} /></dd>
+        {lesson.watchOut && <><dt>Watch out</dt><dd><Say said={lesson.watchOut} /></dd></>}
+      </dl>
+    </>
+  );
+}
+
+/** A game against the bot in which the user has to find the same moves, and goes on from there. */
+function PlayIt({ lesson }: { lesson: Lesson }) {
+  const start = usePlay((s) => s.start);
+  return (
+    <button
+      className="button"
+      onClick={async () => {
+        if (!(await leaveGame())) return;
+        const { setup } = useSettings.getState().settings;
+        start({ ...setup, color: sideOf(lesson), openings: [lesson.id], guide: 'test' }, targetFor(lesson.id, null));
+        navigate('/');
+      }}
+    >
+      <Swords aria-hidden /> Play it in a game
+    </button>
+  );
+}
+
+/** Moments in the user's games where something else was played than the line has. */
+function InYourGames({ line, left }: { line: GameLine; left: Left[] }) {
+  return (
+    <section>
+      <h2>In your own games</h2>
+      <ul className="moments">
+        {left.slice(0, 4).map(({ game, ply, uci }) => (
+          <li key={game.id}>
+            <MoveButton move={{ fen: fenAt(line, ply), uci, kind: 'played' }} onClick={() => navigate(`/review/${game.id}?ply=${ply + 1}`)}>
+              <Eye aria-hidden />
+              <span>
+                <strong>{moveLabel(line, ply)}{makePly(fenAt(line, ply), uci)?.san} instead of {line.plies[ply]!.san}</strong>
+                <small>{[`Against ${game.opponent}`, dayWithin(game.playedOn)].filter(Boolean).join(', ')}</small>
+              </span>
+            </MoveButton>
+          </li>
+        ))}
+      </ul>
+      {left.length > 4 && <p className="hint">And in {count(left.length - 4, 'more game')}.</p>}
+    </section>
+  );
+}
+
+function Finished({ runs }: { runs: Run[] }) {
+  const openings = useSettings((s) => s.openings);
+  const lessons = [...new Set(runs.map(({ lesson }) => lesson))];
+  const slipped = (lesson: Lesson) => runs.find((run) => run.lesson === lesson)!.clean === false;
+  const right = lessons.filter((lesson) => !slipped(lesson)).length;
+  return (
+    <div className="page finished lines-done">
+      <Trophy aria-hidden />
+      <h1>{lessons.length === 1 ? (right ? `${lessons[0]!.name}, by heart` : `${lessons[0]!.name}`) : `${right} of ${lessons.length} by heart`}</h1>
+      <ul className="learned">
+        {lessons.map((lesson) => (
+          <li key={lesson.id}>
+            <span>
+              <strong>{lesson.name}</strong>
+              <small>You play {NAME[sideOf(lesson)]}</small>
+            </span>
+            <small className={slipped(lesson) ? 'slipped' : 'kept'}>
+              {slipped(lesson) ? <X aria-hidden /> : <Check aria-hidden />} Comes back {inDays(comesBack(openings[lesson.id]!), Date.now())}
+            </small>
+          </li>
+        ))}
+      </ul>
+      <div className="row">
+        <Link to="/practice/openings" className="button primary">All lines</Link>
+        <Link to="/practice" className="button">All practice</Link>
+      </div>
+    </div>
+  );
+}
+
+/** For the practice page: what is due, or else what to begin with. */
+export function HeartSection() {
+  const openings = useSettings((s) => s.openings);
+  const games = useLibrary((s) => s.games);
+  const due = dueNow(openings, Date.now());
+  const shown = useMemo(() => {
+    const own = learning(openings).map(({ lesson }) => ({ lesson, met: 0 }));
+    const [white, black] = SIDES.map((side) => worthLearning(games, openings, side));
+    const fresh = [0, 1, 2].flatMap((i) => [white![i]!, black![i]!]);
+    return [...own, ...fresh].slice(0, 6);
+  }, [openings, games]);
+  return (
+    <section>
+      <header className="section-head">
+        <div>
+          <h2>Openings by heart</h2>
+          <small>{due.length ? `${count(due.length, 'line is', 'lines are')} due. It takes a minute each.` : 'The first moves from memory, a few lines at a time.'}</small>
+        </div>
+        <div className="row">
+          {due.length > 0 && <Link to="/practice/openings/now" className="button primary"><Repeat aria-hidden /> Go through {due.length === 1 ? 'it' : 'them'}</Link>}
+          <Link to="/practice/openings" className="button">All lines <ArrowRight aria-hidden /></Link>
+        </div>
+      </header>
+      <div className="tiles first-row">{shown.map(({ lesson, met }) => <LineTile key={lesson.id} lesson={lesson} met={met} />)}</div>
+    </section>
+  );
+}

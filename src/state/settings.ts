@@ -3,6 +3,7 @@ import type { Style } from '../bot/bot.ts';
 import type { Lens } from '../look/LookCard.tsx';
 import type { Depth } from '../review/analyse.ts';
 import { api } from './api.ts';
+import { afterRun, type OpeningProgress } from './recall.ts';
 
 export type Clock = { initial: number; increment: number } | null;
 export type Guide = 'show' | 'test' | 'off';
@@ -47,8 +48,6 @@ export type Settings = {
   setup: Setup;
 };
 
-/** How well an opening is known: clean runs from memory, and when it was last practised. */
-export type OpeningProgress = { runs: number; clean: number; last: number };
 export type PatternProgress = { solved: string[]; tries: number };
 /** The best result in a lesson, such as the moves found in a famous game, and when it was last done. */
 export type LessonResult = { right: number; of: number; last: number };
@@ -96,6 +95,8 @@ type Store = Memory & {
   reached: (name: string, time: number) => void;
   /** `clean` is whether the line was played from memory without a slip, or null with help on. */
   recordOpening: (key: string, clean: boolean | null) => void;
+  /** Takes an opening off the list of those being learned. */
+  forgetOpening: (key: string) => void;
   recordPattern: (theme: string, id: string, solved: boolean) => void;
   recordLesson: (key: string, right: number, of: number) => void;
 };
@@ -211,11 +212,10 @@ export const useSettings = create<Store>((set, get) => {
       ),
 
     recordOpening: (key, clean) =>
-      make(({ openings }) => {
-        const old = openings[key] ?? { runs: 0, clean: 0, last: 0 };
-        const streak = clean === null ? old.clean : clean ? old.clean + 1 : 0;
-        return { openings: { ...openings, [key]: { runs: old.runs + 1, clean: streak, last: Date.now() } } };
-      }),
+      make(({ openings }) => ({ openings: { ...openings, [key]: afterRun(openings[key], clean, Date.now()) } })),
+
+    forgetOpening: (key) =>
+      make(({ openings: { [key]: _, ...openings } }) => ({ openings })),
 
     recordPattern: (theme, id, solved) =>
       make(({ patterns }) => {

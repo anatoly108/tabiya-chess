@@ -20,20 +20,22 @@ export function gamesToRead(games: readonly GameSummary[]): GameSummary[] {
 
 type YouStore = {
   report: Report | null;
+  /** What the report is made of. */
+  games: GameFacts[];
   /** Whether the games have been read at least once. */
   read: boolean;
   progress: { done: number; total: number } | null;
   problem: string | null;
 };
 
-export const useYou = create<YouStore>(() => ({ report: null, read: false, progress: null, problem: null }));
+export const useYou = create<YouStore>(() => ({ report: null, games: [], read: false, progress: null, problem: null }));
 
 /** What is known about each game, as long as neither its analysis nor its side changes. */
 const known = new Map<string, { key: string; facts: GameFacts | null }>();
 const keyOf = ({ side, strength }: GameSummary) => `${side} ${strength}`;
 let latest: { key: string; report: Promise<Report | null> } | null = null;
 
-async function readAll(games: GameSummary[], current: () => boolean): Promise<Report | null> {
+async function readAll(games: GameSummary[], current: () => boolean): Promise<GameFacts[]> {
   const facts: GameFacts[] = [];
   for (const [i, game] of games.entries()) {
     let entry = known.get(game.id);
@@ -44,7 +46,7 @@ async function readAll(games: GameSummary[], current: () => boolean): Promise<Re
     }
     if (entry.facts) facts.push(entry.facts);
   }
-  return reportOf(facts);
+  return facts;
 }
 
 let run = 0;
@@ -57,10 +59,11 @@ export function readYou(): Promise<Report | null> {
   // A newer look at the games takes over from one that is still going on.
   const number = ++run;
   const current = () => run === number;
-  const report = readAll(games, current);
+  const facts = readAll(games, current);
+  const report = facts.then(reportOf);
   latest = { key, report };
-  report.then(
-    (result) => current() && useYou.setState({ report: result, read: true, progress: null, problem: null }),
+  Promise.all([facts, report]).then(
+    ([read, result]) => current() && useYou.setState({ report: result, games: read, read: true, progress: null, problem: null }),
     (error: Error) => {
       if (!current()) return;
       latest = null;

@@ -1,0 +1,99 @@
+// Openings by heart: a line is shown with its reasons, asked from memory, and comes back later.
+import { reviewedGame } from '../reviewed.ts';
+import { expect, test, type Page } from './app.ts';
+import { clickMove, pieceOn } from './board.ts';
+
+/** The user's moves in the Slav, as Black. */
+const SLAV = ['d7d5', 'c7c6', 'g8f6', 'd5c4', 'c8f5', 'e7e6'];
+const card = (page: Page) => page.locator('.card.lesson');
+const known = (app: string, openings: unknown) => fetch(`${app}/api/memory/openings`, { method: 'PUT', headers: { origin: app }, body: JSON.stringify(openings) });
+const DAY = 86_400_000;
+
+/** A wrong move stays on the board for a moment before it goes back. */
+async function takenBack(page: Page, square: string) {
+  await page.waitForTimeout(700);
+  await expect.poll(() => pieceOn(page, square)).toMatch(/^black/);
+}
+
+/** Each move as soon as it is asked for. The other side answers by itself. */
+async function answer(page: Page, moves: string[]) {
+  for (const uci of moves) {
+    await expect(card(page).locator('.your-move')).toBeVisible();
+    await clickMove(page, uci);
+    await expect.poll(() => pieceOn(page, uci.slice(2, 4))).toMatch(/^black/);
+    await expect(card(page).locator('.your-move')).toBeHidden();
+  }
+}
+
+test('learns a line, slips once, and has it by heart in the end', async ({ page, app }) => {
+  await known(app, {});
+  await page.goto('/practice/openings');
+  await expect(page.getByRole('heading', { name: 'Worth learning next' })).toBeVisible();
+  await page.getByRole('button', { name: 'Show them' }).click();
+  await page.locator('.lines-of', { hasText: 'You play Black' }).last().getByRole('link', { name: 'Slav Defense' }).click();
+
+  // First with an arrow and a reason for every move.
+  await expect(card(page)).toContainText('Your idea');
+  await expect(card(page).locator('.your-move')).toContainText('d5');
+  await clickMove(page, 'g7g5');
+  await expect(card(page).locator('.verdict')).toContainText('g5 belongs to another opening: Borg Defense: Borg Gambit. White can answer Bxg5.');
+  await takenBack(page, 'g7');
+  await answer(page, SLAV);
+  await expect(page.getByRole('heading', { name: 'That is the whole line.' })).toBeVisible();
+  await page.keyboard.press('Enter');
+
+  // Then from memory. A move that was not remembered brings the line up once more.
+  await expect(card(page)).toContainText('You play Black. What is your first move?');
+  await answer(page, SLAV.slice(0, 1));
+  await expect(card(page).locator('.your-move')).toHaveText('Your move. What comes next?');
+  await clickMove(page, 'd8d6');
+  await expect(card(page).locator('.verdict')).toContainText('Qd6 is not the move of this line.');
+  await takenBack(page, 'd8');
+  await page.getByRole('button', { name: 'Hint' }).click();
+  await expect(card(page).locator('.your-move')).toHaveText('Look at the piece on c7.');
+  await page.getByRole('button', { name: 'Show me' }).click();
+  await expect(card(page).locator('.your-move')).toContainText('c6');
+  await answer(page, SLAV.slice(1));
+  await expect(page.getByRole('heading', { name: 'Done. Once more a little later.' })).toBeVisible();
+  // Every move of the line can be pointed at.
+  await page.locator('.so-far').getByRole('button', { name: 'dxc4' }).hover();
+  await expect.poll(() => pieceOn(page, 'e2')).toBe('white pawn');
+  await page.mouse.move(5, 5);
+  await page.getByRole('button', { name: 'Once more' }).click();
+  await answer(page, SLAV);
+  await expect(card(page)).toContainText('It comes back tomorrow.');
+  await page.keyboard.press('Enter');
+  await expect(page.locator('.learned')).toContainText('Comes back tomorrow');
+  await page.getByRole('link', { name: 'All lines' }).click();
+  await expect(page.locator('.line-tile', { hasText: 'Slav Defense' }).first()).toContainText('Comes back tomorrow');
+});
+
+test('brings a line back when it is due, and shows where it was left in a game', async ({ page, app }) => {
+  const { id: _, addedAt: __, ...game } = reviewedGame('d4 d5 c4 c6 Nf3 e6 Nc3 Nf6', 'black', {}, { opponent: 'fourth', opening: 'Slav Defense' });
+  const headers = { origin: app };
+  const { id } = (await fetch(`${app}/api/games`, { method: 'POST', headers, body: JSON.stringify({ ...game, identity: 'slav-left' }) }).then((r) => r.json())) as { id: string };
+  await fetch(`${app}/api/games/${id}/review`, {
+    method: 'PUT', headers,
+    body: JSON.stringify({ review: game.review, strength: 9000, accuracy: game.accuracy, counts: { missedMates: 0, blunders: 0, misses: 0 }, mistakes: [] }),
+  });
+  const yesterday = Date.now() - 1.5 * DAY;
+  await known(app, { 'play-slav': { runs: 2, clean: 1, last: yesterday }, 'play-scandinavian': { runs: 5, clean: 3, last: yesterday } });
+
+  await page.goto('/practice');
+  await page.getByRole('link', { name: 'Go through it' }).click();
+  await expect(page.locator('.session-dots i')).toHaveCount(1);
+  await expect(card(page)).toContainText('You play Black. What is your first move?');
+  // Another good opening is not a mistake.
+  await clickMove(page, 'g8f6');
+  await expect(card(page).locator('.verdict')).toContainText("Nf6 is fine too: it begins another opening, King's Indian Defense");
+  await takenBack(page, 'g8');
+  await answer(page, SLAV);
+  await expect(page.getByRole('heading', { name: 'By heart, without a slip.' })).toBeVisible();
+  await expect(card(page)).toContainText('It comes back in 3 days.');
+
+  const left = page.getByRole('button', { name: '3...e6 instead of Nf6' });
+  await expect(left).toContainText('Against fourth');
+  await left.click();
+  await expect(page).toHaveURL(new RegExp(`/review/${id}`));
+  await expect(page.locator('.review-head, .panel')).toContainText(['fourth']);
+});

@@ -45,6 +45,8 @@ export type GameFacts = {
   side: Color;
   result: GameOutcome;
   opening: string | null;
+  /** The first moves of both sides, when the game started from the usual position. */
+  start: string[];
   rating: number | null;
   speed: Speed | null;
   accuracy: number | null;
@@ -63,6 +65,8 @@ export type GameFacts = {
 const SLIPS: ReadonlySet<Label> = new Set<Label>(['mistake', 'blunder', 'missed-chance', 'missed-mate']);
 /** Moves known by heart take no time and say nothing. */
 const BY_HEART = 5;
+/** Moves of both sides that belong to the opening. */
+const BOOK = 24;
 export const STAGE = 10;
 
 /** Why a move of the user went wrong, or null when it did not. */
@@ -114,6 +118,7 @@ export function readGame(game: StoredGame): GameFacts | null {
     side,
     result: outcome(game),
     opening,
+    start: startsNormally ? line.plies.slice(0, BOOK).map(({ uci }) => uci) : [],
     rating: game.ratings[side],
     speed: speedIn(headers['TimeControl']),
     accuracy: game.accuracy?.[side] ?? null,
