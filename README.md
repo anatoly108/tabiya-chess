@@ -53,17 +53,24 @@ The app opens at <http://127.0.0.1:4640>. Another port: `PORT=5000 npm start`.
   990 puzzles on eleven basic patterns. Any move that forces checkmate counts, and you are told
   when there is a quicker one. Choose how long the checkmates may be (3 moves to start with).
   *Done before* keeps every exercise you finished, to replay as often as you like.
+- **Openings by heart.** Fifty-three lines for both sides, with a reason for every move. See a line
+  once, play it from memory, and it comes back a little before you would forget it. At the end of
+  each line: how to go on from there, where your own games left it, and *Play on from here*.
 - **See the board.** Short rounds that train the eye, on positions from your own games: click every
   piece you can take, spot what is in danger, say whether a square is safe, find every check, bring
   a knight past everything that could take it, and find squares by name against the clock. Every
   click is answered at once with the reason, and with what happened in the game.
 - **Learn.** Thirty famous games, told for beginners: watch them, or sit in the winner's chair and
-  find the moves. Twenty-two checkmates to know by sight, each with a bare example and forty
-  positions from real games. Five endgames that beginners let slip (two rooks, the queen, one
-  rook, king and pawn, holding the draw), dealt anew every time against a defender who makes no
-  mistakes, with the method, hints and a *Show me*. And the positions from your own games that were
-  as good as won, to play out once more. Sixteen videos by good teachers, each with a place to practise
-  what it is about.
+  find the moves, or go from one beautiful move to the next. Twenty-two checkmates to know by
+  sight, each with a bare example and forty positions from real games. Five endgames that beginners
+  let slip (two rooks, the queen, one rook, king and pawn, holding the draw), dealt anew every time
+  against a defender who makes no mistakes, with the method, hints and a *Show me*. And the
+  positions from your own games that were as good as won, to play out once more. Sixteen videos by
+  good teachers, each with a place to practise what it is about.
+- **Chess words.** Point at a word like *fork*, *pin* or *accuracy* anywhere in the app: a card
+  explains it, and a small board plays an example. Learn has all of them on the big board.
+- **Free board.** Move for both sides, as you like, with what every move does next to it. All the
+  lines you try are kept. Set up any position by hand or paste one, look at it, or play it out.
 - **Tournaments.** The games of the best players, from the world championship to what is being
   played right now, move by move with their clocks. Each game comes with its story: who slipped,
   how it was punished, and why somebody gave up. Then find those moves yourself, round by round, or
@@ -106,9 +113,9 @@ npm run test:e2e    # plays in Chrome with a temporary data folder
 | `src/look/` | Ways to look at a position |
 | `src/rivals/` | Studying an opponent, and the rematch |
 | `src/you/` | What the user's own games have in common |
-| `src/learn/` | Famous games, checkmates, endgames, tournaments |
-| `src/data/` | Opening lessons, opening book, puzzles, famous games, checkmates, big tournaments |
-| `src/play/`, `src/review/`, `src/practice/`, `src/games/`, `src/coach/`, `src/settings/` | Screens (React) |
+| `src/learn/` | Famous games, checkmates, endgames, tournaments, chess words |
+| `src/data/` | Opening lessons, opening book, puzzles, famous games, checkmates, big tournaments, chess words |
+| `src/play/`, `src/board/`, `src/review/`, `src/practice/`, `src/games/`, `src/coach/`, `src/settings/` | Screens (React) |
 
 `npm run openings` rebuilds the opening book from `data/openings-src`. `scripts/build-puzzles.ts`
 picks the puzzles out of the Lichess collection.
