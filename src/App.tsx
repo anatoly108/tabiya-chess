@@ -17,7 +17,8 @@ import { useLibrary } from './state/library.ts';
 import { navigate, useRoute } from './state/router.ts';
 import { useSettings } from './state/settings.ts';
 import { PieceStyles } from './ui/Board.tsx';
-import { Dialog, Link, Questions, Toasts, toast } from './ui/bits.tsx';
+import { Dialog, Link, Questions, Toasts, letGo, toast } from './ui/bits.tsx';
+import { Mishap } from './ui/Mishap.tsx';
 import { TermCard } from './ui/TermCard.tsx';
 import { YouPage } from './you/YouPage.tsx';
 
@@ -130,25 +131,27 @@ export function App() {
         <AnalysisChip />
       </nav>
       <main>
-        {page === 'review' ? (
-          <ReviewPage key={id} id={id} />
-        ) : page === 'practice' ? (
-          <PracticePage key={id} deck={id} item={item} />
-        ) : page === 'learn' ? (
-          <LearnPage section={id} item={item} />
-        ) : page === 'board' ? (
-          <BoardPage />
-        ) : page === 'rivals' ? (
-          <RivalsPage name={id} />
-        ) : page === 'you' ? (
-          <YouPage />
-        ) : page === 'games' ? (
-          <GamesPage />
-        ) : page === 'settings' ? (
-          <SettingsPage />
-        ) : (
-          <PlayPage />
-        )}
+        <Mishap place={`${page} ${id} ${item}`}>
+          {page === 'review' ? (
+            <ReviewPage key={id} id={id} />
+          ) : page === 'practice' ? (
+            <PracticePage key={id} deck={id} item={item} />
+          ) : page === 'learn' ? (
+            <LearnPage section={id} item={item} />
+          ) : page === 'board' ? (
+            <BoardPage />
+          ) : page === 'rivals' ? (
+            <RivalsPage name={id} />
+          ) : page === 'you' ? (
+            <YouPage />
+          ) : page === 'games' ? (
+            <GamesPage />
+          ) : page === 'settings' ? (
+            <SettingsPage />
+          ) : (
+            <PlayPage />
+          )}
+        </Mishap>
       </main>
       <TermCard />
       <Toasts />
@@ -179,11 +182,11 @@ function AnalysisChip() {
   const { queue, current, paused, setPaused, games } = useLibrary();
   if (!queue.length) return null;
   const fresh = queue.filter((id) => !games.find((g) => g.id === id)?.reviewed).length;
-  const share = current ? current.done / current.total : 0;
+  const share = current?.share ?? 0;
   return (
     <button
       className="analysis-chip"
-      onClick={() => setPaused(!paused)}
+      onClick={(event) => { letGo(event); setPaused(!paused); }}
       title={paused ? 'Continue analysing' : fresh ? 'Pause analysing' : 'Stockfish is taking a longer look at your games. Click to pause.'}
     >
       <svg viewBox="0 0 36 36" aria-hidden>
