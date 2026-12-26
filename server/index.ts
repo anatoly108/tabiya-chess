@@ -31,12 +31,13 @@ const TYPES: Record<string, string> = {
   '.ico': 'image/x-icon',
 };
 
-function sendFile(response: ServerResponse, path: string, cache: string) {
-  response.writeHead(200, {
-    'Content-Type': TYPES[extname(path)] ?? 'application/octet-stream',
-    'Content-Length': statSync(path).size,
-    'Cache-Control': cache,
-  });
+/** With `no-cache` a browser may keep the file, but asks every time whether it is still the right one. */
+function sendFile(request: IncomingMessage, response: ServerResponse, path: string, cache: string) {
+  const { size, mtimeMs } = statSync(path);
+  const tag = `"${size.toString(36)}-${Math.round(mtimeMs).toString(36)}"`;
+  const headers = { 'Cache-Control': cache, ETag: tag };
+  if (request.headers['if-none-match'] === tag) return void response.writeHead(304, headers).end();
+  response.writeHead(200, { ...headers, 'Content-Type': TYPES[extname(path)] ?? 'application/octet-stream', 'Content-Length': size });
   createReadStream(path).pipe(response);
 }
 
@@ -72,7 +73,7 @@ const server = createServer((request, response) => {
   if (path.startsWith('/api/')) return void api(request, response);
   if (path.startsWith('/engine/')) {
     const file = engineFile(path.slice('/engine/'.length));
-    if (file) return sendFile(response, file, 'public, max-age=86400');
+    if (file) return sendFile(request, response, file, 'no-cache');
     response.writeHead(404).end();
     return;
   }
@@ -94,12 +95,13 @@ if (dev) {
     const file = fileWithin(dist, decodeURIComponent(pathname));
     if (file)
       return sendFile(
+        request,
         response,
         file,
         pathname.startsWith('/assets/') ? 'public, max-age=31536000, immutable' : 'no-cache',
       );
     if (extname(pathname)) return void response.writeHead(404).end();
-    sendFile(response, join(dist, 'index.html'), 'no-cache');
+    sendFile(request, response, join(dist, 'index.html'), 'no-cache');
   };
 }
 

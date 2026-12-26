@@ -5,9 +5,20 @@ const cores = navigator.hardwareConcurrency || 4;
 /** Browsers let a page use several cores on one thing only when it is cut off from other websites. */
 export const THREADS = crossOriginIsolated ? Math.max(1, Math.min(4, Math.floor(cores / 2))) : 1;
 
+type Build = 'lite-single' | 'single' | 'threads';
+
+/**
+ * A browser that keeps a file keeps what came with it too. One from before the page was cut off from other websites is
+ * refused for as long as it is kept, so the engines have got a new address since then.
+ */
+const ADDRESS = 'cut-off';
+/** Engines that have failed. The next one is fetched anew, whatever the browser has kept. */
+const failed = new Set<Build>();
+
 /** `lite` has a small network that loads at once, the others the large one, which judges far better. */
-function workerEngine(build: 'lite-single' | 'single' | 'threads'): UciEngine {
-  const worker = new Worker(`/engine/stockfish-19${build === 'threads' ? '' : `-${build}`}.js`);
+function workerEngine(build: Build): UciEngine {
+  const worker = new Worker(`/engine/stockfish-19${build === 'threads' ? '' : `-${build}`}.js?${failed.has(build) ? Date.now() : ADDRESS}`);
+  worker.addEventListener('error', () => failed.add(build));
   return new UciEngine(
     {
       send: (command) => worker.postMessage(command),

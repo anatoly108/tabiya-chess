@@ -347,3 +347,27 @@ test.describe('on a phone', () => {
     expect(await fits()).toBe(true);
   });
 });
+
+test('fetches an engine anew when the browser refuses the one it has kept, and the clock waits while there is none', async ({ page }) => {
+  let none = false;
+  // What happens with a file from before the page was cut off from other websites.
+  await page.route(/\/engine\/stockfish-19-lite-single\.js/, (route) => (none || route.request().url().endsWith('?cut-off') ? route.abort() : route.continue()));
+  await openPosition(page, '4k3/8/8/8/8/8/4P3/4K3 w - - 0 1', { clock: { initial: 300, increment: 0 } });
+  await clickMove(page, 'e2e4');
+  await expect.poll(async () => (await moves(page)).length).toBe(2);
+  await expect(page.getByText('The chess engine stopped.')).toBeHidden();
+
+  none = true;
+  await page.reload();
+  await clickMove(page, 'e4e5');
+  await expect(page.getByText('The chess engine stopped.')).toBeVisible();
+  const clocks = () => page.locator('.clock').allInnerTexts();
+  await page.waitForTimeout(200);
+  const before = await clocks();
+  await page.waitForTimeout(1600);
+  expect(await clocks()).toEqual(before);
+
+  none = false;
+  await page.getByRole('button', { name: 'Start it again' }).click();
+  await expect.poll(async () => (await moves(page)).length).toBe(4);
+});

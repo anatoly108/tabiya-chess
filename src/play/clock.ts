@@ -19,7 +19,7 @@ export function commitClocks() {
 let before = performance.now();
 let wasOnScreen = false;
 
-/** Time runs only while the game is on screen, has begun, and is not waiting for a decision. */
+/** Time runs only while the game is on screen, has begun, and is not waiting for a decision or for an engine that stopped. */
 function tick(onFlag: (winner: Color | null) => void) {
   const now = performance.now();
   // A longer gap means the computer was asleep, and that is nobody's thinking time.
@@ -28,7 +28,7 @@ function tick(onFlag: (winner: Color | null) => void) {
   const onScreen = document.visibilityState === 'visible' && /^\/(play)?$/.test(location.pathname);
   const counts = onScreen && wasOnScreen;
   wasOnScreen = onScreen;
-  const { session } = usePlay.getState();
+  const { session, engineError } = usePlay.getState();
   const game = session ? activeGame(session) : null;
   const clocks = useClocks.getState();
   if (!game?.clocks) {
@@ -37,7 +37,7 @@ function tick(onFlag: (winner: Color | null) => void) {
   }
   const fresh = clocks.game !== game.id || !clocks.left;
   const left = fresh ? { ...game.clocks } : { ...clocks.left! };
-  if (!game.end && !game.pause && game.line.plies.length > 0 && counts && !fresh) {
+  if (!game.end && !game.pause && !engineError && game.line.plies.length > 0 && counts && !fresh) {
     const turn = turnOf(lastFen(game.line));
     left[turn] = Math.max(0, left[turn] - passed);
     if (left[turn] === 0) {

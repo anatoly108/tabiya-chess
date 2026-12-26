@@ -29,7 +29,7 @@ export class EnginePool {
     for (const engine of this.idle.splice(0)) engine.dispose();
   }
 
-  async search(request: SearchRequest): Promise<SearchResult> {
+  async search(request: SearchRequest, again = true): Promise<SearchResult> {
     request.signal?.throwIfAborted();
     const engine = await this.take();
     let failed = false;
@@ -37,7 +37,7 @@ export class EnginePool {
       return await engine.search(request);
     } catch (error) {
       failed = !request.signal?.aborted;
-      throw error;
+      if (!failed || !engine.broken || !again) throw error;
     } finally {
       // A crashed engine is thrown away; its place is filled by a new one.
       const next = failed || engine.broken ? (engine.dispose(), this.create()) : engine;
@@ -45,5 +45,7 @@ export class EnginePool {
       if (waiter) waiter(next);
       else this.idle.push(next);
     }
+    // The new one gets the question too, but only once: there are questions that break every engine.
+    return this.search(request, false);
   }
 }
