@@ -36,6 +36,8 @@ const atHome = (handler: Handler): Handler => (request, response) => {
 const listen = (server: Server, port: number, host: string) =>
   new Promise<void>((resolve, reject) => {
     server.once('error', reject);
+    // Turned off again before it was open.
+    server.once('close', () => reject(new Error('Closed.')));
     server.listen(port, host, () => {
       server.off('error', reject);
       server.on('error', (error) => console.error(error));
@@ -151,6 +153,7 @@ export class PhoneAccess {
       await listen(starter, this.ports.start, this.local ? '127.0.0.1' : '0.0.0.0');
       this.startProblem = null;
     } catch {
+      if (this.starter !== starter) return;
       this.startProblem = `Another program uses port ${this.ports.start}.`;
       this.closeStart();
     }

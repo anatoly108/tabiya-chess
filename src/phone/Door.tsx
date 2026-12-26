@@ -2,11 +2,11 @@
 import { Check, CloudDownload, Ellipsis, Share, SquarePlus } from 'lucide-react';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { PATTERNS } from '../practice/patterns.ts';
-import { ApiError } from '../state/errors.ts';
+import { ApiError, wordsFor } from '../state/errors.ts';
 import { useLibrary } from '../state/library.ts';
 import { Boot } from '../ui/Frame.tsx';
 import { count } from '../words.ts';
-import { useSync, wordsFor } from './sync.ts';
+import { useSync } from './sync.ts';
 
 /** Opened from the Home Screen and not in a browser. */
 const installed = () => matchMedia('(display-mode: standalone)').matches || (navigator as { standalone?: boolean }).standalone === true;

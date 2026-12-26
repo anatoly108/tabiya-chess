@@ -8,19 +8,23 @@ const FRESH = 3 * 3_600_000;
 
 type Kept<T> = { value: T; at: number };
 
-function read<T>(key: string): [string, Kept<T>][] {
-  if (!PHONE) return [];
+/** Nothing when it has another form than expected, or the app would never open again. */
+function read<T>(key: string): Map<string, Kept<T>> {
+  if (!PHONE) return new Map();
   try {
-    return JSON.parse(localStorage.getItem(key) ?? '[]') as [string, Kept<T>][];
+    return new Map(JSON.parse(localStorage.getItem(key) ?? '[]') as [string, Kept<T>][]);
   } catch {
-    return [];
+    return new Map();
   }
 }
 
-/** Things that can be left in the middle, each under its own name. `key` is where a phone writes them down. */
-export function leftovers<T>(key: string) {
-  const all = new Map(read<T>(key));
-  const fresh = ({ at }: Kept<T>) => Date.now() - at < FRESH;
+/**
+ * Things that can be left in the middle, each under its own name. `key` is where a phone writes them down,
+ * and needs another name when their form changes. `lasting` is how long they are good for.
+ */
+export function leftovers<T>(key: string, lasting = FRESH) {
+  const all = read<T>(key);
+  const fresh = (kept: Kept<T> | undefined) => Date.now() - (kept?.at ?? 0) < lasting;
   return {
     /** Null once there is nothing left to do. */
     keep(name: string, value: T | null) {
@@ -35,7 +39,7 @@ export function leftovers<T>(key: string) {
     },
     left(name: string): T | null {
       const kept = all.get(name);
-      return kept && fresh(kept) ? kept.value : null;
+      return fresh(kept) ? kept!.value : null;
     },
   };
 }

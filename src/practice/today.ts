@@ -1,7 +1,7 @@
 // The ten exercises of a day. They are kept until they are done, so that leaving the page loses nothing,
 // and are the same on the Mac and on the phone: begun here, they go on there.
 import { useMemo, useSyncExternalStore } from 'react';
-import { further, type DayOfTen } from '../../shared/changes.ts';
+import { further, sameTen, type DayOfTen } from '../../shared/changes.ts';
 import { api } from '../state/api.ts';
 import { NIGHT } from '../state/recall.ts';
 import type { Card } from './cards.ts';
@@ -14,7 +14,7 @@ export const START: Progress = { index: 0, results: [] };
 /** Which ten they are: the first of a day, or ten more after those. */
 type Ten = { day: string; round: number };
 export type Today = Progress & { cards: Card[] };
-type Kept = Today & Partial<Ten> & Pick<Ten, 'day'>;
+type Kept = Today & Partial<Ten> & Pick<Ten, 'day'> & { /** When something was last done with them. */ at?: number };
 /** The cards of a deck, and how far the user has come with them. `again` counts how often the ones that were missed came up once more. */
 export type Dealt = { cards: Card[]; progress: Progress; again: number; ten?: Ten };
 
@@ -26,7 +26,9 @@ const listeners = new Set<() => void>();
 
 function kept(): Kept | null {
   try {
-    return JSON.parse(localStorage.getItem(KEY) ?? 'null') as Kept | null;
+    const today = JSON.parse(localStorage.getItem(KEY) ?? 'null') as Kept | null;
+    // Anything else would keep the page from opening for the rest of the day.
+    return Array.isArray(today?.cards) && Array.isArray(today.results) ? today : null;
   } catch {
     return null;
   }
@@ -53,11 +55,11 @@ const listen = (listener: () => void) => {
 /** The same for a page, which follows when they go on somewhere else. */
 export function useToday(): Today | null {
   const text = useSyncExternalStore(listen, () => localStorage.getItem(KEY));
-  // eslint-disable-next-line react-hooks/exhaustive-deps -- what is read is what the text says
-  return useMemo(readToday, [text]);
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- what is read is what the text says, and which day it is
+  return useMemo(readToday, [text, day()]);
 }
 
-const dealtOf = ({ cards, day, round = 0, ...progress }: Kept): Dealt => ({ cards, progress, again: 0, ten: { day, round } });
+const dealtOf = ({ cards, day, round = 0, at: _, ...progress }: Kept): Dealt => ({ cards, progress, again: 0, ten: { day, round } });
 const keptOf = ({ cards, progress, ten }: Dealt): Kept => ({ ...progress, cards, ...ten! });
 
 /** The ten that go on. Null when there are none yet today, or when they are through. */
@@ -75,18 +77,18 @@ export function newToday(cards: Card[]): Dealt {
 export function keepToday(dealt: Dealt): Dealt {
   const before = kept();
   const own = keptOf(dealt);
-  // A page from yesterday goes on as the ten of today, unless there are some already.
-  const mine = before?.day === day() || own.day === day() ? own : { ...own, day: day(), round: 0 };
-  const now = further(before, mine) as Kept;
+  // Whatever was dealt elsewhere, these are the ones somebody is at now. On a page from yesterday they become the ten of today.
+  const now: Kept = { ...((before && sameTen(before, own) ? further(before, own) : own) as Kept), day: day(), at: Date.now() };
   keep(now);
   void api.remember('today', now).catch(() => undefined);
   return dealtOf(now);
 }
 
-/** How the ten on a page that is open stand by now, or null when it knows all there is. */
+/** How the ten on a page that is open stand by now, or null when it knows all there is. Others do not take their place. */
 export function moreToday(dealt: Dealt): Dealt | null {
   const own = keptOf(dealt);
-  const now = further(kept(), own) as Kept;
+  const there = kept();
+  const now = there && sameTen(there, own) ? (further(there, own) as Kept) : own;
   return now === own ? null : dealtOf(now);
 }
 

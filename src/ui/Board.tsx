@@ -10,6 +10,7 @@ import { makePly } from '../chess/game.ts';
 import { useLook } from '../look/store.ts';
 import { useSettings } from '../state/settings.ts';
 import { usePointed } from './MoveName.tsx';
+import { TOUCH } from './touch.ts';
 
 export type ArrowKind = 'best' | 'played' | 'slip' | 'hint' | 'threat' | 'idea' | 'quiet';
 /**
@@ -111,6 +112,8 @@ export function Board({
   // A picture belongs to one position. While another one is on the board, there is nothing to draw.
   const picture = useLook(({ pictures }) => (pictures.at(-1)?.fen === fen ? pictures.at(-1)! : null));
   const looking = useLook((s) => s.watching);
+  /** A finger does not stay where it was, so the board shows what is being talked about. */
+  const held = useLook((s) => (TOUCH ? s.held : null));
 
   const position = useRef(fen);
 
@@ -194,9 +197,9 @@ export function Board({
     const marks = new Map<Key, string>();
     const mark = (square: string, look: string) => marks.set(square as Key, `${marks.get(square as Key) ?? 'look'} look-${look}`);
     for (const [square, look] of Object.entries(picture?.squares ?? {})) mark(square, look);
-    for (const square of spot?.squares ?? []) mark(square, 'spot');
+    for (const square of spot?.squares ?? (held ? [held] : [])) mark(square, 'spot');
     ground.current!.set({ highlight: { custom: marks } });
-  }, [picture, spot]);
+  }, [picture, spot, held]);
 
   const looks = spot ? (spot.shapes ?? []) : (seen ?? picture?.shapes ?? []);
   const shapesKey = JSON.stringify([shapes, badge, looks]);
@@ -239,8 +242,12 @@ export function Board({
     const { selected } = ground.current!.state;
     const square = squareUnder(event);
     const clicked = pressed.current?.square === square && pressed.current.fen === fen && !selected;
-    useLook.setState(({ held }) => ({ held: selected ? null : clicked ? (held === square ? null : square) : held }));
-    point(event);
+    const again = clicked && useLook.getState().held === square;
+    if (selected || again) useLook.setState({ held: null });
+    else if (clicked) useLook.setState({ held: square });
+    // A mouse still points at it then, and a finger at nothing any more.
+    if (again && event.pointerType === 'touch') useLook.setState({ at: null });
+    else point(event);
   };
 
   const finishPromotion = (role: Role | null) => {

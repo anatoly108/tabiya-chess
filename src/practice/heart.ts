@@ -8,6 +8,7 @@ import { LESSONS, lessonById, type Lesson } from '../data/repertoire.ts';
 import { comesBack, type OpeningProgress } from '../state/recall.ts';
 import type { MoveRef, Said } from '../ui/MoveName.tsx';
 import type { GameFacts } from '../you/facts.ts';
+import { leftovers } from './leftovers.ts';
 
 export type Known = Record<string, OpeningProgress>;
 
@@ -92,6 +93,29 @@ export const dueNow = (known: Known, now: number): Lesson[] =>
   learning(known).filter(({ back }) => back <= now).map(({ lesson }) => lesson);
 /** As many lines as fit into a few minutes. */
 export const SITTING = 6;
+
+/** One time through a line, with an arrow and a reason for every move, or from memory. */
+export type Run = { lesson: Lesson; taught: boolean; clean: boolean | null };
+/** How far a line has come, and whether nothing went wrong with it so far. */
+export type At = { step: number; clean: boolean };
+type Sitting = { runs: Run[]; index: number; at: At };
+
+/** The sitting on each page. After the phone has closed the app it goes on where it was. Whoever leaves the page begins anew. */
+const sittings = leftovers<Omit<Sitting, 'runs'> & { runs: (Omit<Run, 'lesson'> & { id: string })[] }>('tabiya-lines');
+export const keepSitting = (page: string, sitting: Sitting | null) =>
+  sittings.keep(page, sitting && { ...sitting, runs: sitting.runs.map(({ lesson, ...run }) => ({ ...run, id: lesson.id })) });
+export function leftSitting(page: string): Sitting | null {
+  const left = sittings.left(page);
+  if (!left) return null;
+  const runs = left.runs.flatMap(({ id, ...run }): Run[] => {
+    const lesson = lessonById(id);
+    return lesson ? [{ ...run, lesson }] : [];
+  });
+  const now = runs[left.index];
+  // A new version of the app may have other lines.
+  if (!now || runs.length < left.runs.length || left.at.step > lineOf(now.lesson).plies.length) return null;
+  return { ...left, runs };
+}
 
 /** The lesson about an opening, for the side the user had. The closest name wins. */
 export function lessonFor(opening: string, side: Color): Lesson | null {

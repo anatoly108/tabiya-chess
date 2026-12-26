@@ -13,8 +13,12 @@ const dev = process.argv.includes('--dev');
 
 const db = new Database(join(dataDirectory(), 'tabiya.db'));
 const phone = new PhoneAccess(db, port);
-/** Only start.ts begins again after that. */
-const afresh = process.send && !dev ? () => end(AFRESH) : undefined;
+/** Only start.ts begins again after that, so it has to be there still. */
+const afresh = () => {
+  if (dev || !process.connected) return false;
+  setTimeout(() => end(AFRESH), 50);
+  return true;
+};
 const api = getRequestListener(createApi(db, port, phone, afresh).fetch, { overrideGlobalObjects: false });
 
 type Next = (request: IncomingMessage, response: ServerResponse) => void;

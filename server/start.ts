@@ -31,18 +31,23 @@ const show = () => {
     .unref();
 };
 
-/** When the one that is running was started, or 0 when it does not say. */
-const runningSince = () =>
-  fetch(`${address}/api/server`)
-    .then(async (response) => (response.ok ? ((await response.json()) as { since: number }).since : 0))
-    .catch(() => 0);
+/** What the one that is running answers, or null when it does not. */
+const asked = async <T>(path: string, method = 'GET'): Promise<T | null> => {
+  try {
+    const response = await fetch(address + path, { method, headers: { Origin: address }, signal: AbortSignal.timeout(3000) });
+    return response.ok ? ((await response.json()) as T) : null;
+  } catch {
+    return null;
+  }
+};
+/** When it was started, or 0 when it does not say. */
+const runningSince = async () => (await asked<{ since: number }>('/api/server'))?.since ?? 0;
 
 /** Another one is running, perhaps since the login. If its files have changed since, it has to begin again. */
 async function renewed(): Promise<boolean> {
   const before = await runningSince();
   if (changed(['server', 'shared', 'package-lock.json']) <= before) return true;
-  if (!before) return false;
-  await fetch(`${address}/api/server/afresh`, { method: 'POST', headers: { Origin: address } }).catch(() => undefined);
+  if (!before || !(await asked<{ ok: boolean }>('/api/server/afresh', 'POST'))?.ok) return false;
   for (let tries = 0; tries < 100; tries++) {
     await new Promise((resolve) => setTimeout(resolve, 200));
     if ((await runningSince()) > before) return true;
@@ -58,10 +63,12 @@ function run(first: boolean) {
   server.on('exit', async (code) => {
     if (code === AFRESH) return run(false);
     if (code !== TAKEN) process.exit(code ?? 0);
-    const fine = await renewed();
-    if (!fine) console.error('What runs there is older than these files, or not Tabiya. Stop it with Ctrl+C where it was started, and start Tabiya again.');
-    show();
-    process.exit(fine ? 0 : 1);
+    if (await renewed()) {
+      show();
+      process.exit(0);
+    }
+    console.error('What runs there is older than these files, or not Tabiya. Stop it with Ctrl+C where it was started, or restart the computer, and then start Tabiya again.');
+    process.exit(1);
   });
 }
 run(true);

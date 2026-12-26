@@ -34,6 +34,8 @@ cg-container { border-radius: inherit; }
 .board cg-board square.look.look-risk { background: radial-gradient(circle, rgb(var(--bad-mark) / 0.9) 21%, transparent 22%); }
 .board cg-board square.look.look-win { background: radial-gradient(circle, rgb(var(--good-mark) / 0.25) 58%, rgb(var(--good-mark) / 0.95) 60%); }
 .board cg-board square.look.look-trade { background: radial-gradient(circle, rgb(var(--warn-mark) / 0.15) 58%, rgb(var(--warn-mark) / 0.95) 60%); }
+/* In an exercise: there to be taken, and no word about whether that is any good. */
+.board cg-board square.look.look-take { background: radial-gradient(circle, transparent 62%, rgb(18 36 34 / 0.5) 63%); }
 .board cg-board square.oc.look.look-risk { background: radial-gradient(circle, rgb(var(--bad-mark) / 0.15) 58%, rgb(var(--bad-mark) / 0.95) 60%); }
 .board cg-board square.look.look-danger { background: rgb(var(--bad-mark) / 0.72); }
 .board cg-board square.look.look-chance { background: rgb(var(--good-mark) / 0.75); }

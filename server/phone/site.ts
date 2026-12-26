@@ -82,6 +82,7 @@ const text = z.string().min(1).max(300);
 const day = z.object({
   day: z.string().max(20),
   round: z.number().int().nonnegative().optional(),
+  at: time.optional(),
   index: z.number().int().nonnegative(),
   results: z.array(z.boolean().nullable()).max(100),
   cards: z.array(z.record(z.string(), z.unknown())).max(100),

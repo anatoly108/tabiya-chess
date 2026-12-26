@@ -5,7 +5,11 @@ const notify = () => listeners.forEach((listener) => listener());
 const here = () => location.pathname + location.search;
 
 /** The way to this page, with how far down each page on it was scrolled. */
-const trail: { url: string; y: number }[] = [];
+type Step = { url: string; y: number };
+const trail: Step[] = [];
+/** The last part of it, for a phone that closes the app in between. */
+export const wayHere = (): Step[] => trail.slice(-20);
+export const takeWay = (way: Step[]) => void trail.splice(0, trail.length, ...way);
 let current = here();
 history.scrollRestoration = 'manual';
 addEventListener('popstate', () => arrive());

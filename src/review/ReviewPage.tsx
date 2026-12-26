@@ -32,7 +32,7 @@ import { Link, Segmented, copyText, dayOf, dayWithin, pgnFileName, saveFile, toa
 import { Glyph, LABELS, isError } from '../ui/labels.tsx';
 import { MoveButton, MoveName, Say, Term, stopPointing, usePointed } from '../ui/MoveName.tsx';
 import { EvalBar, EvalGraph, MoveList, PlayerStrip, StepButtons } from '../ui/table.tsx';
-import { showTask } from '../ui/touch.ts';
+import { TOUCH, showTask } from '../ui/touch.ts';
 import { TRIED, talkAbout, useWalk } from '../ui/useWalk.ts';
 import { count } from '../words.ts';
 import { finished, type Label, type Review } from './analyse.ts';
@@ -255,6 +255,8 @@ function ReviewBoard({ game, line }: { game: StoredGame; line: GameLine }) {
     setClosing(placeIn(there).end);
   });
   const over = attempt?.status === 'solved' || attempt?.status === 'revealed';
+  /** With a finger, reading about one piece after the other would play a move. */
+  const reading = TOUCH && tab === 'look' && !!attempt && !over;
   const ended = closing && !attempt && !variation;
   const nextError = trying === null ? undefined : errors.find((p) => p > trying);
   const next = () => {
@@ -392,7 +394,7 @@ function ReviewBoard({ game, line }: { game: StoredGame; line: GameLine }) {
           fen={boardFen}
           orientation={orientation}
           lastMove={boardLast}
-          movable={preview || asked ? null : attempt ? (attempt.status === 'your-turn' || attempt.status === 'wrong' ? attempt.side : null) : 'both'}
+          movable={preview || asked || reading ? null : attempt ? (attempt.status === 'your-turn' || attempt.status === 'wrong' ? attempt.side : null) : 'both'}
           onMove={explore}
           shapes={shapes}
           badge={badge}
@@ -485,7 +487,7 @@ function ReviewBoard({ game, line }: { game: StoredGame; line: GameLine }) {
           </div>
         ) : tab === 'look' ? (
           <div className="panel-scroll">
-            <LookCard fen={seen.fen} user={side} last={seen.last} quiet={!!attempt && !over} />
+            <LookCard fen={seen.fen} user={side} last={seen.last} quiet={!!attempt && !over} onMove={reading ? () => setTab('moments') : undefined} />
           </div>
         ) : tab === 'ask' ? (
           <div className="panel-scroll">

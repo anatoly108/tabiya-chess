@@ -40,6 +40,8 @@ export function mergeEntry(key: ProgressKey, before: Entry | undefined, after: E
 export type DayOfTen = {
   day: string;
   round?: number;
+  /** When somebody last did something with them. */
+  at?: number;
   index: number;
   results: (boolean | null)[];
   cards: unknown[];
@@ -50,9 +52,13 @@ export type DayOfTen = {
 
 const isDone = (result: boolean | null | undefined) => typeof result === 'boolean';
 const doneOf = ({ results }: Pick<DayOfTen, 'results'>) => results.filter(isDone).length;
-const isThrough = (ten: DayOfTen) => ten.index >= ten.cards.length || doneOf(ten) >= ten.cards.length;
+/** Nothing is lost with ten of which none was tried, however late they were looked at. */
+const lastTried = (ten: DayOfTen) => (doneOf(ten) || ten.slipped ? (ten.at ?? 1) : 0);
 /** What one of them has, and where it has nothing, what the other has. */
 const filled = <T>(own: readonly T[] = [], other: readonly T[] = []) => Array.from({ length: Math.max(own.length, other.length) }, (_, i) => own[i] ?? other[i] ?? null);
+
+/** Whether they are the same ten, however far each has come. */
+export const sameTen = (a: DayOfTen, b: DayOfTen) => a.day === b.day && (a.round ?? 0) === (b.round ?? 0) && JSON.stringify(a.cards) === JSON.stringify(b.cards);
 
 /**
  * The day goes on where it was left last, with everything that was done of it anywhere: begun on the Mac,
@@ -61,20 +67,14 @@ const filled = <T>(own: readonly T[] = [], other: readonly T[] = []) => Array.fr
 export function further(before: DayOfTen | null | undefined, after: DayOfTen | null | undefined): DayOfTen | null {
   if (!before || !after) return after ?? before ?? null;
   if (before.day !== after.day) return before.day > after.day ? before : after;
-  const rounds = (after.round ?? 0) - (before.round ?? 0);
-  if (rounds) return rounds > 0 ? after : before;
-  if (JSON.stringify(before.cards) !== JSON.stringify(after.cards)) {
-    // Each has dealt ten of its own, because they had not met that day. Once one ten are through, the others are another round.
-    if (isThrough(before) === isThrough(after)) return doneOf(before) > doneOf(after) ? before : after;
-    const going = isThrough(before) ? after : before;
-    return { ...going, round: (going.round ?? 0) + 1 };
-  }
+  // Each has dealt ten of its own, because they had not met that day.
+  if (!sameTen(before, after)) return lastTried(before) > lastTried(after) ? before : after;
   const results = filled(after.results, before.results);
   let { index } = after;
   // Nobody has to do again what was done somewhere else.
   while (!isDone(after.results[index]) && isDone(results[index])) index++;
   if (index === after.index && doneOf({ results }) === doneOf(after)) return after;
-  return { ...after, index, results, ended: filled(after.ended, before.ended), slipped: index === after.index && after.slipped === true };
+  return { ...after, at: Math.max(before.at ?? 0, after.at ?? 0), index, results, ended: filled(after.ended, before.ended), slipped: index === after.index && after.slipped === true };
 }
 
 /** The settings that are the same everywhere. How the board looks and sounds is up to each device. */

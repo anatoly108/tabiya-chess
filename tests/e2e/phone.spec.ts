@@ -1,5 +1,7 @@
 import { devices, type Browser, type BrowserContext } from '@playwright/test';
 import type { DoneExercise, PhoneStatus } from '../../shared/types.ts';
+import { lessonById } from '../../src/data/repertoire.ts';
+import { lineOf } from '../../src/practice/heart.ts';
 import { MISTAKES } from '../reviewed.ts';
 import { expect, test, type Page } from './app.ts';
 import { fenOnBoard, squareAt } from './board.ts';
@@ -44,11 +46,13 @@ async function connected(app: string, browser: Browser): Promise<Page> {
   return phone;
 }
 
+async function tapSquare(phone: Page, square: string) {
+  const { x, y } = await squareAt(phone, square);
+  await phone.touchscreen.tap(x, y);
+}
 async function tapMove(phone: Page, uci: string) {
-  for (const square of [uci.slice(0, 2), uci.slice(2, 4)]) {
-    const { x, y } = await squareAt(phone, square);
-    await phone.touchscreen.tap(x, y);
-  }
+  await tapSquare(phone, uci.slice(0, 2));
+  await tapSquare(phone, uci.slice(2, 4));
 }
 
 /** Brings phone and Mac together, and waits until they are. */
@@ -241,6 +245,140 @@ test('whatever was left in the middle goes on after the phone has closed the app
   await expect(place).toHaveText(/^2 of/);
 });
 
+test('an opening, a famous game and the way back go on as well after the phone has closed the app', async ({ app, browser }) => {
+  await addReviewed(app, [MISTAKES.mate()]);
+  await ask(app, 'PUT', '/api/memory/openings', { 'giuoco-piano': { runs: 1, clean: 0, last: 1 } });
+  const phone = await connected(app, browser);
+  await door(app, false);
+  const go = (to: string) =>
+    phone.evaluate((path) => {
+      history.pushState(null, '', path);
+      dispatchEvent(new PopStateEvent('popstate'));
+    }, to);
+
+  // A slip in an opening is not forgotten either.
+  const line = lineOf(lessonById('giuoco-piano')!).plies.map(({ uci }) => uci);
+  const opening = phone.locator('.card.lesson');
+  const made = phone.locator('.so-far > span');
+  await go('/practice/openings/giuoco-piano');
+  await expect(opening.locator('.your-move')).toBeVisible();
+  await tapMove(phone, line[0]!);
+  await expect(made).toHaveCount(2);
+  await tapMove(phone, 'a2a4');
+  await expect(opening.locator('.verdict')).toContainText('a4 is not the move of this line.');
+  await closeAndOpen(phone, app);
+  await expect(made).toHaveCount(2);
+  for (let ply = 2; ply < line.length; ply += 2) {
+    await expect(opening.locator('.your-move')).toBeVisible();
+    await tapMove(phone, line[ply]!);
+    await expect(made).toHaveCount(Math.min(ply + 2, line.length));
+  }
+  await expect(phone.getByRole('heading', { name: 'Done. Once more a little later.' })).toBeVisible();
+  // Whoever leaves it begins anew.
+  await phone.locator('.panel-head').getByRole('link', { name: 'Back' }).tap();
+  await go('/practice/openings/giuoco-piano');
+  await expect(opening).toContainText('What is your first move?');
+
+  // The moves of a famous game, with those that were not found.
+  await go('/learn/games/legal?find');
+  const dots = phone.locator('.session-dots');
+  const reveal = async (last = false) => {
+    await phone.getByRole('button', { name: 'Skip' }).tap({ timeout: 3000 }).catch(() => undefined);
+    await phone.getByRole('button', { name: 'Show me' }).tap();
+    await phone.getByRole('button', { name: last ? 'Finish' : 'Next move' }).tap();
+  };
+  await reveal();
+  await phone.getByRole('button', { name: 'Show me' }).tap();
+  await expect(phone.getByRole('button', { name: 'Next move' })).toBeVisible();
+  await closeAndOpen(phone, app);
+  // It was over already, and is still.
+  await expect(dots).toHaveAttribute('aria-label', 'Move 2 of 4');
+  await phone.getByRole('button', { name: 'Next move' }).tap();
+  await expect(dots.locator('.wrong')).toHaveCount(2);
+  await reveal();
+  await reveal(true);
+  const result = phone.locator('.card.result h2');
+  await expect(result).toHaveText('0 of 4');
+  await closeAndOpen(phone, app);
+  await expect(result).toHaveText('0 of 4');
+
+  // From the game an exercise comes from the arrow leads back to it.
+  await go('/practice');
+  await phone.locator('.deck', { hasText: 'Missed checkmates' }).tap();
+  await expect(phone.getByRole('button', { name: 'Hint' })).toBeEnabled();
+  await tapMove(phone, 'h5f7');
+  await phone.getByRole('link', { name: 'See it in the game' }).tap();
+  await expect(phone.locator('.review-head')).toBeVisible();
+  await closeAndOpen(phone, app);
+  await phone.locator('.review-head').getByRole('button', { name: 'Back' }).tap();
+  await expect(phone.locator('.exercise h3')).toHaveText('Yes, that is it.');
+});
+
+test('with Look open in an exercise a tap only tells something, and what was asked for stays in sight', async ({ app, browser }) => {
+  await addReviewed(app, [MISTAKES.mate(), MISTAKES.hang()]);
+  const phone = await connected(app, browser);
+  const hint = phone.getByRole('button', { name: 'Hint' });
+  const board = phone.locator('.table .board').first();
+  const text = phone.locator('.look-text');
+  const marks = (mark: string) => phone.locator(`.board square.look-${mark}:visible`);
+  await phone.locator('.deck', { hasText: 'Missed checkmates' }).tap();
+  await expect(hint).toBeEnabled();
+  await phone.getByRole('button', { name: 'Look', exact: true }).tap();
+  await tapSquare(phone, 'h5');
+  await expect(text).toContainText('Your queen on h5');
+  await expect(marks('take')).toHaveCount(3);
+  // One that the queen could take, and it would be checkmate.
+  const before = await fenOnBoard(phone);
+  await tapSquare(phone, 'f7');
+  await expect(text).toContainText('Their pawn on f7');
+  expect(await fenOnBoard(phone)).toBe(before);
+  await tapSquare(phone, 'f7');
+  await expect(text).not.toContainText('f7');
+  // Another view is about the whole board again, which comes back into sight.
+  await tapSquare(phone, 'h5');
+  await phone.evaluate(() => scrollTo(0, document.body.scrollHeight));
+  await expect(board).not.toBeInViewport({ ratio: 0.9 });
+  await phone.locator('.lenses label', { hasText: 'Control' }).tap();
+  await expect(board).toBeInViewport({ ratio: 0.99 });
+  await expect.poll(() => marks('mine1').count()).toBeGreaterThan(3);
+  await phone.evaluate(() => scrollTo(0, 150));
+  await phone.getByRole('button', { name: 'Make my move' }).tap();
+  await expect(text).toBeHidden();
+  await expect(board).toBeInViewport({ ratio: 0.99 });
+  await tapMove(phone, 'h5f7');
+  await expect(phone.locator('.exercise h3')).toHaveText('Yes, that is it.');
+  await phone.getByRole('button', { name: 'Finish' }).tap();
+  await expect(phone.getByRole('heading', { level: 1 })).toHaveText('1 of 1 at the first try');
+
+  // On its side the panel moves up by itself, so that the way on is not behind the buttons at its foot.
+  await phone.setViewportSize({ width: 844, height: 390 });
+  await phone.getByRole('link', { name: 'All practice' }).tap();
+  await phone.locator('.deck', { hasText: 'Blunders' }).tap();
+  await expect(hint).toBeEnabled();
+  await tapMove(phone, 'f3e5');
+  await expect(phone.locator('.exercise .verdict')).toBeVisible({ timeout: 20_000 });
+  await expect.poll(() => hint.evaluate((button) => document.querySelector('.panel-foot')!.getBoundingClientRect().top - button.getBoundingClientRect().bottom)).toBeGreaterThan(0);
+});
+
+test('says when there is no room left for a result, and opens whatever it finds', async ({ app, browser }) => {
+  await addReviewed(app, [MISTAKES.mate()]);
+  const phone = await connected(app, browser);
+  await phone.evaluate(() => {
+    localStorage.setItem('tabiya-decks', '{}');
+    localStorage.setItem('tabiya-lines', '5');
+  });
+  await closeAndOpen(phone, app);
+  await phone.locator('.deck', { hasText: 'Missed checkmates' }).tap();
+  await expect(phone.getByRole('button', { name: 'Hint' })).toBeEnabled();
+  await phone.evaluate(() => {
+    IDBObjectStore.prototype.add = () => {
+      throw new DOMException('The quota has been exceeded.', 'QuotaExceededError');
+    };
+  });
+  await tapMove(phone, 'h5f7');
+  await expect(phone.locator('.toasts .bad')).toHaveText('This result was not kept. There is not enough room left on this phone.');
+});
+
 test('a tap shows what it is about, and the way back leads there', async ({ app, browser }) => {
   const [id] = await addReviewed(app, [MISTAKES.mate(), MISTAKES.hang()]);
   const phone = await connected(app, browser);
@@ -323,7 +461,7 @@ test('only a phone with the right code gets in, and one that was removed gets no
     };
   });
   await phone.getByRole('button', { name: 'Connect' }).tap();
-  await expect(phone.getByRole('alert')).toHaveText('That did not work. Close Tabiya, open it again and try once more.');
+  await expect(phone.getByRole('alert')).toHaveText('Something went wrong. Close Tabiya, open it again and try once more.');
   await phone.getByRole('button', { name: 'Try again' }).tap();
   await phone.getByRole('button', { name: 'Start' }).tap({ timeout: 30_000 });
   await expect(phone.locator('.deck', { hasText: 'Missed checkmates' })).toHaveCount(0);

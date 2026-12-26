@@ -88,8 +88,8 @@ const HTTP_STATUS: Record<CoachErrorCode, 401 | 403 | 429 | 400 | 503> = {
   unavailable: 503,
 };
 
-/** `afresh` lets the server begin again, where somebody is there to start it. */
-export function createApi(db: Database, port: number, phone?: PhoneAccess, afresh?: () => void) {
+/** `afresh` lets the server begin again, and says whether somebody is there to start it. */
+export function createApi(db: Database, port: number, phone?: PhoneAccess, afresh = () => false) {
   const api = new Hono();
 
   // The server holds the user's ChatGPT session, so other websites must not be able to use it:
@@ -225,10 +225,7 @@ export function createApi(db: Database, port: number, phone?: PhoneAccess, afres
   // ---- The server itself ---------------------------------------------------------------------
   // It can run for weeks. When its files are newer than itself, `npm start` asks it to begin again.
   api.get('/api/server', (c) => c.json({ since: Math.floor(performance.timeOrigin) }));
-  api.post('/api/server/afresh', (c) => {
-    if (afresh) setTimeout(afresh, 50);
-    return c.json({ ok: afresh !== undefined });
-  });
+  api.post('/api/server/afresh', (c) => c.json({ ok: afresh() }));
 
   // ---- Coach -------------------------------------------------------------------------------
   api.get('/api/coach', async (c) => c.json(await status()));

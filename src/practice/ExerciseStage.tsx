@@ -12,6 +12,7 @@ import { PHONE } from '../phone/here.ts';
 import { Board } from '../ui/Board.tsx';
 import { Link, useKeys } from '../ui/bits.tsx';
 import { usePointed } from '../ui/MoveName.tsx';
+import { TOUCH } from '../ui/touch.ts';
 import { drawExercise } from './drawExercise.ts';
 import { ExerciseCard } from './ExerciseCard.tsx';
 import type { ExerciseState } from './useExercise.ts';
@@ -69,6 +70,8 @@ export function ExerciseStage({
   const [kept, setKept] = useState<{ id: string; board: FreeBoard } | null>(null);
   const preview = usePointed((s) => s.move);
   const over = state?.status === 'solved' || state?.status === 'revealed';
+  /** With a finger, reading about one piece after the other would play a move. */
+  const reading = TOUCH && looking && !over;
   useKeys((event) => {
     if (event.key === 'Enter' && over && !trying && !(event.target as HTMLElement).closest('button, a')) onNext();
   });
@@ -95,7 +98,7 @@ export function ExerciseStage({
             fen={preview ? preview.after : (state?.fen ?? fen)}
             orientation={side}
             lastMove={preview ? preview.uci : state ? state.lastMove : lastMove}
-            movable={preview || !state ? null : over ? 'both' : state.status === 'your-turn' || state.status === 'wrong' ? side : null}
+            movable={preview || !state || reading ? null : over ? 'both' : state.status === 'your-turn' || state.status === 'wrong' ? side : null}
             onMove={(uci) => (over ? tryOut(uci) : state?.move(uci))}
             shapes={preview ? [{ from: preview.uci.slice(0, 2), to: preview.uci.slice(2, 4), kind: preview.kind }] : (drawn?.shapes ?? [])}
             badge={drawn?.badge ?? null}
@@ -113,7 +116,7 @@ export function ExerciseStage({
           {!state && waiting}
           {state && <ExerciseCard state={state} task={task} by={by} about={about} onAsk={PHONE || asked || !context ? undefined : () => setAsking(state.exercise.id)} after={after} />}
           {looking && state ? (
-            <LookCard fen={state.fen} user={side} last={lastOf(state)} quiet={!over} />
+            <LookCard fen={state.fen} user={side} last={lastOf(state)} quiet={!over} onMove={reading ? () => setLooking(false) : undefined} />
           ) : (
             over && state && <WhyMate key={state.fen} fen={state.fen} user={side} open={explain} />
           )}

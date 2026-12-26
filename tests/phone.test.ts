@@ -61,10 +61,6 @@ describe('the rules both sides count with', () => {
     // Whoever has gone back to one that is done stays there.
     expect(further(ten(3, [true, true, true]), ten(0, [true, true, true]))?.index).toBe(0);
     expect(further(ten(3, [null, null, null]), ten(0, [null, null, null]))?.index).toBe(0);
-    // Ten more on the same day come after all of the first ten.
-    const more = ten(0, [], { round: 1 });
-    expect(further(late, more)).toBe(more);
-    expect(further(more, late)).toBe(more);
   });
 
   it('remembers a wrong try only for the exercise it belongs to', () => {
@@ -73,18 +69,40 @@ describe('the rules both sides count with', () => {
     expect(further(ten(2, [true, true]), ten(1, [true], { slipped: true }))).toMatchObject({ index: 2, slipped: false });
   });
 
-  it('keeps ten that each device has dealt for itself', () => {
-    const mac = ten(4, [true, true, false, true]);
-    const phone = ten(1, [true], { cards: ['e', 'f', 'g', 'h'] });
-    // The first ones are through, so the others are ten more.
-    expect(further(mac, phone)).toEqual({ ...phone, round: 1 });
-    expect(further(phone, mac)).toEqual({ ...phone, round: 1 });
-    // With both in the middle there is only one that can go on: the one with more done.
-    const going = ten(2, [true, false]);
-    expect(further(going, phone)).toBe(going);
-    expect(further(phone, going)).toBe(going);
-    const as = ten(1, [false], { cards: ['e', 'f', 'g', 'h'] });
-    expect(further(ten(1, [true]), as)).toBe(as);
+  it('goes on with the ones somebody was at last, when each device has dealt its own', () => {
+    const cards = ['e', 'f', 'g', 'h'];
+    const mac = ten(2, [true, false], { at: 10 });
+    const phone = ten(1, [true], { cards, at: 20 });
+    expect(further(mac, phone)).toBe(phone);
+    expect(further(phone, mac)).toBe(phone);
+    expect(further({ ...mac, at: 30 }, phone)).toMatchObject({ index: 2, at: 30 });
+    // Only looked at, however late. That would undo what was done with the others.
+    const untouched = ten(0, [], { cards, at: 99 });
+    expect(further(mac, untouched)).toBe(mac);
+    expect(further(untouched, mac)).toBe(mac);
+    expect(further(mac, { ...untouched, slipped: true })).toMatchObject({ cards, slipped: true });
+    // Ten more, which may even be the same exercises, after the first ones.
+    const through = ten(4, [true, true, false, true], { at: 10 });
+    const more = ten(0, [], { round: 1, at: 11 });
+    expect(further(through, more)).toBe(through);
+    expect(further(through, { ...more, index: 1, results: [false] })).toMatchObject({ round: 1, results: [false] });
+    // Two that nobody has begun yet: the newer ones.
+    expect(further(ten(0, []), untouched)).toBe(untouched);
+  });
+
+  it('does not ask again what was done on the way, when the Mac had dealt others', () => {
+    const cards = ['e', 'f', 'g', 'h'];
+    /** The phone tells of every step, one after the other. */
+    const steps = (count: number) => Array.from({ length: count + 1 }, (_, done) => ten(done, Array<boolean>(done).fill(true), { cards, at: 100 + done }));
+    const home = (mac: DayOfTen, count: number) => steps(count).reduce<DayOfTen>((now, step) => further(now, step)!, mac);
+    for (const mac of [ten(0, [], { at: 50 }), ten(1, [true], { at: 50 }), ten(4, [true, true, true, true], { at: 50 })]) {
+      expect(home(mac, 4)).toMatchObject({ cards, index: 4, results: [true, true, true, true] });
+      expect(home(mac, 1)).toMatchObject({ cards, index: 1, results: [true] });
+      // Only looked at on the way.
+      if (mac.index) expect(home(mac, 0)).toBe(mac);
+    }
+    // The Mac was used in the meantime, and its own go on.
+    expect(home(ten(2, [true, true], { at: 200 }), 3)).toMatchObject({ cards: ['a', 'b', 'c', 'd'], index: 2 });
   });
 
   it('finds what is different, and only that', () => {
@@ -369,6 +387,16 @@ describe('the door for phones', () => {
     await phone.turn(false);
     expect(await phone.status(true)).toMatchObject({ on: false, start: null, step: 'none' });
     await expect(raw(port + 1, 'GET / HTTP/1.1')).rejects.toThrow();
+  });
+
+  it('answers also when it is shut again while it is still opening', async () => {
+    await phone.turn(true);
+    const waiting = phone.status(true);
+    await phone.turn(false);
+    expect(await waiting).toMatchObject({ start: null });
+    expect(await phone.status(true)).toMatchObject({ on: false, problem: null });
+    await phone.turn(true);
+    expect((await phone.status(true)).start?.code).toHaveLength(8);
   });
 
   it('says when another program is in the way, and opens once it is gone', async () => {

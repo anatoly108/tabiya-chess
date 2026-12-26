@@ -18,12 +18,27 @@ export const byFinger = () => finger;
  */
 export const showBoard = () => void requestAnimationFrame(() => document.querySelector('.board')?.scrollIntoView({ block: 'nearest', behavior: 'smooth' }));
 
-/** On a phone on its side the panel scrolls as a whole. This puts a part of it at its top. */
-export function showInPanel(part: Element | null) {
+/** The panel around a part of it, on a phone on its side. There it scrolls as a whole. */
+const panelOf = (part: Element | null) => {
   const panel = part?.closest('.panel');
-  if (!panel || getComputedStyle(panel).overflowY !== 'auto') return;
+  return panel && getComputedStyle(panel).overflowY === 'auto' ? panel : null;
+};
+
+/** Puts a part of that panel at its top. */
+export function showInPanel(part: Element | null) {
+  const panel = panelOf(part);
+  if (!panel) return;
   const top = part!.getBoundingClientRect().top - panel.getBoundingClientRect().top + panel.scrollTop;
   panel.scrollTo({ top: top - 8, behavior: 'smooth' });
+}
+
+/** Moves that panel up so far that a part of it is in sight, above the buttons that stay at its foot. */
+export function keepInPanel(part: Element | null) {
+  const panel = panelOf(part);
+  if (!panel) return;
+  const end = panel.querySelector('.panel-foot')?.getBoundingClientRect().top ?? panel.getBoundingClientRect().bottom;
+  const hidden = part!.getBoundingClientRect().bottom - end;
+  if (hidden > 0) panel.scrollBy({ top: hidden + 8, behavior: 'smooth' });
 }
 
 /** After a tap that asks for something else: the board, and the card that says what it is. The page has to be drawn first. */

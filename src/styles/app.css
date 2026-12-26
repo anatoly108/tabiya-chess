@@ -269,6 +269,7 @@ input[type='range']::-moz-range-thumb { width: 0.9rem; height: 0.9rem; border-ra
 .look-row button:hover:not(:disabled), .look-row button.on { box-shadow: inset 0 0 0 1px var(--wood); }
 .look-row button:disabled { opacity: 0.45; }
 .look { gap: 0.75rem; }
+.look > .button { justify-self: start; }
 .lenses { display: grid; grid-template-columns: repeat(auto-fit, minmax(6.4rem, 1fr)); gap: 0.3rem; }
 .lenses label { position: relative; display: flex; align-items: center; justify-content: center; gap: 0.35rem; padding: 0.4rem 0.3rem; border-radius: 0.45rem; font-size: 0.8125rem; font-weight: 580; color: var(--muted); background: var(--panel); white-space: nowrap; cursor: pointer; }
 .lenses label:hover { color: var(--ink); }
@@ -317,11 +318,12 @@ input[type='range']::-moz-range-thumb { width: 0.9rem; height: 0.9rem; border-ra
 .tone.mine { background: #2470c4; }
 .tone.theirs { background: #e0681e; }
 .tone.even { background: repeating-linear-gradient(45deg, #2470c4 0 0.15rem, #e0681e 0.15rem 0.3rem); }
-.tone.go, .tone.risk, .tone.win, .tone.trade { border-radius: 50%; }
+.tone.go, .tone.risk, .tone.win, .tone.trade, .tone.take { border-radius: 50%; }
 .tone.go { background: #2e9254; }
 .tone.risk { background: #ce3a26; }
 .tone.win { box-shadow: inset 0 0 0 0.16rem #2e9254; }
 .tone.trade { box-shadow: inset 0 0 0 0.16rem #e6aa1e; }
+.tone.take { box-shadow: inset 0 0 0 0.16rem var(--muted); }
 .tone.attack, .tone.protect, .tone.line { height: 0.25rem; border-radius: 1rem; translate: 0 -0.2rem; }
 .tone.attack { background: #c0392b; }
 .tone.protect { background: #3f9b5b; }
@@ -959,7 +961,7 @@ a.deck:hover { box-shadow: inset 0 0 0 1px var(--wood); }
   .cards { overflow: visible; }
   .cards:not(:empty) { padding-top: 0.75rem; }
   /* Looking is about the board, so it comes right under it, with the words first. */
-  .cards:not(:has(.bad)) > .look, .look > .look-text { order: -1; }
+  .cards:not(:has(.bad)) > .look, .look.reading, .look > .look-text, .look > .button { order: -1; }
   .panel:has(> .panel-scroll > .look) > .segmented { order: -4; margin-top: 0.6rem; }
   .panel:has(> .segmented) > .panel-scroll:has(> .look) { order: -3; }
   .game-tabs .add { background: var(--bg); }
@@ -1002,6 +1004,7 @@ a.deck:hover { box-shadow: inset 0 0 0 1px var(--wood); }
   /* The panel is too low for parts that scroll on their own. It does so as a whole, and its buttons stay in view. */
   .panel { overflow-y: auto; scrollbar-width: none; scroll-padding-bottom: 6rem; }
   .look > .look-text { order: -1; min-height: 0; }
+  .look > .button { order: -1; }
   .in-full { display: none; }
   .panel > * { flex-shrink: 0; }
   .panel-scroll, .cards, .tool-view { flex: 1 0 auto; overflow: visible; }

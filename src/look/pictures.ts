@@ -13,7 +13,7 @@ import { times } from '../words.ts';
 
 /** How a square is marked. `styles/board.css` has a look for each. */
 export type Mark =
-  | 'go' | 'risk' | 'win' | 'trade'
+  | 'go' | 'risk' | 'win' | 'trade' | 'take'
   | 'danger' | 'chance' | 'bare'
   | 'mine1' | 'mine2' | 'mine3' | 'theirs1' | 'theirs2' | 'theirs3' | 'even'
   | 'out' | 'covered' | 'blocked' | 'goal' | 'spot';
@@ -211,16 +211,18 @@ export function pointAt(fen: string, name: string, user: Eyes, quiet = false): P
   if (pin) rows.push(pinRow(pos, pin));
 
   const view = pos.turn === color ? pos : passMove(pos);
-  const places = view ? ways(view, square).map((place): Where => (quiet ? { to: place.to, mark: 'go' } : place)) : [];
+  const places = view ? ways(view, square).map((place): Where => (quiet ? { to: place.to, mark: pos.board.has(place.to) ? 'take' : 'go' } : place)) : [];
   for (const { to, mark } of places) squares[makeSquare(to)] = mark;
   const has = (fits: (place: Where) => boolean) => places.filter(fits).map(({ to }) => to);
   const named = (list: Square[]) => all(list.map((s) => (pos.board.has(s) ? piece(pos, s) : spot(makeSquare(s), [s]))));
-  const [win, trade, go] = (['win', 'trade', 'go'] as const).map((mark) => has((place) => place.mark === mark && !place.mates)) as [Square[], Square[], Square[]];
+  const marked = (mark: Mark) => has((place) => place.mark === mark && !place.mates);
+  const [win, trade, take, go] = [marked('win'), marked('trade'), marked('take'), marked('go')];
   const count = (list: Square[]) => spot(squaresOf(list.length), list);
   const mates = has((place) => place.mates === true);
   if (mates.length) rows.push({ tone: 'win', said: ['Can give checkmate on ', ...all(mates.map((s) => spot(makeSquare(s), [s]))), '.'] });
   if (win.length) rows.push({ tone: 'win', said: [win.every((s) => pos.board.has(s)) ? 'Can win ' : 'Wins something on ', ...named(win), '.'] });
   if (trade.length) rows.push({ tone: 'trade', said: ['Can be traded for ', ...named(trade), '.'] });
+  if (take.length) rows.push({ tone: 'take', said: ['Can take ', ...named(take), '.'] });
   if (go.length) rows.push({ tone: 'go', said: [spot(`${go.length}${quiet ? '' : ' safe'} square${go.length === 1 ? '' : 's'}`, go), ' to go to.'] });
   const lost = has(({ why }) => why === 'lost');
   if (lost.length) rows.push({ tone: 'risk', said: [count(lost), ' where it would be lost.'] });

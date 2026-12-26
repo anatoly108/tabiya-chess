@@ -1,10 +1,11 @@
 import { Lightbulb, MessageCircleQuestion, RotateCcw } from 'lucide-react';
-import { Fragment, type ReactNode } from 'react';
+import { Fragment, useEffect, useRef, type ReactNode } from 'react';
 import { COLOR_NAME, opposite, positionFromFen } from '../chess/core.ts';
 import { extend, fenAt, lastFen, newLine, type GameLine } from '../chess/game.ts';
 import { playIt, playedOut, quietly, sentences, tells, trouble } from '../review/explain.ts';
 import { compared, leadOf, winChance } from '../review/score.ts';
 import { MoveName, Say, type MoveRef, type Said } from '../ui/MoveName.tsx';
+import { keepInPanel } from '../ui/touch.ts';
 import { answerLength } from './exercise.ts';
 import { Finders } from './Finders.tsx';
 import type { ExerciseState } from './useExercise.ts';
@@ -57,6 +58,11 @@ export function ExerciseCard({
   const slow = status === 'wrong' && wrong!.why.slow;
   const mates = exercise.rule === 'mate' ? exercise.mateIn! : null;
   const took = Math.ceil(line.plies.length / 2);
+  // On a phone on its side what is said about a move would push the buttons out of sight.
+  const buttons = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!over) keepInPanel(buttons.current);
+  }, [over, status, hint]);
   // A move that is still being looked at, or was wrong, does not count yet.
   const settled = line.plies.length - (status === 'checking' || (status === 'wrong' && line.plies.at(-1)?.uci === wrong!.uci) ? 1 : 0);
   return (
@@ -105,7 +111,7 @@ export function ExerciseCard({
           )}
         </>
       )}
-      <div className="row">
+      <div className="row" ref={buttons}>
         {over ? (
           // Other buttons, not the same ones with other words: the keyboard would press one of them by accident.
           <Fragment key="over">

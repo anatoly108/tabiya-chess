@@ -1,11 +1,12 @@
 import { RefreshCw } from 'lucide-react';
 import { useState } from 'react';
 import { Look } from '../settings/SettingsPage.tsx';
+import { wordsFor } from '../state/errors.ts';
 import { toast } from '../ui/bits.tsx';
 import { count } from '../words.ts';
 import { CodeForm } from './Door.tsx';
 import { whenMet } from './SyncLine.tsx';
-import { useSync, wordsFor } from './sync.ts';
+import { useSync } from './sync.ts';
 
 export function PhoneSettings() {
   return (

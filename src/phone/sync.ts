@@ -2,7 +2,7 @@
 // new there comes here. In between the phone works on its own.
 import { create } from 'zustand';
 import { PROTOCOL, type SyncAnswer, type SyncRequest } from '../../shared/changes.ts';
-import { ApiError } from '../state/errors.ts';
+import { ApiError, wordsFor } from '../state/errors.ts';
 import { useLibrary } from '../state/library.ts';
 import { useSettings } from '../state/settings.ts';
 import { VERSION } from './here.ts';
@@ -62,12 +62,6 @@ async function read<T>(response: Response): Promise<T> {
   // Gone in the middle of the answer.
   if (!data) throw new ApiError(AWAY, 0);
   return data;
-}
-
-/** What went wrong, for the user. What the app found out itself is said in plain words already. */
-export function wordsFor(error: Error): string {
-  if (error.name === 'QuotaExceededError') return 'There is not enough room left on this phone.';
-  return error instanceof ApiError || error.constructor === Error ? error.message : 'That did not work. Close Tabiya, open it again and try once more.';
 }
 
 const nameOf = (agent: string) => (/iPhone/.test(agent) ? 'iPhone' : /iPad|Macintosh/.test(agent) ? 'iPad' : /Android/.test(agent) ? 'Android phone' : 'Phone');

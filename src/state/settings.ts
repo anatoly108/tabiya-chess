@@ -2,9 +2,12 @@ import { create } from 'zustand';
 import { differences } from '../../shared/changes.ts';
 import type { Style } from '../bot/bot.ts';
 import type { Lens } from '../look/LookCard.tsx';
+import { PHONE } from '../phone/here.ts';
 import { catchUpToday } from '../practice/today.ts';
 import type { Depth } from '../review/analyse.ts';
+import { toast } from '../ui/bits.tsx';
 import { api } from './api.ts';
+import { wordsFor } from './errors.ts';
 import { afterRun, type OpeningProgress } from './recall.ts';
 
 export type Clock = { initial: number; increment: number } | null;
@@ -156,9 +159,11 @@ export const useSettings = create<Store>((set, get) => {
       disk = after;
       set(apply(after, waiting));
       applyTheme(get().settings.theme);
-    } catch {
+    } catch (error) {
       // The local server is away; try again together with the next change.
       waiting = [...changes, ...waiting];
+      // A phone keeps things itself, so there it is something else.
+      if (PHONE) toast(`This was not kept. ${wordsFor(error as Error)}`, true);
     }
   }
 

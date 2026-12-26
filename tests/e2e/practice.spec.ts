@@ -152,3 +152,15 @@ test('remembers solved patterns and goes back and forth between them', async ({ 
   await page.getByRole('button', { name: 'Previous' }).click();
   await expect(page.locator('.place')).toHaveText(/^1 of \d+$/);
 });
+
+test('has new exercises in the morning, on a page that was left open over night', async ({ page }) => {
+  // A day far away, so that nothing done here on a real one is newer.
+  await page.clock.install({ time: new Date('2031-05-01T21:00:00') });
+  await page.goto('/practice');
+  await page.evaluate(() => localStorage.setItem('tabiya-today', JSON.stringify({ day: '2031-05-01', index: 1, results: [true], cards: [{}] })));
+  await page.reload();
+  await expect(page.locator('.today')).toContainText('Done for today');
+  await page.clock.setSystemTime(new Date('2031-05-02T07:30:00'));
+  await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+  await expect(page.locator('.today')).toContainText('Today’s ten');
+});

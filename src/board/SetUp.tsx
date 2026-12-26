@@ -27,6 +27,11 @@ export function SetUp({ fen, orientation, onDone, onCancel }: { fen: string; ori
     setPlacement(next);
     setTyped(null);
   };
+  /** A new position has nothing to do with whose move it was in the one before. */
+  const begin = (next: string) => {
+    change(next);
+    setTurn('white');
+  };
   const type = (text: string) => {
     setTyped(text);
     const whole = wholeFen(text);
@@ -77,8 +82,8 @@ export function SetUp({ fen, orientation, onDone, onCancel }: { fen: string; ori
             ))}
           </div>
           <div className="row">
-            <button className="button" onClick={() => change(EMPTY)}>Empty board</button>
-            <button className="button" onClick={() => change(placementOf(INITIAL_FEN))}>All pieces</button>
+            <button className="button" onClick={() => begin(EMPTY)}>Empty board</button>
+            <button className="button" onClick={() => begin(placementOf(INITIAL_FEN))}>All pieces</button>
           </div>
           <fieldset>
             <legend>Whose move is it?</legend>

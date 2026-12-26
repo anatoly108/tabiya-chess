@@ -1,4 +1,4 @@
-import { Crown, Eye, Grid2x2, ShieldOff, Siren, StepForward } from 'lucide-react';
+import { Crown, Eye, Grid2x2, Hand, ShieldOff, Siren, StepForward } from 'lucide-react';
 import { useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'react';
 import { COLOR_NAME, fenOf, opposite, positionFromFen, turnOf } from '../chess/core.ts';
 import { describeLine } from '../chess/describe.ts';
@@ -71,7 +71,20 @@ const ANSWERS: Lens[] = ['threat', 'loose'];
  * square on the board says what is going on there. During an exercise it is `quiet`: it shows what
  * there is, and leaves it to the user to say what is good.
  */
-export function LookCard({ fen, user, last, quiet = false }: { fen: string; user: Eyes; last: Previous; quiet?: boolean }) {
+export function LookCard({
+  fen,
+  user,
+  last,
+  quiet = false,
+  onMove,
+}: {
+  fen: string;
+  user: Eyes;
+  last: Previous;
+  quiet?: boolean;
+  /** During an exercise a tap on the board only tells something. This makes it a board to play on again. */
+  onMove?: (() => void) | undefined;
+}) {
   const chosen = useSettings((s) => s.settings.lens);
   const change = useSettings((s) => s.change);
   const lenses = LENSES.filter(({ id }) => !quiet || !ANSWERS.includes(id));
@@ -102,13 +115,19 @@ export function LookCard({ fen, user, last, quiet = false }: { fen: string; user
   useEffect(() => {
     if (piece) showInPanel(text.current);
   }, [piece]);
+  /** What is chosen here is drawn on the board, instead of what there was to see about a piece. */
+  const choose = (id: Lens) => {
+    useLook.setState({ at: null, held: null });
+    change({ lens: id });
+    showBoard();
+  };
 
   return (
-    <div className="card look" ref={card}>
+    <div className={`card look${onMove ? ' reading' : ''}`} ref={card}>
       <div className="lenses" role="radiogroup" aria-label="Ways to look">
         {lenses.map(({ id, name, about, icon: Icon }) => (
           <label key={id} className={lens === id ? 'on' : ''} title={about}>
-            <input type="radio" name="lens" checked={lens === id} onChange={() => change({ lens: id })} onClick={letGo} />
+            <input type="radio" name="lens" checked={lens === id} onChange={() => choose(id)} onClick={letGo} />
             <Icon aria-hidden />
             <span>{name}</span>
           </label>
@@ -125,7 +144,11 @@ export function LookCard({ fen, user, last, quiet = false }: { fen: string; user
           <Rows picture={whole} />
         )}
       </div>
-      <p className="hint">{TOUCH ? 'Tap any piece or square on the board, or a word here.' : 'Point at any piece or square on the board. A click keeps it here, so that you can point at the words.'}</p>
+      {onMove && <button className="button" onClick={() => { onMove(); showBoard(); }}><Hand aria-hidden /> Make my move</button>}
+      <p className="hint">
+        {!TOUCH ? 'Point at any piece or square on the board. A click keeps it here, so that you can point at the words.'
+          : `Tap any piece or square on the board, or a word here. ${quiet ? 'Nothing is moved while you look.' : 'A second tap lets go of it.'}`}
+      </p>
     </div>
   );
 }
@@ -194,6 +217,7 @@ function ScanRows({ fen, user, quiet, onShow }: { fen: string; user: Eyes; quiet
                     disabled={!moves.length}
                     onClick={() => {
                       setOpen(open === key ? null : key);
+                      showBoard();
                       onShow(open === key ? [] : moves.map(({ from, to }) => ({ from, to, kind: i ? 'threat' : 'hint' })));
                     }}
                   >

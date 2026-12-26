@@ -5,7 +5,7 @@ import { PHONE } from '../phone/here.ts';
 import { SyncLine } from '../phone/SyncLine.tsx';
 import { useGames, useLibrary } from '../state/library.ts';
 import { useSettings } from '../state/settings.ts';
-import { Link, Segmented } from '../ui/bits.tsx';
+import { Link, Segmented, useClock } from '../ui/bits.tsx';
 import { LABELS } from '../ui/labels.tsx';
 import { byFinger } from '../ui/touch.ts';
 import { CardSession } from './CardSession.tsx';
@@ -43,6 +43,8 @@ function Decks() {
   const mistakes = found.filter((m) => inReach(m, mateLimit));
   const longer = found.length - mistakes.length;
   const waiting = due(mistakes).length;
+  // It may be left open over night, and in the morning there are new ones to do.
+  useClock();
   const today = useToday();
   const left = today ? today.cards.filter((_, i) => i >= today.index && typeof today.results[i] !== 'boolean').length : 0;
 

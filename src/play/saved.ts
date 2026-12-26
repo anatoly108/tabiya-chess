@@ -6,6 +6,7 @@ import type { SavedGame } from '../../shared/types.ts';
 import { turnOf } from '../chess/core.ts';
 import { epds, fenAt, lastFen } from '../chess/game.ts';
 import { api } from '../state/api.ts';
+import { resetClocks } from './clock.ts';
 import { loadBook } from './openings.ts';
 import { activeGame, botName, floorOf, usePlay, type Session } from './store.ts';
 
@@ -117,6 +118,7 @@ export async function openSaved(id: string) {
   note(id, savedAt);
   written = session as Session;
   usePlay.getState().open(written);
+  resetClocks();
 }
 
 /** Another window may have played on in the game that is on this board. */

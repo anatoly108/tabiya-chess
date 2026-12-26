@@ -225,11 +225,12 @@ describe('games and practice', () => {
   it('says since when it has been running, and begins again only where somebody starts it', async () => {
     expect((await json<{ since: number }>(call('GET', '/api/server'))).since).toBeLessThanOrEqual(Date.now());
     expect(await json(call('POST', '/api/server/afresh'))).toEqual({ ok: false });
-    const afresh = vi.fn();
+    const afresh = vi.fn(() => true);
     api = createApi(db, PORT, undefined, afresh);
     expect((await call('POST', '/api/server/afresh', undefined, { origin: 'http://evil.example' })).status).toBe(403);
+    expect(afresh).not.toHaveBeenCalled();
     expect(await json(call('POST', '/api/server/afresh'))).toEqual({ ok: true });
-    await vi.waitFor(() => expect(afresh).toHaveBeenCalledOnce());
+    expect(afresh).toHaveBeenCalledOnce();
   });
 
   it('does not let an old window undo what was done with the ten of the day since', async () => {

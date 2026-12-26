@@ -88,8 +88,12 @@ test('says that it is over when a finished position is put on the board', async 
 
 test('sets up a position by hand and plays it out', async ({ page }) => {
   await page.goto('/board');
-  await page.getByRole('button', { name: 'Set up a position' }).click();
+  await clickMove(page, 'e2e4');
+  await page.getByRole('button', { name: 'Set up', exact: true }).click();
+  // It was Black's move, but that has nothing to do with a new position.
+  await expect(page.getByRole('radio', { name: 'Black', exact: true })).toBeChecked();
   await page.getByRole('button', { name: 'Empty board' }).click();
+  await expect(page.getByRole('radio', { name: 'White', exact: true })).toBeChecked();
   await expect(problem(page)).toHaveText('The board is empty.');
   await expect(page.getByRole('button', { name: 'Use this position' })).toBeDisabled();
 

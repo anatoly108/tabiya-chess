@@ -1,3 +1,4 @@
+import type { Page } from '@playwright/test';
 import { expect, test } from './app.ts';
 import { clickMove, dragMove, expectMoves, moves, openPosition, squareAt } from './board.ts';
 
@@ -272,6 +273,51 @@ test('puts a game with its parallel games away, and goes on with it later', asyn
   await expect.poll(async () => (await stored()).map((g) => g.id)).toEqual(all.filter((g) => g !== gone).map((g) => g.id));
   await page.getByRole('button', { name: 'Back to this game' }).click();
   await expectMoves(page, later);
+});
+
+test('goes on in every window where the last one has left a game', async ({ page, context }) => {
+  const plies = () => page.request.get('/api/sessions').then(async (r) => ((await r.json()) as { about: { plies: number } }[])[0]?.about.plies);
+  /** What a browser does when another window comes to the front, or this one again. */
+  const seen = (one: Page, state: 'visible' | 'hidden') =>
+    one.evaluate((now) => {
+      Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => now });
+      document.dispatchEvent(new Event('visibilitychange'));
+      dispatchEvent(new Event(now === 'visible' ? 'focus' : 'blur'));
+    }, state);
+  const goOn = async (one: Page, uci: string, then: number) => {
+    await clickMove(one, uci);
+    await expect.poll(async () => (await moves(one)).length).toBe(then);
+    await expect.poll(plies).toBe(then);
+  };
+  await openPosition(page, START, { clock: { initial: 300, increment: 0 } });
+  await goOn(page, 'e2e4', 2);
+  const second = await context.newPage();
+  await second.goto('/');
+  await expect.poll(async () => (await moves(second)).length).toBe(2);
+  await second.waitForTimeout(1200);
+  await seen(second, 'hidden');
+  await goOn(page, 'g1f3', 4);
+
+  // The one that was behind is closed last, and does not bring back how the game was then.
+  const newest = await moves(page);
+  const third = await context.newPage();
+  await third.goto('/learn');
+  await page.goto('about:blank');
+  await second.goto('about:blank');
+  await second.goto('/');
+  await expectMoves(second, newest);
+
+  // It catches up when somebody looks at it, with the clocks as well.
+  await goOn(second, 'h2h3', 6);
+  await second.waitForTimeout(3000);
+  await seen(second, 'hidden');
+  const left = async (one: Page) => (await one.locator('.clock').last().innerText()).split(':').reduce((minutes, seconds) => minutes * 60 + Number(seconds), 0);
+  const then = await left(second);
+  await second.waitForTimeout(600);
+  await third.getByRole('link', { name: 'Play', exact: true }).click();
+  await seen(third, 'visible');
+  await expectMoves(third, await moves(second));
+  expect(Math.abs((await left(third)) - then)).toBeLessThan(2);
 });
 
 test('keeps a finished game too, and never an empty one', async ({ page }) => {

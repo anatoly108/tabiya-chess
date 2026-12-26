@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { fenAfter, sanOf, turnOf } from '../src/chess/core.ts';
 import { lastFen, sideAt } from '../src/chess/game.ts';
 import { LESSONS, lessonById } from '../src/data/repertoire.ts';
-import { dueNow, learning, lessonFor, lineOf, otherLesson, plansOf, sideOf, trapOf, whereLeft, worthLearning } from '../src/practice/heart.ts';
+import { dueNow, keepSitting, learning, leftSitting, lessonFor, lineOf, otherLesson, plansOf, sideOf, trapOf, whereLeft, worthLearning } from '../src/practice/heart.ts';
 import { afterRun, comesBack, inDays, type OpeningProgress } from '../src/state/recall.ts';
 import type { Said } from '../src/ui/MoveName.tsx';
 import { readGame } from '../src/you/facts.ts';
@@ -53,6 +53,27 @@ describe('when a line comes back', () => {
     expect(due[0]).toBe(LESSONS[1]);
     expect(due).not.toContain(LESSONS[0]);
     expect(learning({ ...known, 'book:Bird Opening': { runs: 1, clean: 0, last: 0 } })).toHaveLength(9);
+  });
+});
+
+describe('a sitting', () => {
+  it('goes on where it was left, with the slip that was made', () => {
+    const runs = LESSONS.slice(0, 2).map((lesson, i) => ({ lesson, taught: false, clean: i ? null : true }));
+    const sitting = { runs, index: 1, at: { step: 3, clean: false } };
+    keepSitting('now', sitting);
+    expect(leftSitting('now')).toEqual(sitting);
+    expect(leftSitting('italian')).toBeNull();
+    keepSitting('now', null);
+    expect(leftSitting('now')).toBeNull();
+  });
+
+  it('begins anew when the lines are other ones by now', () => {
+    const [lesson] = LESSONS;
+    const runs = [{ lesson: lesson!, taught: false, clean: null }];
+    keepSitting('now', { runs, index: 0, at: { step: lineOf(lesson!).plies.length + 1, clean: true } });
+    expect(leftSitting('now')).toBeNull();
+    keepSitting('now', { runs: [...runs, { ...runs[0]!, lesson: { ...lesson!, id: 'gone' } }], index: 0, at: { step: 0, clean: true } });
+    expect(leftSitting('now')).toBeNull();
   });
 });
 

@@ -4,7 +4,8 @@ import { fenAt, lastFen, lastMoveAt, moveLabel, sideAt } from '../chess/game.ts'
 import { Answer } from '../coach/CoachPanel.tsx';
 import type { Exercise } from '../practice/exercise.ts';
 import { ExerciseStage } from '../practice/ExerciseStage.tsx';
-import { useExercise } from '../practice/useExercise.ts';
+import { leftovers } from '../practice/leftovers.ts';
+import { useExercise, type Ended } from '../practice/useExercise.ts';
 import { pointing } from '../review/explain.ts';
 import { useSettings } from '../state/settings.ts';
 import { Board } from '../ui/Board.tsx';
@@ -20,8 +21,10 @@ type Found = 'same' | 'good' | 'missed';
 
 /** Marks the address of a result, so that coming back to it does not start all over. */
 export const DONE = 'done';
-/** The last result of each game, for as long as the page is open. */
-const results = new Map<string, Found[]>();
+/** The last result of each game. */
+const results = leftovers<Found[]>('tabiya-found', 24 * 3_600_000);
+/** How far the user is with a game. After the phone has closed the app it goes on there. Whoever leaves the page begins anew. */
+const going = leftovers<{ found: Found[]; index: number; /** How the move on the board ended. */ ended: Ended | null; slipped: boolean }>('tabiya-guess');
 
 /** The user finds the moves of one side, one after the other, and hears about each. */
 export function Guess({
@@ -45,14 +48,18 @@ export function Guess({
   const [show] = useState(latest);
   const { line, guess, hero, name, notes, effect } = show;
   const recordLesson = useSettings((s) => s.recordLesson);
-  const [found, setFound] = useState<Found[]>(() => (done && results.get(show.id)) || []);
-  const [index, setIndex] = useState(found.length);
+  const [left] = useState(() => (done ? null : going.left(show.id)));
+  /** What is known already about the move to find now, from before the app was closed. */
+  const [before, setBefore] = useState(left);
+  const [found, setFound] = useState<Found[]>(() => (done ? results.left(show.id) : left?.found) ?? []);
+  const [index, setIndex] = useState(left?.index ?? found.length);
+  const [ended, setEnded] = useState(left?.ended ?? null);
   const ply = guess[index];
 
   // The moves before the next one to find go by quickly, so it is clear how it came about.
-  const [from, setFrom] = useState(0);
-  const [run, setRun] = useState(0);
   const until = ply === undefined ? 0 : Math.max(0, ply - 1);
+  const [from, setFrom] = useState(left?.index ? guess[left.index - 1]! + 1 : 0);
+  const [run, setRun] = useState(ended ? until : from);
   const still = useMemo(() => matchMedia('(prefers-reduced-motion: reduce)').matches, []);
   const ready = still || run >= until;
   useEffect(() => {
@@ -78,15 +85,27 @@ export function Guess({
         : null,
     [ready, ply, show.id, line],
   );
-  const state = useExercise(exercise, (outcome, other) => setFound((f) => Object.assign([...f], { [index]: outcome !== 'clean' ? 'missed' : other ? 'good' : 'same' })));
+  const state = useExercise(
+    exercise,
+    (outcome, other, how) => {
+      setFound((f) => (f[index] ? f : Object.assign([...f], { [index]: outcome !== 'clean' ? 'missed' : other ? 'good' : 'same' })));
+      setEnded(how);
+    },
+    { ended: before?.ended, slipped: before?.slipped === true },
+  );
+  const slipped = state ? !state.clean : before?.slipped === true;
+  useEffect(() => going.keep(show.id, ply === undefined ? null : { found, index, ended, slipped }), [show.id, ply, found, index, ended, slipped]);
+  useEffect(() => () => going.keep(show.id, null), [show.id]);
 
   const right = found.filter((f) => f !== 'missed').length;
   const next = () => {
     if (index + 1 === guess.length) {
       recordLesson(show.id, right, guess.length);
-      results.set(show.id, found);
+      results.keep(show.id, found);
       onDone();
     }
+    setBefore(null);
+    setEnded(null);
     setIndex(index + 1);
     setFrom(ply! + 1);
     setRun(ply! + 1);
@@ -103,7 +122,7 @@ export function Guess({
     );
 
   const note = notes[ply];
-  const before = notes[ply - 1];
+  const earlier = notes[ply - 1];
   const does = note ? [] : pointing(fenAt(line, ply), line.plies[ply]!.uci, effect(ply));
   return (
     <ExerciseStage
@@ -127,7 +146,7 @@ export function Guess({
       place={dots}
       task={
         <>
-          {before && <Answer text={before} starts={[fenAt(line, ply), fenAt(line, ply - 1)]} />}
+          {earlier && <Answer text={earlier} starts={[fenAt(line, ply), fenAt(line, ply - 1)]} />}
           <p>{index ? `What did ${name} play?` : `You are ${name} now. Find the move.`}</p>
         </>
       }

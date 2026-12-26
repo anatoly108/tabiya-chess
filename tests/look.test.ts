@@ -23,6 +23,17 @@ describe('pointing at the board', () => {
     expect(lines(picture).at(-1)).toBe('5 squares that leave the pawn on e5 to be taken.');
   });
 
+  it('leaves it open during an exercise what is good and what is not', () => {
+    // The knight can win the rook with a fork on e7, take a protected pawn, or be lost.
+    const fen = '2r3k1/2p2ppp/1p6/3N4/8/8/5PPP/6K1 w - - 0 1';
+    const picture = pointAt(fen, 'd5', 'white', true);
+    expect(marked(picture, 'take')).toEqual(['b6', 'c7']);
+    expect(marked(picture, 'go')).toEqual(['b4', 'c3', 'e3', 'e7', 'f4', 'f6']);
+    expect(Object.values(picture.squares).filter((mark) => mark !== 'take' && mark !== 'go')).toEqual([]);
+    expect(lines(picture).slice(-2)).toEqual(['Can take the pawn on b6 and the pawn on c7.', '6 squares to go to.']);
+    expect(marked(pointAt(fen, 'd5', 'white'), 'take')).toEqual([]);
+  });
+
   it('does not count on a pinned piece', () => {
     // The pawn on g2 stands between the rook on g8 and its king, so the queen can take on f3.
     const knight = pointAt('1r2k1r1/pbppnp1p/1bn2P2/7q/Q7/B1PB1N2/P4PPP/R3R1K1 w - - 1 19', 'f3', 'white');

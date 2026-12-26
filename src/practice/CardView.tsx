@@ -9,9 +9,10 @@ import { PHONE } from '../phone/here.ts';
 import type { Review } from '../review/analyse.ts';
 import { sentences, whatWentWrong } from '../review/explain.ts';
 import { api } from '../state/api.ts';
+import { ApiError, wordsFor } from '../state/errors.ts';
 import { useGames, useLibrary } from '../state/library.ts';
 import { useSettings } from '../state/settings.ts';
-import { Link, dayWithin } from '../ui/bits.tsx';
+import { Link, dayWithin, toast } from '../ui/bits.tsx';
 import { MoveName, Say, type Said } from '../ui/MoveName.tsx';
 import { byFinger } from '../ui/touch.ts';
 import { ExerciseStage } from './ExerciseStage.tsx';
@@ -95,10 +96,11 @@ export function CardView({
   const state = useExercise(exercise, (outcome, _other, how) => {
     const clean = outcome === 'clean';
     onResult?.(clean, how);
-    void finish(card, outcome).catch(() => undefined);
-    if (replay) return;
-    if (card.from === 'game') void attempt(card.mistake.id, clean).catch(() => undefined);
-    else if (card.from === 'pattern') recordPattern(card.pattern, card.puzzle[0], clean);
+    if (!replay && card.from === 'pattern') recordPattern(card.pattern, card.puzzle[0], clean);
+    Promise.all([finish(card, outcome), !replay && card.from === 'game' && attempt(card.mistake.id, clean)]).catch((error: Error) => {
+      // An exercise can be gone by now, when a longer look at the game has found something else.
+      if (!(error instanceof ApiError && error.status === 404)) toast(`This result was not kept. ${wordsFor(error)}`, true);
+    });
   }, { ended, slipped });
 
   const over = state?.status === 'solved' || state?.status === 'revealed';

@@ -1,5 +1,5 @@
 import { Check, X } from 'lucide-react';
-import { useEffect, useId, useRef, type ReactNode } from 'react';
+import { useEffect, useId, useReducer, useRef, type ReactNode } from 'react';
 import { create } from 'zustand';
 import { navigate } from '../state/router.ts';
 import { letGo } from './letGo.ts';
@@ -173,7 +173,8 @@ let nextToast = 1;
 
 export function toast(text: string, bad: boolean | null = false) {
   const id = nextToast++;
-  useToasts.setState((s) => ({ toasts: [...s.toasts.slice(-2), { id, text, bad }] }));
+  // The same words twice say nothing new.
+  useToasts.setState((s) => ({ toasts: [...s.toasts.filter((t) => t.text !== text).slice(-2), { id, text, bad }] }));
   setTimeout(() => useToasts.setState((s) => ({ toasts: s.toasts.filter((t) => t.id !== id) })), bad ? 7000 : 3200);
 }
 
@@ -227,6 +228,20 @@ export const dayOf = (day: string | null) => (day?.length === 10 ? dayName(new D
 
 /** The same in the middle of a sentence: "today". */
 export const dayWithin = (day: string | null) => dayOf(day).replace(/^[TY]/, (letter) => letter.toLowerCase());
+
+/** Draws a page again every minute, and when the user comes back to it, for whatever depends on the time or the day. */
+export function useClock() {
+  const [, draw] = useReducer((n: number) => n + 1, 0);
+  useEffect(() => {
+    const look = () => document.visibilityState === 'visible' && draw();
+    const timer = setInterval(look, 60_000);
+    document.addEventListener('visibilitychange', look);
+    return () => {
+      clearInterval(timer);
+      document.removeEventListener('visibilitychange', look);
+    };
+  }, []);
+}
 
 /** Runs a key handler unless the user is typing. */
 export function useKeys(handler: (event: KeyboardEvent) => void) {

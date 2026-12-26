@@ -1,6 +1,6 @@
 // Openings by heart: the first moves from memory, line by line.
 import { ArrowLeft, ArrowRight, Check, Eye, Grid3x3, Lightbulb, Repeat, Swords, Trash2, Trophy, X } from 'lucide-react';
-import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useMemo, useRef, useState, type Dispatch, type ReactNode, type SetStateAction } from 'react';
 import { walked, type FreeBoard } from '../board/lines.ts';
 import { TryOut } from '../board/TryOut.tsx';
 import { COLOR_NAME, fenAfter, opposite, sanOf } from '../chess/core.ts';
@@ -17,17 +17,17 @@ import { comesBack, inDays, type OpeningProgress } from '../state/recall.ts';
 import { navigate } from '../state/router.ts';
 import { useSettings } from '../state/settings.ts';
 import { Board, type Shape } from '../ui/Board.tsx';
-import { Link, ask, dayWithin, useKeys } from '../ui/bits.tsx';
+import { Link, ask, dayWithin, useClock, useKeys } from '../ui/bits.tsx';
 import { Glyph, LABELS, isError } from '../ui/labels.tsx';
 import { MiniBoard } from '../ui/MiniBoard.tsx';
 import { MoveButton, MoveName, Say, usePointed, type Said } from '../ui/MoveName.tsx';
 import { play, soundFor } from '../ui/sound.ts';
-import { byFinger } from '../ui/touch.ts';
+import { byFinger, keepInPanel } from '../ui/touch.ts';
 import { count } from '../words.ts';
 import { familyOf } from '../you/report.ts';
 import { useReport } from '../you/store.ts';
 import { CleanRuns } from './CleanRuns.tsx';
-import { SITTING, dueNow, learning, lineOf, otherLesson, sideOf, whereLeft, worthLearning, type Left } from './heart.ts';
+import { SITTING, dueNow, keepSitting, learning, leftSitting, lineOf, otherLesson, sideOf, whereLeft, worthLearning, type At, type Left, type Run } from './heart.ts';
 import { GoingOn, Plans } from './Plans.tsx';
 
 const SIDES = ['white', 'black'] as const;
@@ -36,18 +36,20 @@ export function HeartPage({ id }: { id: string | null }) {
   const loaded = useLibrary((s) => s.loaded);
   const lesson = id === null || id === 'now' ? undefined : lessonById(id);
   if (!loaded) return <div className="page" aria-busy="true" />;
-  return lesson ? <Sitting key={lesson.id} first={[lesson]} /> : id === 'now' ? <Due /> : <Lines />;
+  return lesson ? <Sitting key={lesson.id} page={lesson.id} first={[lesson]} /> : id === 'now' ? <Due /> : <Lines />;
 }
 
-/** Everything that is due, as it was when the page was opened. */
+/** Everything that is due, as it was when the page was opened, or what was left of it when the phone closed the app. */
 function Due() {
   const [due] = useState(() => dueNow(useSettings.getState().openings, Date.now()).slice(0, SITTING));
-  return due.length ? <Sitting first={due} /> : <Lines />;
+  const [left] = useState(() => leftSitting('now') !== null);
+  return due.length || left ? <Sitting page="now" first={due} /> : <Lines />;
 }
 
 // ---- All lines -----------------------------------------------------------------------------------
 
 function Lines() {
+  useClock();
   const openings = useSettings((s) => s.openings);
   const [all, setAll] = useState(false);
   const known = learning(openings);
@@ -167,17 +169,22 @@ function LineTile({ lesson, met = 0, removable = false }: { lesson: Lesson; met?
 
 // ---- Going through lines ---------------------------------------------------------------------------
 
-type Run = { lesson: Lesson; /** With an arrow and a reason for every move. */ taught: boolean; clean: boolean | null };
+const BEGIN: At = { step: 0, clean: true };
 
-function Sitting({ first }: { first: Lesson[] }) {
+function Sitting({ page, first }: { page: string; first: Lesson[] }) {
   const known = useSettings((s) => s.openings);
   const record = useSettings((s) => s.recordOpening);
+  const [left] = useState(() => leftSitting(page));
   // A new line is shown once, and then asked right away.
-  const [runs, setRuns] = useState<Run[]>(() =>
-    first.flatMap((lesson): Run[] => [...(known[lesson.id]?.runs ? [] : [{ lesson, taught: true, clean: null }]), { lesson, taught: false, clean: null }]),
+  const [runs, setRuns] = useState<Run[]>(
+    () => left?.runs ?? first.flatMap((lesson): Run[] => [...(known[lesson.id]?.runs ? [] : [{ lesson, taught: true, clean: null }]), { lesson, taught: false, clean: null }]),
   );
-  const [index, setIndex] = useState(0);
+  const [index, setIndex] = useState(left?.index ?? 0);
+  const [at, setAt] = useState(left?.at ?? BEGIN);
   const run = runs[index];
+  const going = run !== undefined;
+  useEffect(() => keepSitting(page, going ? { runs, index, at } : null), [page, going, runs, index, at]);
+  useEffect(() => () => keepSitting(page, null), [page]);
   if (!run) return <Finished runs={runs.filter(({ taught }) => !taught)} />;
   const { lesson } = run;
   const done = (clean: boolean) => {
@@ -194,14 +201,22 @@ function Sitting({ first }: { first: Lesson[] }) {
       key={`${index} ${run.taught}`}
       lesson={lesson}
       taught={run.taught}
+      at={at}
+      onAt={setAt}
       place={
         <div className="session-dots" aria-label={`Line ${index + 1} of ${runs.length}`}>
           {runs.map(({ clean }, i) => <i key={i} className={i === index ? 'now' : clean === null ? '' : clean ? 'right' : 'wrong'} />)}
         </div>
       }
       onDone={done}
-      onTeach={() => setRuns([...runs.slice(0, index), { lesson, taught: true, clean: null }, ...runs.slice(index)])}
-      onNext={() => setIndex(index + 1)}
+      onTeach={() => {
+        setRuns([...runs.slice(0, index), { lesson, taught: true, clean: null }, ...runs.slice(index)]);
+        setAt(BEGIN);
+      }}
+      onNext={() => {
+        setIndex(index + 1);
+        setAt(BEGIN);
+      }}
       next={run.taught ? 'Now from memory' : last ? 'Finish' : runs[index + 1]!.lesson === lesson ? 'Once more' : 'Next line'}
     />
   );
@@ -216,6 +231,8 @@ type Tried = { uci: string; after: string; back: boolean; said: Said; /** It doe
 function LineRun({
   lesson,
   taught,
+  at: { step, clean },
+  onAt,
   place,
   onDone,
   onTeach,
@@ -224,6 +241,8 @@ function LineRun({
 }: {
   lesson: Lesson;
   taught: boolean;
+  at: At;
+  onAt: Dispatch<SetStateAction<At>>;
   place: ReactNode;
   onDone: (clean: boolean) => void;
   /** Shows the line first, before it is asked. */
@@ -234,9 +253,7 @@ function LineRun({
   const line = lineOf(lesson);
   const side = sideOf(lesson);
   const book = useBook();
-  const [step, setStep] = useState(0);
   const [help, setHelp] = useState<0 | 1 | 2>(taught ? 2 : 0);
-  const [clean, setClean] = useState(true);
   const [tried, setTried] = useState<Tried | null>(null);
   /** Other moves that are being tried, once it is over. */
   const [trying, setTrying] = useState<FreeBoard | null>(null);
@@ -245,6 +262,7 @@ function LineRun({
   const [playingOn, setPlayingOn] = useState(false);
   const pointed = usePointed((s) => s.move);
   const over = step === line.plies.length;
+  const [wasOver] = useState(over);
   const mine = !over && sideAt(line, step) === side;
   const fen = fenAt(line, step);
   const wanted = mine ? line.plies[step]! : null;
@@ -253,9 +271,10 @@ function LineRun({
     done.current = onDone;
   });
 
+  const slip = () => onAt((at) => ({ ...at, clean: false }));
   const go = () => {
     play(soundFor(line.plies[step]!.san));
-    setStep(step + 1);
+    onAt((at) => ({ ...at, step: step + 1 }));
     setTried(null);
     setHelp(taught ? 2 : 0);
   };
@@ -269,9 +288,14 @@ function LineRun({
   }, [step, over, mine, away]);
   useEffect(() => {
     if (!over) return;
-    play('right');
+    if (!wasOver) play('right');
     done.current(clean);
-  }, [over, clean]);
+  }, [over, wasOver, clean]);
+  // On a phone on its side what is said about a move would push the buttons out of sight.
+  const buttons = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!over) keepInPanel(buttons.current);
+  }, [over, step, help, tried]);
   useKeys((event) => {
     if (event.key === 'Enter' && over && !trying && !playingOn && !(event.target as HTMLElement).closest('button, a')) onNext();
   });
@@ -285,7 +309,7 @@ function LineRun({
     const other = otherLesson(lesson, step, made.san);
     // Another opening is no mistake, only another plan.
     if (!other && !taught) {
-      setClean(false);
+      slip();
       play('wrong');
     }
     const named = book?.nameOf(epds(extend({ ...line, plies: line.plies.slice(0, step) }, [made.uci])));
@@ -357,7 +381,7 @@ function LineRun({
                 {tried && <p className="verdict"><Say said={tried.said} /></p>}
               </>
             )}
-            <div className="row">
+            <div className="row" ref={buttons}>
               {over ? (
                 <>
                   <button className="button primary" onClick={onNext} autoFocus={!byFinger()}>{next} <ArrowRight aria-hidden /></button>
@@ -366,7 +390,7 @@ function LineRun({
               ) : (
                 !taught && (
                   <>
-                    <button className="button" disabled={!wanted || help === 2} onClick={() => { setClean(false); setHelp(help === 0 ? 1 : 2); }}>
+                    <button className="button" disabled={!wanted || help === 2} onClick={() => { slip(); setHelp(help === 0 ? 1 : 2); }}>
                       <Lightbulb aria-hidden /> {help === 0 ? 'Hint' : 'Show me'}
                     </button>
                     {step < 2 && <button className="button" onClick={onTeach}><Eye aria-hidden /> Show me the line first</button>}

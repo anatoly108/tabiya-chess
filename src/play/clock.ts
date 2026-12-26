@@ -10,10 +10,12 @@ export const useClocks = create<{ game: string | null; left: Record<Color, numbe
   left: null,
 }));
 
+/** Only when time has passed: a window that nobody looks at may hold an older state of the game, which is not to come back. */
 export function commitClocks() {
   const { session, patchGame } = usePlay.getState();
   const { game, left } = useClocks.getState();
-  if (session && left && game && session.games[game]?.clocks) patchGame(game, { clocks: { ...left } });
+  const kept = session && game ? session.games[game]?.clocks : null;
+  if (left && kept && (left.white !== kept.white || left.black !== kept.black)) patchGame(game!, { clocks: { ...left } });
 }
 
 let before = performance.now();
@@ -61,6 +63,9 @@ export function resetClocks() {
 export function startClocks(onFlag: (winner: Color | null) => void) {
   setInterval(tick, 100, onFlag);
   // Hidden pages tick rarely, so close the account at the moment the page goes away.
-  document.addEventListener('visibilitychange', () => tick(onFlag));
+  document.addEventListener('visibilitychange', () => {
+    tick(onFlag);
+    if (document.visibilityState === 'hidden') commitClocks();
+  });
   addEventListener('pagehide', commitClocks);
 }

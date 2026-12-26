@@ -365,7 +365,6 @@ export async function continueGame(id: string): Promise<boolean> {
     toast((error as Error).message, true);
     return false;
   }
-  resetClocks();
   return true;
 }
 

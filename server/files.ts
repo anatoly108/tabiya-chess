@@ -3,6 +3,7 @@ import { createReadStream, existsSync, statSync } from 'node:fs';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { createRequire } from 'node:module';
 import { dirname, extname, join, normalize, sep } from 'node:path';
+import { pipeline } from 'node:stream';
 import { fileURLToPath } from 'node:url';
 import { maia } from './engines.ts';
 
@@ -28,12 +29,17 @@ const TYPES: Record<string, string> = {
 
 /** With `no-cache` a browser may keep the file, but asks every time whether it is still the right one. */
 export function sendFile(request: IncomingMessage, response: ServerResponse, path: string, cache: string) {
-  const { size, mtimeMs } = statSync(path);
+  // The files are missing for a moment while the app is being built.
+  const found = statSync(path, { throwIfNoEntry: false });
+  if (!found) return void response.writeHead(503, { 'Content-Type': 'text/plain; charset=utf-8', 'Retry-After': '2' }).end('Tabiya is being built. Try again in a moment.');
+  const { size, mtimeMs } = found;
   const tag = `"${size.toString(36)}-${Math.round(mtimeMs).toString(36)}"`;
   const headers = { 'Cache-Control': cache, ETag: tag };
   if (request.headers['if-none-match'] === tag) return void response.writeHead(304, headers).end();
   response.writeHead(200, { ...headers, 'Content-Type': TYPES[extname(path)] ?? 'application/octet-stream', 'Content-Length': size });
-  createReadStream(path).pipe(response);
+  if (request.method === 'HEAD') return void response.end();
+  // Whoever breaks off in the middle leaves no file open behind them, and no error can end the server.
+  pipeline(createReadStream(path), response, () => undefined);
 }
 
 /** Resolves a URL path inside a directory, or null when it escapes or is not a file. */
