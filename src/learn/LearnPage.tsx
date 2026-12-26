@@ -3,18 +3,22 @@ import type { ReactNode } from 'react';
 import { useSettings } from '../state/settings.ts';
 import { Link } from '../ui/bits.tsx';
 import { MATES } from '../data/mates.ts';
-import { ClassicPage, ClassicTile, ClassicsPage, useClassics } from './Classics.tsx';
+import { BeautifulLink, BeautifulMove, BeautifulPage } from './Beautiful.tsx';
+import { ClassicPage, ClassicTile, ClassicsPage } from './Classics.tsx';
 import { EndgamesPage, EndingPage, EndingTile } from './Endgames.tsx';
 import { ENDINGS } from './endgames.ts';
 import { MatePage, MateTile, MatesPage } from './Mates.tsx';
 import { FreshGames, TournamentPage, TournamentsPage, useWhatIsOn } from './Tournaments.tsx';
 import { VideoTile, VideosPage } from './Videos.tsx';
 import { VIDEOS } from '../data/videos.ts';
+import { useClassics } from './useClassics.ts';
 
 export function LearnPage({ section, item }: { section: string | null; item: string | null }) {
   switch (section) {
     case 'games':
       return item ? <ClassicPage key={item} id={item} /> : <ClassicsPage />;
+    case 'moves':
+      return item ? <BeautifulMove key={item} id={item} /> : <BeautifulPage />;
     case 'mates':
       return item ? <MatePage key={item} id={item} /> : <MatesPage />;
     case 'endgames':
@@ -41,6 +45,7 @@ function Hub() {
       <header className="page-head">
         <h1>Learn</h1>
       </header>
+      <BeautifulLink />
       <Part title="Famous games" about="Watch them, or find the winner’s moves yourself." to="/learn/games" all={`All ${classics?.length ?? ''}`}>
         <div className="tiles first-row">
           {(fresh.length ? fresh : (classics ?? [])).slice(0, 6).map((classic) => <ClassicTile key={classic.id} classic={classic} />)}

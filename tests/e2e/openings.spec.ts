@@ -59,6 +59,13 @@ test('learns a line, slips once, and has it by heart in the end', async ({ page,
   await page.locator('.so-far').getByRole('button', { name: 'dxc4' }).hover();
   await expect.poll(() => pieceOn(page, 'e2')).toBe('white pawn');
   await page.mouse.move(5, 5);
+  // Whoever wants to know what happens after another move can try it, and comes back to the line.
+  await page.getByRole('button', { name: 'Try other moves' }).click();
+  await page.keyboard.press('ArrowLeft');
+  await clickMove(page, 'f3e5');
+  await expect(page.locator('.told .card')).toContainText('7.Ne5');
+  await expect(page.locator('.other-lines')).toContainText('7.Bxc4');
+  await page.keyboard.press('Escape');
   await page.getByRole('button', { name: 'Once more' }).click();
   await answer(page, SLAV);
   await expect(card(page)).toContainText('It comes back tomorrow.');

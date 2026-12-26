@@ -1,6 +1,6 @@
 // Finds its way around the famous games: positions, notes, and the moves worth guessing.
 import type { Classic } from '../data/classics.ts';
-import { fenAt, sideAt, type GameLine } from '../chess/game.ts';
+import { fenAt, lastMoveAt, sideAt, type GameLine } from '../chess/game.ts';
 import { importPgn } from '../chess/pgn.ts';
 
 let loading: Promise<Classic[]> | null = null;
@@ -17,6 +17,23 @@ export const labelOf = (ply: number): string => `${Math.floor(ply / 2) + 1}${ply
 export function guessPlies({ from, to, hero }: Pick<Classic, 'from' | 'to' | 'hero'>, line: GameLine): number[] {
   const last = to ? plyOf(to) : line.plies.length - 1;
   return line.plies.flatMap((_, ply) => (ply >= plyOf(from) && ply <= last && sideAt(line, ply) === hero ? [ply] : []));
+}
+
+/** The famous move as something to find: the position before it, the move that led there, and how the game went on. */
+export function momentOf(classic: Pick<Classic, 'moves' | 'key'>) {
+  const line = classicLine(classic);
+  const key = plyOf(classic.key);
+  const rest = line.plies.slice(key).map(({ uci }) => uci) as [string, ...string[]];
+  return { line, key, fen: fenAt(line, key), lead: lastMoveAt(line, key) ?? undefined, rest };
+}
+
+/** What to say about the famous move to somebody who is looking for it. */
+export const clueOf = ({ clue, about }: Pick<Classic, 'clue' | 'about'>): string => clue ?? about;
+
+/** The next one that is still to be found, from `after` on and then from the start. */
+export function nextToFind(classics: Classic[], seen: (classic: Classic) => boolean, after?: string): Classic | null {
+  const at = classics.findIndex(({ id }) => id === after) + 1;
+  return [...classics.slice(at), ...classics.slice(0, at)].find((classic) => classic.id !== after && !seen(classic)) ?? null;
 }
 
 /** The position after the famous move, the picture people remember. */

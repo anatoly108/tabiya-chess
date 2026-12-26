@@ -3,7 +3,8 @@ import { positionFromFen } from '../src/chess/core.ts';
 import { fenAt, lastFen, sideAt } from '../src/chess/game.ts';
 import { moveReader } from '../src/coach/links.ts';
 import { CLASSICS } from '../src/data/classics.ts';
-import { classicLine, guessPlies, labelOf, plyOf } from '../src/learn/classics.ts';
+import { classicLine, clueOf, guessPlies, labelOf, momentOf, nextToFind, plyOf } from '../src/learn/classics.ts';
+import { patternById } from '../src/practice/patterns.ts';
 
 const square = (name: string) => 'abcdefgh'.indexOf(name[0]!) + 8 * (Number(name[1]) - 1);
 
@@ -12,6 +13,33 @@ describe('famous games', () => {
     expect([plyOf('1.'), plyOf('1...'), plyOf('16.'), plyOf('17...')]).toEqual([0, 1, 30, 33]);
     expect([0, 1, 30, 33].map(labelOf)).toEqual(['1.', '1...', '16.', '17...']);
     expect(new Set(CLASSICS.map((c) => c.id)).size).toBe(CLASSICS.length);
+  });
+
+  test('have a famous move that can be asked for, with a clue that does not say it', () => {
+    for (const classic of CLASSICS) {
+      const { line, key, fen, lead, rest } = momentOf(classic);
+      expect(fen).toBe(fenAt(line, key));
+      expect(lead?.uci).toBe(line.plies[key - 1]!.uci);
+      expect(rest).toHaveLength(line.plies.length - key);
+      expect(classic.notes[classic.key], classic.id).toBeTruthy();
+      const { san, uci } = line.plies[key]!;
+      const clue = clueOf(classic);
+      expect(clue, classic.id).not.toContain(san);
+      expect(clue, classic.id).not.toContain(uci.slice(2, 4));
+      if (classic.practise) expect(patternById(classic.practise), classic.id).not.toBeNull();
+    }
+  });
+
+  test('are found one after the other, and those left out come last', () => {
+    const ids = (seen: string[], after?: string) => nextToFind(CLASSICS, ({ id }) => seen.includes(id), after)?.id;
+    expect(ids([])).toBe('legal');
+    expect(ids([], 'legal')).toBe('reti');
+    expect(ids(['reti'], 'legal')).toBe('opera');
+    expect(ids([], CLASSICS.at(-1)!.id)).toBe('legal');
+    // The one on the board does not count as left, whether it was found or not.
+    const all = CLASSICS.map(({ id }) => id);
+    expect(ids(all.slice(1), 'legal')).toBeUndefined();
+    expect(ids(all)).toBeUndefined();
   });
 
   test.each(CLASSICS.map((c) => [c.id, c] as const))('%s can be played, guessed and read', (_, classic) => {

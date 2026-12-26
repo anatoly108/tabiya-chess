@@ -1,7 +1,8 @@
 // Openings by heart: the first moves from memory, line by line.
 import { ArrowLeft, ArrowRight, Check, Eye, Grid3x3, Lightbulb, Repeat, Swords, Trash2, Trophy, X } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { boardLink } from '../board/lines.ts';
+import { played, type FreeBoard } from '../board/lines.ts';
+import { TryOut } from '../board/TryOut.tsx';
 import { opposite } from '../chess/core.ts';
 import { epds, extend, fenAt, lastFen, lastMoveAt, makePly, moveLabel, newLine, sideAt, type GameLine } from '../chess/game.ts';
 import { LESSONS, lessonById, noteFor, type Lesson } from '../data/repertoire.ts';
@@ -230,6 +231,8 @@ function LineRun({
   const [help, setHelp] = useState<0 | 1 | 2>(taught ? 2 : 0);
   const [clean, setClean] = useState(true);
   const [tried, setTried] = useState<Tried | null>(null);
+  /** Other moves that are being tried, once it is over. */
+  const [trying, setTrying] = useState<FreeBoard | null>(null);
   const pointed = usePointed((s) => s.move);
   const over = step === line.plies.length;
   const mine = !over && sideAt(line, step) === side;
@@ -257,7 +260,7 @@ function LineRun({
     done.current(clean);
   }, [over, clean]);
   useKeys((event) => {
-    if (event.key === 'Enter' && over && !(event.target as HTMLElement).closest('button, a')) onNext();
+    if (event.key === 'Enter' && over && !trying && !(event.target as HTMLElement).closest('button, a')) onNext();
   });
 
   const move = (uci: string) => {
@@ -292,6 +295,7 @@ function LineRun({
     : wanted && help && (!tried || tried.back) ? [{ from: wanted.uci.slice(0, 2), ...(help === 2 ? { to: wanted.uci.slice(2, 4) } : {}), kind: taught ? 'best' : 'hint' }]
     : [];
   const shown = tried && !tried.back ? tried : null;
+  if (trying) return <TryOut from={trying} side={side} about={lesson.name} onBack={() => setTrying(null)} />;
   return (
     <div className="stage">
       <section className="table">
@@ -300,8 +304,8 @@ function LineRun({
             fen={pointed ? pointed.after : shown ? shown.after : fen}
             orientation={side}
             lastMove={pointed ? pointed.uci : shown ? shown.uci : (line.plies[step - 1]?.uci ?? null)}
-            movable={wanted && !pointed && !shown ? side : null}
-            onMove={move}
+            movable={pointed || shown ? null : over ? 'both' : wanted ? side : null}
+            onMove={(uci) => (over ? setTrying(played({ line, ply: step, others: [] }, uci)) : move(uci))}
             shapes={shapes}
           />
         </div>
@@ -354,7 +358,7 @@ function LineRun({
           </div>
           {step > 0 && <Sofar line={line} step={step} />}
           {over && !taught && left.length > 0 && <InYourGames line={line} left={left} />}
-          {over && <Link className="text-link" to={boardLink(line)}><Grid3x3 aria-hidden />Try other moves from here</Link>}
+          {over && <button className="text-link" onClick={() => setTrying({ line, ply: step, others: [] })}><Grid3x3 aria-hidden />Try other moves</button>}
         </div>
       </aside>
     </div>

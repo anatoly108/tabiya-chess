@@ -1,7 +1,9 @@
-import { ArrowLeft, Eye } from 'lucide-react';
+import { ArrowLeft, Eye, Grid3x3 } from 'lucide-react';
 import { useState, type ReactNode } from 'react';
+import { played, type FreeBoard } from '../board/lines.ts';
+import { TryOut } from '../board/TryOut.tsx';
 import type { Color } from '../chess/core.ts';
-import { fenAt } from '../chess/game.ts';
+import { extend, fenAt, newLine } from '../chess/game.ts';
 import { CoachPanel } from '../coach/CoachPanel.tsx';
 import { contextKey, type CoachContext } from '../coach/facts.ts';
 import { LookCard } from '../look/LookCard.tsx';
@@ -60,13 +62,16 @@ export function ExerciseStage({
 }) {
   const [asking, setAsking] = useState<string | null>(null);
   const [looking, setLooking] = useState(false);
+  /** Other moves that are being tried, once it is over. */
+  const [trying, setTrying] = useState<FreeBoard | null>(null);
   const preview = usePointed((s) => s.move);
   const over = state?.status === 'solved' || state?.status === 'revealed';
   useKeys((event) => {
-    if (event.key === 'Enter' && over && !(event.target as HTMLElement).closest('button, a')) onNext();
+    if (event.key === 'Enter' && over && !trying && !(event.target as HTMLElement).closest('button, a')) onNext();
   });
   const drawn = state ? drawExercise(state) : null;
   const asked = asking !== null && asking === state?.exercise.id;
+  if (trying) return <TryOut from={trying} side={side} about={title} onBack={() => setTrying(null)} />;
 
   return (
     <div className="stage">
@@ -76,8 +81,8 @@ export function ExerciseStage({
             fen={preview ? preview.after : (state?.fen ?? fen)}
             orientation={side}
             lastMove={preview ? preview.uci : state ? state.lastMove : lastMove}
-            movable={!preview && (state?.status === 'your-turn' || state?.status === 'wrong') ? side : null}
-            onMove={state?.move ?? (() => undefined)}
+            movable={preview || !state ? null : over ? 'both' : state.status === 'your-turn' || state.status === 'wrong' ? side : null}
+            onMove={(uci) => (over ? setTrying(played({ line: state.line, ply: state.line.plies.length, others: [] }, uci)) : state?.move(uci))}
             shapes={preview ? [{ from: preview.uci.slice(0, 2), to: preview.uci.slice(2, 4), kind: preview.kind }] : (drawn?.shapes ?? [])}
             badge={drawn?.badge ?? null}
           />
@@ -99,12 +104,20 @@ export function ExerciseStage({
             over && state && <WhyMate key={state.fen} fen={state.fen} user={side} open={explain} />
           )}
           {over && extra}
+          {over && state && <button className="text-link" onClick={() => setTrying(toTry(state))}><Grid3x3 aria-hidden />Try other moves</button>}
           {asked && over && context && <CoachPanel key={contextKey(context)} threadKey={`practice|${contextKey(context)}`} context={context} autoAsk />}
         </div>
         {foot && <div className="panel-foot row between">{foot}</div>}
       </aside>
     </div>
   );
+}
+
+/** The answer as a line on the free board, from where the exercise began. A way the user found is there as well. */
+function toTry({ exercise, line }: ExerciseState): FreeBoard {
+  const answer = extend(newLine(exercise.fen), exercise.solution);
+  const same = line.plies.every(({ uci }, i) => uci === answer.plies[i]?.uci);
+  return same ? { line: answer, ply: 0, others: [] } : { line, ply: 0, others: [answer.plies] };
 }
 
 /** The move that led to the position on the board. */

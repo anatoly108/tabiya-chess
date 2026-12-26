@@ -100,6 +100,46 @@ test('finds the moves of a famous game', async ({ page }) => {
   await expect(page.locator('.tile', { hasText: 'Légal’s mate' })).toContainText('3 of 4 moves found');
 });
 
+test('finds one beautiful move after the other, and tries what else there was', async ({ page, app }) => {
+  await fetch(`${app}/api/memory/lessons`, { method: 'PUT', headers: { origin: app }, body: '{}' });
+  await page.goto('/learn');
+  await page.getByRole('link', { name: 'The most beautiful moves' }).click();
+  // A board does not give its move away before it was found.
+  const tile = page.locator('.tile', { hasText: 'Légal’s mate' });
+  await tile.hover();
+  await expect(tile).toContainText('The queen is the bait.');
+  await expect(tile.locator('.played')).toHaveCount(0);
+  await page.getByRole('link', { name: 'Start' }).click();
+  await myTurn(page);
+  await clickMove(page, 'f3e5');
+  await expect(card(page)).toContainText('Yes, that is what Légal played.');
+
+  // Once it is over, any piece can be moved. How the game went on stays in the list.
+  await page.getByRole('button', { name: 'Try other moves' }).click();
+  await page.keyboard.press('ArrowRight');
+  await clickMove(page, 'd6e5');
+  await expect(card(page)).toContainText('5...dxe5');
+  await expect(card(page)).toContainText('It leaves the bishop on g4 to be taken.');
+  await expect(page.locator('.other-lines')).toContainText(/5\.\.\.Bxd1\s*6\.Bxf7\+\s*Ke7\s*7\.Nd5#/);
+  await page.keyboard.press('Escape');
+  await expect(card(page)).toContainText('Yes, that is what Légal played.');
+  await dragMove(page, 'g4d1');
+  await expect(card(page)).toContainText('5...Bxd1');
+  await page.getByRole('button', { name: 'Back to the exercise' }).first().click();
+  await expect.poll(() => pieceOn(page, 'd1')).toBe('white queen');
+
+  await page.keyboard.press('Enter');
+  await expect(page).toHaveURL(/\/learn\/moves\/reti$/);
+  await expect(page.getByLabel('1 of 30 found')).toBeVisible();
+  await myTurn(page);
+  await page.getByRole('button', { name: 'Show me' }).click();
+  await expect(card(page)).toContainText('Réti played Qd8+.');
+  await page.getByRole('link', { name: 'All of them' }).click();
+  await expect(page.locator('.tile', { hasText: 'Eleven moves in Vienna' })).toContainText('Seen');
+  await tile.hover();
+  await expect(tile).toContainText('5.Nxe5');
+});
+
 test('learns a checkmate by sight and finds it in real games', async ({ page }) => {
   await page.goto('/learn/mates');
   await page.locator('.tile', { hasText: 'Opera mate' }).click();

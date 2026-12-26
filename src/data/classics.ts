@@ -15,6 +15,10 @@ export type Classic = {
   name: string;
   /** One line for the list. */
   about: string;
+  /** What to say to somebody who looks for the famous move, where the line above says too much or too little. */
+  clue?: string;
+  /** The patterns to practise that work like the famous move. */
+  practise?: string;
   story: string;
   /** What to take into your own games. */
   lesson: string;
@@ -63,6 +67,7 @@ export const CLASSICS: Classic[] = [
     hero: 'white',
     name: 'Réti',
     about: 'A queen for a double check.',
+    practise: 'discoveredAttack',
     story:
       'A friendly game between two masters. Black goes for pawns with the queen while his king still stands in the middle.',
     lesson: 'Castle early, above all when the centre is open. And look at every double check: it is the strongest kind of check there is.',
@@ -89,6 +94,8 @@ export const CLASSICS: Classic[] = [
     hero: 'white',
     name: 'Morphy',
     about: 'Every move brings a new piece into the attack.',
+    clue: 'Checkmate in two. It begins with the most expensive piece.',
+    practise: 'operaMate',
     story:
       'Morphy, 21 years old and the best player in the world, was invited to the Paris opera. In the box, during the performance, the Duke of Brunswick and Count Isouard played against him together. This is the game teachers show first, and for a good reason.',
     lesson: 'Bring out all your pieces before you count pawns. Morphy could have won a pawn on move 8. He took a new piece into the game instead.',
@@ -121,6 +128,7 @@ export const CLASSICS: Classic[] = [
     hero: 'white',
     name: 'Lasker',
     about: 'A queen sacrifice sends the king across the whole board.',
+    practise: 'discoveredAttack',
     story:
       'A quick game at a London chess club. The two players had only just met. White gives up the queen on move 11 and then checks the king all the way to his own side of the board.',
     lesson: 'When every move is a check, you can see very far. Look at checks first: the other side has only a few answers.',
@@ -150,6 +158,7 @@ export const CLASSICS: Classic[] = [
     hero: 'white',
     name: 'Anderssen',
     about: 'One move before he is mated himself, White gives the queen.',
+    practise: 'discoveredAttack',
     story:
       'Anderssen was a teacher of mathematics and the best attacking player of his time. Both kings are in danger here, and what counts is who gives check.',
     lesson: 'When your opponent threatens mate, look at your own checks before you defend. A check always comes first.',
@@ -179,6 +188,8 @@ export const CLASSICS: Classic[] = [
     hero: 'white',
     name: 'Anderssen',
     about: 'White gives a bishop, both rooks and the queen.',
+    clue: 'White has already given a bishop and both rooks. One more piece, and it is checkmate.',
+    practise: 'mateIn2',
     story:
       'Played for fun in a London café, during a break in the first big international tournament. Kieseritzky was so impressed that he sent the moves to his club in Paris, although he had lost.',
     lesson: 'Points only count when the pieces can take part. Black has far more material at the end, and none of it helps his king.',
@@ -266,6 +277,7 @@ export const CLASSICS: Classic[] = [
     hero: 'white',
     name: 'Adams',
     about: 'White offers the queen again and again. It is all about one square.',
+    practise: 'backRankMate',
     story:
       'Adams was Torre’s teacher. Some people think Torre made this game up as a present for him. Either way there is no better lesson about the back rank.',
     lesson: 'A piece that protects something important cannot do anything else. Look for pieces with two jobs, yours and theirs.',
@@ -294,6 +306,8 @@ export const CLASSICS: Classic[] = [
     hero: 'white',
     name: 'Torre',
     about: 'A rook and a bishop take turns giving check, and eat everything.',
+    clue: 'White leaves the queen to be taken and goes for the king.',
+    practise: 'discoveredAttack',
     story:
       'Torre was 21. His opponent had been world champion for 27 years, longer than anybody else. White gives the queen and gets everything back with interest.',
     lesson: 'When a piece moves away and opens a check behind it, it can go wherever it likes. The other side has to deal with the check first.',
@@ -380,6 +394,7 @@ export const CLASSICS: Classic[] = [
     hero: 'white',
     name: 'Menchik',
     about: 'A rook on d7 ends a world championship game at move 21.',
+    clue: 'A quiet move with a rook. Whatever Black takes, White wins.',
     story:
       'Vera Menchik was women’s world champion for 17 years and beat many of the best men too. Whoever lost to her became a member of the “Vera Menchik Club”. Sonja Graf was her strongest rival.',
     lesson: 'Pawn moves in front of your king leave holes behind. Black pushes the g-pawn and the h-pawn, and White’s bishops do the rest.',
@@ -459,6 +474,7 @@ export const CLASSICS: Classic[] = [
     hero: 'black',
     name: 'Fischer',
     about: 'A thirteen-year-old gives his queen and wins with everything else.',
+    practise: 'smotheredMate',
     story:
       'Bobby Fischer was thirteen and played one of the best masters in America. A magazine called this “The Game of the Century”, and the name has stayed.',
     lesson: 'A queen is worth nine points, but two bishops, a rook and a safe king are worth more. Add up what you get, not only what you give.',
@@ -821,6 +837,7 @@ export const CLASSICS: Classic[] = [
     hero: 'white',
     name: 'Carlsen',
     about: 'A world championship ends with a queen sacrifice.',
+    practise: 'mateIn2',
     story:
       'After twelve games the match was even, so rapid games had to decide. On his 26th birthday Carlsen won the last one with the most beautiful move of the whole match.',
     lesson: 'Your opponent threatens mate? Look at your checks once more, even the silly ones.',

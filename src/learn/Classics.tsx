@@ -1,5 +1,5 @@
 import { ArrowRight, Check } from 'lucide-react';
-import { useEffect, useMemo, useState } from 'react';
+import { useMemo, useState } from 'react';
 import type { Classic } from '../data/classics.ts';
 import { sanOf } from '../chess/core.ts';
 import { fenAt } from '../chess/game.ts';
@@ -7,22 +7,12 @@ import { navigate, useRoute } from '../state/router.ts';
 import { useSettings } from '../state/settings.ts';
 import { Link } from '../ui/bits.tsx';
 import { MiniBoard } from '../ui/MiniBoard.tsx';
-import { classicLine, loadClassics, plyOf } from './classics.ts';
+import { BeautifulLink } from './Beautiful.tsx';
+import { classicLine, plyOf } from './classics.ts';
 import { Guess } from './Guess.tsx';
 import { showClassic } from './show.ts';
+import { useClassics } from './useClassics.ts';
 import { Viewer } from './Viewer.tsx';
-
-export function useClassics(): Classic[] | null {
-  const [classics, setClassics] = useState<Classic[] | null>(null);
-  useEffect(() => {
-    let live = true;
-    void loadClassics().then((list) => live && setClassics(list));
-    return () => {
-      live = false;
-    };
-  }, []);
-  return classics;
-}
 
 /** One famous game, to watch or to find the moves of. */
 export function ClassicPage({ id }: { id: string }) {
@@ -64,6 +54,7 @@ export function ClassicsPage() {
         <Link to="/learn" className="button">All lessons</Link>
       </header>
       <p className="hint">Point at a board to see its famous move. Then play through the game, or find the moves yourself.</p>
+      <BeautifulLink />
       {GROUPS.map(({ name, about, to }, i) => (
         <section key={name}>
           <header>

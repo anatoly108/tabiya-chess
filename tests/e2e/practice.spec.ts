@@ -93,6 +93,16 @@ test('remembers solved patterns and goes back and forth between them', async ({ 
   for (let i = 0; i < 2; i++) {
     await page.waitForTimeout(900);
     await page.getByRole('button', { name: 'Show me' }).click();
+    if (i) {
+      // What else there was can be tried right here, and the session goes on where it was.
+      await page.getByRole('button', { name: 'Try other moves' }).click();
+      await expect(page.locator('.review-head')).toContainText('Try other moves');
+      await expect(page.locator('.moves')).toContainText('#');
+      await page.keyboard.press('ArrowRight');
+      await expect(page.locator('.told .card')).toContainText('It is checkmate.');
+      await page.keyboard.press('Escape');
+      await expect(page.locator('.session-dots i').nth(1)).toHaveClass('now');
+    }
     await page.getByRole('button', { name: 'Next' }).click();
   }
   await expect(page.locator('.session-dots i').nth(2)).toHaveClass('now');
