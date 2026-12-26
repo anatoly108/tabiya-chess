@@ -1,7 +1,7 @@
 import { ArrowUp, Lightbulb, Square } from 'lucide-react';
 import { Fragment, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import type { CoachErrorCode } from '../../shared/types.ts';
-import { fenAfter, sanOf } from '../chess/core.ts';
+import { fenAfter, sanOf, type Color } from '../chess/core.ts';
 import { termsIn } from '../data/terms.ts';
 import { THREADS, liveEngine } from '../engine/browser.ts';
 import { Link } from '../ui/bits.tsx';
@@ -58,7 +58,7 @@ export function CoachPanel({
       topic={topic}
       questions={[questionFor(context), ...suggestions]}
       placeholder={`Why not ${context.played && context.played !== context.best?.line[0] ? sanOf(context.fen, context.played) : 'another move'}?`}
-      show={(answer) => <Answer text={answer} starts={starts} onPlay={onPlay} />}
+      show={(answer) => <Answer text={answer} starts={starts} you={context.user} onPlay={onPlay} />}
       autoAsk={autoAsk}
     />
   );
@@ -204,13 +204,16 @@ function ModelNote() {
 export function Answer({
   text,
   starts,
+  you = null,
   onPlay,
 }: {
   text: string;
   starts: string[];
+  /** The side of the reader, when the text speaks to one. */
+  you?: Color | null;
   onPlay?: ((move: LinkedMove) => void) | undefined;
 }) {
-  const read = moveReader(starts);
+  const read = moveReader(starts, you);
   return (
     <Paragraphs text={text}>
       {(paragraph) => {

@@ -250,9 +250,9 @@ describe('what the coach is told', () => {
     /** Every move with the one that led to it, if it was the user's. */
     const moves = (text: string) =>
       readAnswer(text, report).flatMap((part) => (typeof part === 'string' || !('uci' in part) ? [] : [`${part.before === hang!.fen || part.before === mated!.fen ? '' : '… '}${part.text}`]));
-    expect(moves(`[Here](${addressOf(hang!)}) you played Nxe5, but dxe5 takes the knight. d4 was better, and so was Nc3.`)).toEqual(['Nxe5', '… dxe5', 'Nc3']);
+    expect(moves(`[Here](${addressOf(hang!)}) you played Nxe5, but dxe5 takes the knight. d4 was better, and so was Nc3. The pawn on d4 is safe.`)).toEqual(['Nxe5', '… dxe5', 'd4', 'Nc3']);
     // The moment may come after its moves, and there may be two of them.
-    expect(moves(`You played Nxe5 in [this one](${addressOf(hang!)}), and in [that one](${addressOf(mated!)}) g4, and Qh4# was there, but not Nxe5.`)).toEqual(['Nxe5', '… Qh4#']);
+    expect(moves(`You played Nxe5 in [this one](${addressOf(hang!)}), and in [that one](${addressOf(mated!)}) g4, and Qh4# was there, but not Nxe5.`)).toEqual(['Nxe5', 'g4', '… Qh4#']);
     expect(moves('Nf3 and Nc3 are good moves in any opening.')).toEqual([]);
     expect(moves('Look at [Fork](/practice/fork): Nxe5.')).toEqual([]);
     // Every move of a line is found on the small board of its moment, however far it goes.

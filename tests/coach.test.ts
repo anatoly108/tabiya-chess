@@ -1,7 +1,7 @@
 import { afterAll, describe, expect, it } from 'vitest';
 import { gatherFacts, questionFor, type CoachContext } from '../src/coach/facts.ts';
 import { moveReader, type LinkedMove } from '../src/coach/links.ts';
-import { INITIAL_FEN, fenAfter, legalMoves, positionFromFen } from '../src/chess/core.ts';
+import { INITIAL_FEN, fenAfter, legalMoves, positionFromFen, sanOf, turnOf, type Color } from '../src/chess/core.ts';
 import { lastFen } from '../src/chess/game.ts';
 import { nodeEngine } from '../src/engine/node.ts';
 import { lineFromSan } from './helpers.ts';
@@ -65,6 +65,38 @@ describe('move links', () => {
     const [best, played] = [fenAfter(fen, ['g5f3']), fenAfter(fen, ['g5h3'])];
     const [, reply] = moves('After Nf3, if Black plays ...Bg4, you can chase the bishop.', [fen, played, best]);
     expect(reply!.before).toBe(best);
+  });
+
+  /** Whose move each one is, and after how many others. */
+  const placed = (text: string, starts: string[], you: Color | null = null) =>
+    text.split('\n').flatMap(moveReader(starts, you)).flatMap((p) => (typeof p === 'string' ? [] : [`${turnOf(p.before)} ${p.line.length} ${sanOf(p.before, p.uci)}`]));
+
+  it('lets the side move that the words speak of', () => {
+    // Both sides can castle here, so the move alone does not say whose it is.
+    const fen = 'r1bqk2r/pppp1ppp/2n2n2/2b1p3/2B1P3/5N2/PPPP1PPP/RNBQK2R w KQkq - 6 5';
+    const starts = [fen, fenAfter(fen, ['f3g5']), fenAfter(fen, ['e1g1'])];
+    expect(placed('You played Ng5, and they could answer with O-O. Better was O-O.', starts, 'white')).toEqual(['white 1 Ng5', 'black 1 O-O', 'white 1 O-O']);
+    expect(placed('Better was O-O. Their best answer is O-O too, and then you have Re1.', starts, 'white')).toEqual(['white 1 O-O', 'black 1 O-O', 'white 2 Re1']);
+    expect(placed('After Ng5 Black’s best move is O-O. You could have played O-O first.', starts, 'white')).toEqual(['white 1 Ng5', 'black 1 O-O', 'white 1 O-O']);
+    // The same words from the other side.
+    expect(placed('They played Ng5, and you can answer with O-O.', starts, 'black')).toEqual(['white 1 Ng5', 'black 1 O-O']);
+  });
+
+  it('does not show a move that is no capture, check or mate as one', () => {
+    const fen = lastFen(lineFromSan('e4 e5 Nf3 Nc6 Bc4 Nf6'));
+    expect(placed('After Ng5 comes Bc5#.', [fen])).toEqual(['white 1 Ng5']);
+    expect(placed('Nxe5 takes a pawn, Bxf7+ gives check.', [fen])).toEqual(['white 1 Nxe5', 'white 1 Bxf7+']);
+    expect(placed('Nxg5 is not there. Bf7 leaves out what it takes.', [fen])).toEqual(['white 1 Bxf7+']);
+  });
+
+  it('knows a pawn move by the words around it, and a square by others', () => {
+    const fen = lastFen(lineFromSan('e4 e5 Nf3 Nc6'));
+    expect(placed('You can play d4, and after exd4 the knight takes back with Nxd4.', [fen], 'white')).toEqual(['white 1 d4', 'black 2 exd4', 'white 3 Nxd4']);
+    expect(placed('The pawn on e4 controls d5. Your d-pawn goes to d4, and a pawn on d4 attacks e5. The d4 pawn is protected.', [fen], 'white')).toEqual([]);
+    // Nothing around it says so, but it is the move that the question is about.
+    const starts = [fen, fenAfter(fen, ['d2d4']), fenAfter(fen, ['f1c4'])];
+    expect(placed('d4 opens the way for the bishop. The move was Bc4, not d4.', starts, 'white')).toEqual(['white 1 d4', 'white 1 Bc4', 'white 1 d4']);
+    expect(placed('c3 looks slow.', starts, 'white')).toEqual([]);
   });
 
   it('does not place a move that follows one it could not place', () => {

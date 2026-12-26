@@ -164,7 +164,10 @@ export function readAnswer(paragraph: string, report: Pick<Report, 'causes' | 'g
   return parts.flatMap((part, i): ReturnType<typeof readAnswer> => {
     const slip = (about = linked[i] ?? about);
     if (typeof part !== 'string' || !slip) return [part];
-    if (!readers.has(slip)) readers.set(slip, moveReader([slip.fen, fenAfter(slip.fen, [slip.uci])]));
+    if (!readers.has(slip)) {
+      const moves = [slip.uci, ...(slip.better ? [slip.better] : [])];
+      readers.set(slip, moveReader([slip.fen, ...moves.map((uci) => fenAfter(slip.fen, [uci]))], slip.game.side));
+    }
     return readers.get(slip)!(part).map((piece) => (typeof piece === 'string' ? piece : { ...piece, slip }));
   });
 }
