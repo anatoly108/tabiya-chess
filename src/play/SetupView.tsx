@@ -15,7 +15,7 @@ import { LinePreview } from '../ui/LinePreview.tsx';
 import { play } from '../ui/sound.ts';
 import { SavedGames } from './SavedGames.tsx';
 import { useSaved } from './saved.ts';
-import { bookKey, lessonsFor, loadBook, matcher, openingLabel, searchOpenings, targetFor, type Target } from './openings.ts';
+import { bookKey, findOpenings, lessonsFor, loadBook, openingLabel, targetFor, type Target } from './openings.ts';
 import { usePlay } from './store.ts';
 
 const CLOCKS: { value: string; label: string; clock: Clock }[] = [
@@ -132,7 +132,7 @@ export function SetupView() {
               </fieldset>
 
               <fieldset>
-                <legend>Opening your opponent plays</legend>
+                <legend>Opening</legend>
                 <button className="choice" onClick={() => setPicking(true)}>
                   <BookOpen aria-hidden />
                   <span>
@@ -145,7 +145,7 @@ export function SetupView() {
                     </strong>
                     <small>
                       {setup.openings.length === 0
-                        ? 'Choose one to train against it'
+                        ? 'Choose one to learn, move by move'
                         : only
                           ? (lesson?.about ?? 'From the full opening book')
                           : setup.openings.map(openingLabel).join(', ')}
@@ -211,7 +211,7 @@ export function SetupView() {
                   <Swords aria-hidden />
                   <span>
                     <strong>Rematch someone from chess.com</strong>
-                    <small>{met ? `One of the ${met} people you met there, or anybody else` : 'Their openings, their level, their habits'}</small>
+                    <small>{met ? `${met === 1 ? 'The person' : `One of the ${met} people`} you met there, or anybody else` : 'Their openings, their level, their habits'}</small>
                   </span>
                   <ChevronRight aria-hidden />
                 </Link>
@@ -291,10 +291,10 @@ function OpeningPicker({
   const [query, setQuery] = useState('');
   const all = useMemo<OpeningName[]>(() => book?.all() ?? [], [book]);
   const lessons = setup.color === 'random' ? [...lessonsFor('black'), ...lessonsFor('white')] : lessonsFor(opposite(setup.color));
-  const words = matcher(query);
-  const visible = words ? lessons.filter((lesson: Lesson) => words(`${lesson.name} ${lesson.book.join(' ')}`)) : lessons;
+  const search = findOpenings(query, lessons, all);
+  const visible: readonly Lesson[] = search?.lessons ?? lessons;
   const groups = [...new Set(visible.map((l) => l.group))];
-  const found = words ? searchOpenings(all, query) : [];
+  const found = search?.book ?? [];
 
   const toggle = (key: string) =>
     changeSetup({
@@ -338,12 +338,12 @@ function OpeningPicker({
           autoFocus
           value={query}
           onChange={(event) => setQuery(event.target.value)}
-          placeholder="Search 3,000 openings"
+          placeholder="A name, or moves such as e4 e5 Nf3"
           aria-label="Search openings"
         />
       </label>
       <div className="panel-scroll openings">
-        {!words && (
+        {!search && (
           <button className={`opening any${setup.openings.length ? '' : ' on'}`} onClick={() => changeSetup({ openings: [] })}>
             <span className="tick" aria-hidden>{!setup.openings.length && <Check />}</span>
             <span><strong>Any opening</strong><small>The bot decides</small></span>
@@ -373,13 +373,13 @@ function OpeningPicker({
             <ul>{picked.map((key) => row(key, openingLabel(key), 'From the full opening book'))}</ul>
           </section>
         )}
-        {words && (
+        {search && (found.length > 0 || !visible.length) && (
           <section>
             <h2>Full opening book</h2>
             {found.length ? (
               <ul>{found.map((o) => row(bookKey(o.name), o.name, `${o.eco}, ${Math.ceil(o.line.length / 2)} ${o.line.length <= 2 ? 'move' : 'moves'}`))}</ul>
             ) : (
-              <p className="hint">{book ? 'Nothing by that name. Try a shorter word, such as “gambit”.' : 'Loading the book…'}</p>
+              <p className="hint">{book ? 'Nothing by that name. Try a shorter word, such as “gambit”, or the first moves.' : 'Loading the book…'}</p>
             )}
           </section>
         )}

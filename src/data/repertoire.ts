@@ -23,7 +23,13 @@ export type Lesson = {
   moves: string[];
 };
 
-type Draft = Omit<Lesson, 'moves'> & { line: string };
+type Draft = Omit<Lesson, 'moves'> & {
+  line: string;
+  /** The same line for somebody who plays this opening, rather than against it. */
+  own?: Pick<Lesson, 'about' | 'theirPlan' | 'yourPlan' | 'watchOut'> & { group?: string };
+};
+
+const AS_WHITE = 'Other openings to try as White';
 
 const drafts: Draft[] = [
   // ------------------------------------------------------------------ The bot plays Black ----
@@ -81,6 +87,13 @@ const drafts: Draft[] = [
     theirPlan: 'Trade the centre pawns and reach an equal, quiet game.',
     yourPlan: 'Take on e5, step back when chased, then gain space with d4.',
     watchOut: 'If Black takes on e4 too early (3...Nxe4), play Qe2 and the knight is in trouble.',
+    own: {
+      group: 'You answer 1.e4 with e5',
+      about: 'Do not defend e5. Attack the pawn on e4 instead.',
+      theirPlan: 'Take on e5, step back, then gain space with d4.',
+      yourPlan: 'Kick the knight with d6 first, then take on e4 and hold your knight there with d5.',
+      watchOut: 'Never take on e4 at once. After 3...Nxe4, Qe2 attacks your knight, and if it moves away, Nc6+ wins your queen.',
+    },
     line: `e4 | e5 | Nf3
       | Nf6 ~ Counter-attacks e4 instead of defending e5.
       | Nxe5 ~ Takes the free pawn.
@@ -215,7 +228,8 @@ const drafts: Draft[] = [
       | b4 ~ Gains space on the queenside.
       | cxd4 ~ Trades pawns before White closes everything.
       | cxd4 ~ Recaptures and keeps the pawn chain.
-      | Nf5 ~ The fourth look at d4. White has it covered.`,
+      | Nf5 ~ Both knights and the queen look at d4 now. It needs one more defender.
+      | Bb2 ~ Protects d4 once more, and everything holds.`,
   },
   {
     id: 'caro-kann',
@@ -249,6 +263,13 @@ const drafts: Draft[] = [
     about: 'Black attacks e4 on move one and brings the queen out early.',
     theirPlan: 'Get active pieces quickly, with the queen on a5.',
     yourPlan: 'Attack the queen while you develop. Every tempo counts.',
+    own: {
+      group: 'You answer 1.e4 with something else',
+      about: 'Take on the centre at once and bring your queen out. Easy to learn, because White has little choice.',
+      theirPlan: 'Gain time by attacking your queen while developing.',
+      yourPlan: 'Queen to a5, then Nf6, Bf5 and e6. Your bishop is outside the pawns, and your position is hard to break.',
+      watchOut: 'When White plays Bd2, the knight on c3 is about to jump away and let the bishop attack your queen. Answer with c6, and she can go back.',
+    },
     line: `e4
       | d5 ~ Attacks e4 at once.
       | exd5 ~ Takes, so the queen has to come out.
@@ -362,6 +383,12 @@ const drafts: Draft[] = [
     about: 'Black guards d5 with the c-pawn, so the bishop on c8 stays free.',
     theirPlan: 'Take on c4 at the right time and bring the bishop out.',
     yourPlan: 'Win the c4 pawn back and play for e4.',
+    own: {
+      group: 'White starts with 1.d4',
+      about: 'Protect d5 with the c-pawn, so that your bishop on c8 is not shut in.',
+      theirPlan: 'Win the pawn back on c4 and take the centre with e4.',
+      yourPlan: 'Take on c4 when White has played Nc3, bring the bishop to f5, then e6 and castle.',
+    },
     line: `d4 | d5 | c4
       | c6 ~ Protects d5 without blocking the bishop.
       | Nf3 ~ Develops.
@@ -384,6 +411,13 @@ const drafts: Draft[] = [
     about: 'Black gives you the centre, castles, then attacks your king.',
     theirPlan: 'Push e5, then roll the f-pawn at your king.',
     yourPlan: 'Take the big centre and play on the queenside.',
+    own: {
+      group: 'White starts with 1.d4',
+      about: 'Let White have the centre, castle behind the bishop on g7, and strike back.',
+      theirPlan: 'Use the big centre and push on the queenside.',
+      yourPlan: 'Nf6, g6, Bg7, d6 and castle against almost anything. Then hit the centre with e5.',
+      watchOut: 'Do not wait too long with e5. Without it, White’s pawns slowly squeeze you.',
+    },
     line: `d4
       | Nf6 ~ Stops e4 for now and stays flexible.
       | c4 ~ Takes more of the centre.
@@ -533,6 +567,12 @@ const drafts: Draft[] = [
     theirPlan: 'Win the f7 pawn, or sacrifice a knight there to drag your king out.',
     yourPlan: 'Block with d5, give up a pawn, and chase the white pieces around.',
     watchOut: 'After 5.exd5, taking back with the knight allows Nxf7 and a dangerous attack. Play Na5 instead.',
+    own: {
+      about: 'Jump to g5 on move four and attack f7 twice. Many beginners do not know the answer.',
+      theirPlan: 'Block with d5, give up a pawn, and chase your pieces around.',
+      yourPlan: 'If Black takes back on d5 with the knight, sacrifice on f7: Nxf7, then Qf3+ hunts the king.',
+      watchOut: 'Against the best answer, Na5, there is no quick win. You are a pawn up: bring your pieces home and castle.',
+    },
     line: `e4 | e5 | Nf3 | Nc6 | Bc4 | Nf6
       | Ng5 ~ Attacks f7 with both the knight and the bishop.
       | d5 ~ Blocks the bishop's path to f7.
@@ -578,6 +618,12 @@ const drafts: Draft[] = [
     about: 'White attacks the knight that defends your e5 pawn.',
     theirPlan: 'Slowly build pressure on e5 and in the centre.',
     yourPlan: 'Chase the bishop with a6 and b5, then castle.',
+    own: {
+      about: 'Put pressure on the knight that protects e5. World champions have played it for more than a century.',
+      theirPlan: 'Chase your bishop with a6 and b5, then castle.',
+      yourPlan: 'Castle early, protect e4 with the rook, then build the centre with c3 and d4.',
+      watchOut: 'After 3...a6, taking the knight and then the pawn on e5 wins nothing: Qd4 attacks your knight and e4 at once.',
+    },
     line: `e4 | e5 | Nf3 | Nc6
       | Bb5 ~ Attacks the knight that protects e5.
       | a6 ~ Asks the bishop what it wants to do.
@@ -602,6 +648,12 @@ const drafts: Draft[] = [
     about: 'White opens the centre on move three.',
     theirPlan: 'Get open lines and quick development.',
     yourPlan: 'Attack e4 with your knight and bishop, then strike with d5.',
+    own: {
+      about: 'Open the centre on move three, and get your pieces out along open lines.',
+      theirPlan: 'Attack e4 with the knight and the bishop on b4, then strike with d5.',
+      yourPlan: 'Take back on d4 with the knight, protect e4, and castle early.',
+      watchOut: 'If Black trades knights on d4, take back with your queen. No knight is left on c6 to chase her away.',
+    },
     line: `e4 | e5 | Nf3 | Nc6
       | d4 ~ Opens the centre right away.
       | exd4 ~ Takes, because the pawn was under attack.
@@ -629,6 +681,12 @@ const drafts: Draft[] = [
     theirPlan: 'Push f4 and attack down the f-file.',
     yourPlan: 'Answer f4 with d5, hitting back in the centre.',
     watchOut: 'After f4, taking the pawn lets White push e5 and chase your knight home. Play d5.',
+    own: {
+      about: 'Protect e4 with the queen’s knight first, so that the f-pawn can attack.',
+      theirPlan: 'Hit back in the centre with d5.',
+      yourPlan: 'Push f4, open the f-file for your rook, then Nf3, d4 and castle.',
+      watchOut: 'If Black takes on f4, push the pawn to e5. The knight has to go home, and you own the centre.',
+    },
     line: `e4 | e5
       | Nc3 ~ Protects e4 and keeps f4 possible.
       | Nf6 ~ Develops and attacks e4.
@@ -673,6 +731,11 @@ const drafts: Draft[] = [
     about: 'All four knights come out. Calm and symmetrical.',
     theirPlan: 'Develop simply and wait for a mistake.',
     yourPlan: 'Mirror the good moves and castle.',
+    own: {
+      about: 'All four knights come out. Calm, sound, and hard to go wrong with.',
+      theirPlan: 'Mirror your moves and castle.',
+      yourPlan: 'Bishop to b5, castle, then d3 and bring the other bishop out.',
+    },
     line: `e4 | e5 | Nf3 | Nc6
       | Nc3 ~ Protects e4 and develops.
       | Nf6 ~ Develops the fourth knight.
@@ -730,6 +793,11 @@ const drafts: Draft[] = [
     about: 'White prepares d4 with c3 to keep a pawn centre.',
     theirPlan: 'Build pawns on e4 and d4.',
     yourPlan: 'Attack e4 with your knight before the centre is ready.',
+    own: {
+      about: 'A simple way to meet the Sicilian: a pawn centre, and very little to learn by heart.',
+      theirPlan: 'Attack e4 with the knight before your centre stands.',
+      yourPlan: 'Play c3 and d4, take back on d4 with the pawn, and develop behind your centre.',
+    },
     line: `e4 | c5
       | c3 ~ Prepares d4, but takes c3 from the knight.
       | Nf6 ~ Attacks e4, which no knight can protect.
@@ -845,6 +913,12 @@ const drafts: Draft[] = [
     about: 'White plays the same setup against everything. You will see it a lot.',
     theirPlan: 'Build a pawn triangle, then attack with Ne5 and the bishop on d3.',
     yourPlan: 'Hit d4 with c5, develop, and trade the f4 bishop with Bd6.',
+    own: {
+      about: 'The same setup against almost everything Black plays. Little to remember.',
+      theirPlan: 'Hit d4 with c5, and trade off your bishop on f4.',
+      yourPlan: 'Bishop to f4, pawns on e3 and c3, knights to d2 and f3, bishop to d3, castle. Then a knight goes to e5.',
+      watchOut: 'Your bishop has left c1, so nothing guards b2. If the black queen comes to b6, protect that pawn.',
+    },
     line: `d4 | d5
       | Bf4 ~ Brings the bishop out before the pawns lock it in.
       | Nf6 ~ Develops.
@@ -944,14 +1018,17 @@ const drafts: Draft[] = [
 
 const notes = new Map<string, string>();
 
-export const LESSONS: Lesson[] = drafts.map(({ line, ...lesson }) => {
+export const LESSONS: Lesson[] = drafts.flatMap(({ line, own, ...lesson }): Lesson[] => {
   const moves: string[] = [];
   for (const entry of line.split('|')) {
     const [move, note] = entry.split('~').map((part) => part.trim());
     moves.push(move!);
     if (note) notes.set(moves.join(' '), note);
   }
-  return { ...lesson, moves };
+  if (!own) return [{ ...lesson, moves }];
+  const { watchOut: _, ...same } = lesson;
+  const mine: Lesson = { ...same, group: AS_WHITE, ...own, id: `play-${lesson.id}`, bot: lesson.bot === 'white' ? 'black' : 'white', moves };
+  return [{ ...lesson, moves }, mine];
 });
 
 export const lessonById = (id: string) => LESSONS.find((lesson) => lesson.id === id);
