@@ -16,6 +16,7 @@ import type {
   PhoneStatus,
   ReviewUpdate,
   SavedGame,
+  ServerStatus,
   StoredGame,
   StudiedPlayer,
   Tournament,
@@ -88,9 +89,12 @@ const onThisMac = {
   signIn: (returnTo: string, switchAccount = false) =>
     call<{ url: string }>('POST', '/api/chatgpt/sign-in', { returnTo, switchAccount }),
   disconnect: () => call<{ revoked: boolean }>('POST', '/api/chatgpt/disconnect', {}),
+  /** The server itself, and whether macOS keeps it running. */
+  server: () => call<ServerStatus>('GET', '/api/server'),
+  keepRunning: (kept: boolean) => call<ServerStatus>('PUT', '/api/server', { kept }),
   /** `setup` is whether a phone is being connected right now. */
   phone: (setup: boolean) => call<PhoneStatus>('GET', `/api/phone${setup ? '?setup' : ''}`),
-  changePhone: (patch: { on?: boolean; atLogin?: boolean }) => call<PhoneStatus>('PUT', '/api/phone', patch),
+  changePhone: (on: boolean) => call<PhoneStatus>('PUT', '/api/phone', { on }),
   forgetPhone: (id: number) => call<PhoneStatus>('DELETE', `/api/phone/${id}`),
 };
 

@@ -1,4 +1,5 @@
 // Types that cross the wire between the local server and the app.
+import type { Meeting } from './moved.ts';
 
 export type ReasoningEffort = string;
 
@@ -130,8 +131,14 @@ export type DoneExercise = {
   outcome: Outcome;
 };
 
+/** The server itself: when it was started, and whether macOS keeps it running. Null when it cannot. */
+export type ServerStatus = { since: number; kept: boolean | null };
+
 /** A phone with its own copy of the exercises. */
 export type ConnectedPhone = { id: number; name: string; since: number; /** When it last brought its results. */ synced: number | null };
+
+/** Whether a phone has everything that is on the Mac. Null when it has not said so yet. */
+export type Waiting = { waiting: { games: number; other: boolean } | null };
 
 /** What the settings show about using the app on a phone. */
 export type PhoneStatus = {
@@ -143,9 +150,9 @@ export type PhoneStatus = {
   start: { url: string; code: string } | null;
   /** How far it has come: it opened the page, and then it trusted this Mac. */
   step: 'none' | 'opened' | 'trusted';
-  phones: ConnectedPhone[];
-  /** Whether Tabiya starts by itself when the user logs in. Null when it cannot. */
-  atLogin: boolean | null;
+  phones: (ConnectedPhone & Waiting)[];
+  /** What went across lately, the latest first. */
+  meetings: (Meeting & { phone: number })[];
 };
 
 /** A game played here, with its parallel games, that can be opened again at any time. */

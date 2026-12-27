@@ -12,6 +12,7 @@ import { gamesOf, monthsOf } from './chesscom.ts';
 import type { Database } from './db.ts';
 import { maia } from './engines.ts';
 import { findTournaments, roundPgn, tournament, tournaments } from './lichess.ts';
+import { isKept, keep } from './login.ts';
 import type { PhoneAccess } from './phone/access.ts';
 
 const LOOPBACK = new Set(['127.0.0.1', 'localhost']);
@@ -211,9 +212,7 @@ export function createApi(db: Database, port: number, phone?: PhoneAccess, afres
     const answer = async (setup: boolean) => await phone.status(setup);
     api.get('/api/phone', async (c) => c.json(await answer(c.req.query('setup') !== undefined)));
     api.put('/api/phone', async (c) => {
-      const { on, atLogin } = z.object({ on: z.boolean().optional(), atLogin: z.boolean().optional() }).parse(await c.req.json());
-      if (on !== undefined) await phone.turn(on);
-      if (atLogin !== undefined) phone.atLogin(atLogin);
+      await phone.turn(z.object({ on: z.boolean() }).parse(await c.req.json()).on);
       return c.json(await answer(false));
     });
     api.delete('/api/phone/:id', async (c) => {
@@ -224,7 +223,17 @@ export function createApi(db: Database, port: number, phone?: PhoneAccess, afres
 
   // ---- The server itself ---------------------------------------------------------------------
   // It can run for weeks. When its files are newer than itself, `npm start` asks it to begin again.
-  api.get('/api/server', (c) => c.json({ since: Math.floor(performance.timeOrigin) }));
+  const about = () => ({ since: Math.floor(performance.timeOrigin), kept: isKept() });
+  api.get('/api/server', (c) => c.json(about()));
+  api.put('/api/server', async (c) => {
+    const { kept } = z.object({ kept: z.boolean() }).parse(await c.req.json());
+    try {
+      keep(kept);
+    } catch (error) {
+      throw new HTTPException(500, { message: (error as Error).message });
+    }
+    return c.json(about());
+  });
   api.post('/api/server/afresh', (c) => c.json({ ok: afresh() }));
 
   // ---- Coach -------------------------------------------------------------------------------

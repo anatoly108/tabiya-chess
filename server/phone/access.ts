@@ -8,22 +8,23 @@ import type { Database } from '../db.ts';
 import { pathOf } from '../files.ts';
 import { dataDirectory } from '../paths.ts';
 import { certificateFor, profile } from './certificate.ts';
-import { startAtLogin, startsAtLogin } from './login.ts';
-import { Announcement, canAnnounce, isPrivate } from './network.ts';
+import { Announcement, canAnnounce, isNear } from './network.ts';
 import { Pairing, codeIn } from './pairing.ts';
-import { phoneSite } from './site.ts';
+import { phoneSite, waitingFor } from './site.ts';
 import { PROFILE, startPage } from './start.ts';
 
 /** Where the choice is kept, next to everything else that is remembered. */
 const KEY = 'phone';
 /** Whether a port that was in use has become free. */
 const AGAIN = 30_000;
+/** Every address of this Mac, of the older and of the newer kind. */
+const EVERYWHERE = '::';
 
 type Handler = (request: IncomingMessage, response: ServerResponse) => void;
 
 /** Nobody outside of the home gets an answer, not even a refusal. And no odd request ends the whole server. */
 const atHome = (handler: Handler): Handler => (request, response) => {
-  if (!isPrivate(request.socket.remoteAddress)) return void request.socket.destroy();
+  if (!isNear(request.socket.remoteAddress)) return void request.socket.destroy();
   try {
     handler(request, response);
   } catch (error) {
@@ -89,8 +90,8 @@ export class PhoneAccess {
       problem: this.problem ?? (on && setup ? this.startProblem : null) ?? this.announcement?.problem ?? null,
       start: code ? { url: `http://${this.name}:${this.ports.start}/?c=${code}`, code } : null,
       step: this.step,
-      phones: this.db.listPhones(),
-      atLogin: startsAtLogin(),
+      phones: this.db.listPhones().map((one) => ({ ...one, ...waitingFor(this.db, one.id) })),
+      meetings: this.db.listMeetings(),
     };
   }
 
@@ -118,8 +119,6 @@ export class PhoneAccess {
     });
     return this.turning.then(() => {
       if (this.wanted() !== on) this.db.writeMemory(KEY, { on });
-      // It starts at the login for the sake of the phone.
-      if (!on) startAtLogin(false);
     });
   }
 
@@ -132,7 +131,7 @@ export class PhoneAccess {
     const site = phoneSite(this.db, this.pairing, (step) => (this.step = step === 'connected' ? 'none' : step));
     const app = createSecure({ key, cert, minVersion: 'TLSv1.2' }, atHome(site));
     try {
-      await listen(app, this.ports.app, this.local ? '127.0.0.1' : '0.0.0.0');
+      await listen(app, this.ports.app, this.local ? '127.0.0.1' : EVERYWHERE);
     } catch (error) {
       throw (error as NodeJS.ErrnoException).code === 'EADDRINUSE' ? new Error(`Another program uses port ${this.ports.app}.`) : error;
     }
@@ -150,7 +149,7 @@ export class PhoneAccess {
     this.starter = starter;
     this.servers.push(starter);
     try {
-      await listen(starter, this.ports.start, this.local ? '127.0.0.1' : '0.0.0.0');
+      await listen(starter, this.ports.start, this.local ? '127.0.0.1' : EVERYWHERE);
       this.startProblem = null;
     } catch {
       if (this.starter !== starter) return;
@@ -179,10 +178,6 @@ export class PhoneAccess {
     if (path !== '/') return void response.writeHead(404).end();
     if (this.step === 'none') this.step = 'opened';
     response.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' }).end(startPage(this.address, codeIn(request.url)));
-  }
-
-  atLogin(on: boolean) {
-    startAtLogin(on);
   }
 
   forget(id: number): boolean {

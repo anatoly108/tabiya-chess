@@ -6,6 +6,7 @@ import { begin } from './phone/begin.ts';
 import { Door } from './phone/Door.tsx';
 import { PHONE } from './phone/here.ts';
 import { PhoneApp } from './phone/PhoneApp.tsx';
+import { awaitOffer } from './settings/install.ts';
 
 const root = createRoot(document.getElementById('root')!);
 
@@ -13,5 +14,6 @@ if (PHONE) void begin().then((ready) => ready && root.render(<Door><PhoneApp /><
 else {
   // This window is older than the app on disk, which was rebuilt since. Games in progress are saved.
   addEventListener('vite:preloadError', () => location.reload());
+  awaitOffer();
   root.render(<App />);
 }

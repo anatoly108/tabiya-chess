@@ -10,6 +10,8 @@ import { bodyLimit } from 'hono/body-limit';
 import { HTTPException } from 'hono/http-exception';
 import { z } from 'zod';
 import { PROGRESS, PROTOCOL, type Numbered, type SyncAnswer } from '../../shared/changes.ts';
+import { told, type Moved } from '../../shared/moved.ts';
+import type { Waiting } from '../../shared/types.ts';
 import type { Database } from '../db.ts';
 import { cacheFor, dist, engineFile, fileWithin, pathOf, sendFile } from '../files.ts';
 import { codeIn, type Pairing } from './pairing.ts';
@@ -41,7 +43,7 @@ const manifest = (code: string) =>
 function files(): string[] {
   const list = (directory: string): string[] =>
     readdirSync(join(dist, directory), { withFileTypes: true }).flatMap((entry) => (entry.isDirectory() ? list(`${directory}/${entry.name}`) : [`${directory}/${entry.name}`]));
-  return ['/', MANIFEST, ...list('').filter((file) => file !== '/index.html'), ...ENGINE.map((name) => `/engine/${name}`)].sort();
+  return ['/', ...list('').filter((file) => file !== '/index.html'), ...ENGINE.map((name) => `/engine/${name}`)].sort();
 }
 
 const fileFor = (path: string) =>
@@ -72,7 +74,7 @@ function page(code: string): string {
   const { version } = build();
   return readFileSync(join(dist, 'index.html'), 'utf8')
     .replace('<html lang="en"', `<html lang="en" data-phone="${version}"`)
-    .replace('</head>', `  <link rel="manifest" href="${MANIFEST}${code && `?c=${code}`}" />\n  </head>`);
+    .replace(`href="${MANIFEST}"`, `href="${MANIFEST}${code && `?c=${code}`}"`);
 }
 
 // ---- The copy of what there is to practise ------------------------------------------------------
@@ -108,6 +110,12 @@ const syncRequest = z.object({
   have: z.record(z.string().max(100), z.string().max(40)),
 });
 
+const moved = z.object({
+  what: z.enum(['done', 'tried', 'games', 'reviewed', 'gone', 'exercises', 'patterns', 'openings', 'lessons', 'today', 'settings']),
+  n: z.number().int().positive(),
+  which: z.array(z.string().max(300)).max(10).optional(),
+});
+
 /** The changes that make sense. One that does not is left out, so that it does not hold up all the others for ever. */
 const sensible = (changes: { n: number }[]) =>
   changes.flatMap((one): Numbered[] => {
@@ -116,17 +124,22 @@ const sensible = (changes: { n: number }[]) =>
     return data ? [data as Numbered] : [];
   });
 
-/** What the phone does not have yet, or not as it is now. */
-function answer(db: Database, applied: number, have: Record<string, string>): SyncAnswer {
-  const stamps: Record<string, string> = {};
-  const parts: Record<string, unknown> = {};
-  const add = (name: string, mark: string, value: () => unknown) => {
-    stamps[name] = mark;
-    if (have[name] !== mark) parts[name] = value();
-  };
-  for (const { id, stamp: mark } of db.gameStamps()) add(`game:${id}`, mark, () => db.getGame(id));
-  for (const [name, value] of Object.entries({ games: db.listGames(), mistakes: db.listMistakes(), done: db.listDone(), memory: db.readMemory() })) add(name, stamp(JSON.stringify(value)), () => value);
-  return { version: build().version, applied, stamps, parts };
+/** What the Mac remembers for itself alone is not new for a phone. */
+const rememberedFor = (memory: Record<string, unknown>) => Object.fromEntries(['settings', ...PROGRESS, 'today'].flatMap((key) => (key in memory ? [[key, memory[key]]] : [])));
+
+/** Everything there is for a phone, each part with its stamp. */
+const allParts = (db: Database) => [
+  ...db.gameStamps().map(({ id, stamp: mark }) => ({ name: `game:${id}`, mark, value: (): unknown => db.getGame(id) })),
+  ...Object.entries({ games: db.listGames(), mistakes: db.listMistakes(), done: db.listDone(), memory: rememberedFor(db.readMemory()) }).map(([name, value]) => ({ name, mark: stamp(JSON.stringify(value)), value: (): unknown => value })),
+];
+
+/** What a phone does not have yet, as far as it has said. */
+export function waitingFor(db: Database, phone: number): Waiting {
+  const held = db.heldBy(phone);
+  if (!held) return { waiting: null };
+  const missing = allParts(db).filter(({ name, mark }) => held[name] !== mark);
+  const games = missing.filter(({ name }) => name.startsWith('game:') && !(name in held)).length;
+  return { waiting: { games, other: missing.length > 0 } };
 }
 
 /** How far a phone that is being set up has come: it trusts this Mac now, and then it has its key. */
@@ -162,15 +175,30 @@ export function createPhoneApi(db: Database, pairing: Pairing, on: (step: Step) 
     return c.json({ key });
   });
 
-  api.post('/api/sync', async (c) => {
-    const key = /^Bearer (.+)$/.exec(c.req.header('authorization') ?? '')?.[1];
+  const phoneOf = (header = '') => {
+    const key = /^Bearer (.+)$/.exec(header)?.[1];
     const phone = key ? db.phoneWith(key) : null;
-    if (phone === null) return c.json({ error: 'This phone is not connected to your Mac any more.' }, 401);
+    if (phone === null) throw new HTTPException(401, { message: 'This phone is not connected to your Mac any more.' });
+    return phone;
+  };
+
+  api.post('/api/sync', async (c) => {
+    const phone = phoneOf(c.req.header('authorization'));
     const body = (await c.req.json()) as { protocol?: unknown };
     // An app from before an update brings its results once it is up to date itself.
     if (body.protocol !== PROTOCOL) return c.json({ error: 'The app on this phone has to be brought up to date first.', version: build().version }, 409);
     const { changes, have } = syncRequest.parse(body);
-    return c.json(answer(db, db.takeChanges(phone, sensible(changes), Math.max(0, ...changes.map(({ n }) => n))), have));
+    const { applied, fresh } = db.takeChanges(phone, sensible(changes), Math.max(0, ...changes.map(({ n }) => n)));
+    const all = allParts(db);
+    const stamps = Object.fromEntries(all.map(({ name, mark }) => [name, mark]));
+    const parts = Object.fromEntries(all.filter(({ name, mark }) => have[name] !== mark).map(({ name, value }) => [name, value()]));
+    return c.json({ version: build().version, applied, stamps, parts, meeting: db.addMeeting(phone, told(fresh), stamps) } satisfies SyncAnswer);
+  });
+
+  /** The phone has kept all of it, and says what was new to it. */
+  api.post('/api/sync/:id', async (c) => {
+    const { came } = z.object({ came: z.array(moved).max(20) }).parse(await c.req.json());
+    return c.json({ ok: db.endMeeting(z.coerce.number().int().parse(c.req.param('id')), phoneOf(c.req.header('authorization')), came as Moved[]) });
   });
 
   api.all('/api/*', (c) => c.json({ error: 'Not found.' }, 404));

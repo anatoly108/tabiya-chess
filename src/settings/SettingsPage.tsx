@@ -9,6 +9,7 @@ import { BOARDS, PIECE_SETS, PieceIcon } from '../ui/Board.tsx';
 import { Segmented, Switch, toast } from '../ui/bits.tsx';
 import { play } from '../ui/sound.ts';
 import { OnPhone } from './OnPhone.tsx';
+import { OnThisMac } from './OnThisMac.tsx';
 
 export function SettingsPage() {
   return (
@@ -19,6 +20,7 @@ export function SettingsPage() {
         <h2>chess.com</h2>
         <ChessCom manage />
       </section>
+      <OnThisMac />
       <OnPhone />
       <Names />
       <Look />

@@ -913,8 +913,36 @@ a.deck:hover { box-shadow: inset 0 0 0 1px var(--wood); }
 .code-form { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 0.5rem; }
 .code-form input { min-width: 0; height: 3.1rem; padding: 0 1rem; border: 0; border-radius: 0.55rem; background: var(--panel); font-size: 1.25rem; font-weight: 640; letter-spacing: 0.12em; text-transform: uppercase; }
 .code-form .button { min-height: 3.1rem; padding-inline: 1.25rem; }
-.sync-line { display: inline-flex; align-items: center; gap: 0.45rem; min-height: 2rem; color: var(--muted); font-size: 0.8438rem; }
-.sync-line.running svg { animation: turn 1s linear infinite; }
+.sync-line, .sync-state { display: flex; align-items: center; gap: 0.6rem; }
+.sync-line { flex: 1 1 100%; justify-content: space-between; }
+.sync-line a { text-decoration: none; display: flex; align-items: center; gap: 0.6rem; flex: 1; min-width: 0; min-height: 2.75rem; }
+.sync-state { padding: 0.9rem 1rem; border-radius: var(--radius); background: var(--panel); }
+.sync-line [role='status'], .sync-state [role='status'] { display: grid; flex: 1; min-width: 0; line-height: 1.3; }
+.sync-line strong { font-size: 0.9375rem; }
+.sync-line small, .sync-state small { color: var(--muted); }
+.sync-line a > svg, .sync-state > svg { flex: none; width: 1.35rem; height: 1.35rem; color: var(--muted); }
+.sync-line .good > svg, .sync-state.good > svg { color: var(--good); }
+.sync-now { flex: none; }
+.sync-now.running svg { animation: turn 1s linear infinite; }
+.needs { display: grid; gap: 0.35rem; padding-left: 1.1rem; list-style: disc; }
+
+/* The phone and the Mac show the same lists. */
+.held { display: grid; margin: 0; border-radius: var(--radius); background: var(--panel); }
+.held > div { display: flex; justify-content: space-between; gap: 1rem; padding: 0.6rem 1.15rem; }
+.held > div + div { border-top: 1px solid var(--line); }
+.held dt { display: flex; align-items: center; gap: 0.5rem; }
+.held dt svg { flex: none; width: 1rem; height: 1rem; color: var(--good); }
+.held dd { margin: 0; font-weight: 650; font-variant-numeric: tabular-nums; }
+.meetings { display: grid; gap: 0.5rem; padding: 0; list-style: none; }
+.meetings > li { display: grid; gap: 0.6rem; padding: 0.85rem 1.15rem; border-radius: var(--radius); background: var(--panel); }
+.went { display: grid; grid-template-columns: 1.1rem 1fr; gap: 0.6rem; }
+.went > svg { width: 1.1rem; height: 1.1rem; margin-top: 0.15rem; color: var(--wood); }
+.went > div > span { color: var(--muted); font-size: 0.875rem; }
+.went ul { display: grid; gap: 0.2rem; padding: 0; list-style: none; }
+.went li small { display: block; color: var(--muted); }
+.all-synced { display: inline-flex; align-items: center; gap: 0.3rem; margin-left: 0.6rem; color: var(--good); font-style: normal; font-weight: 600; font-size: 0.875rem; }
+.learned strong:has(.all-synced) { display: flex; align-items: center; }
+.all-synced svg { width: 1rem; height: 1rem; }
 
 /* ---- Half a screen ---------------------------------------------------------------------------------------------- */
 @media (max-width: 60rem) {
@@ -1034,7 +1062,7 @@ a.deck:hover { box-shadow: inset 0 0 0 1px var(--wood); }
   .moves button { padding-block: 0.5rem; }
   .chip { padding-block: 0.55rem; border-radius: 1.25rem; }
   .segmented label, .lenses label { padding-block: 0.6rem; }
-  .video footer a, .sync-line { min-height: 2.75rem; }
+  .video footer a { min-height: 2.75rem; }
   .video footer { row-gap: 0; margin-bottom: -0.6rem; }
   .text-link:is(a, button) { padding-block: 0.6rem; margin-block: -0.35rem; }
   .tip { pointer-events: auto; }

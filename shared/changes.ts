@@ -158,4 +158,6 @@ export type SyncAnswer = {
   stamps: Record<string, string>;
   /** The parts that are new or different. */
   parts: Record<string, unknown>;
+  /** By this number the phone tells that it has kept them all, and what was new to it. */
+  meeting?: number;
 };

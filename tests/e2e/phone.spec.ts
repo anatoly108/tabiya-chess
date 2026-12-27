@@ -58,9 +58,9 @@ async function tapMove(phone: Page, uci: string) {
 /** Brings phone and Mac together, and waits until they are. */
 async function sync(phone: Page) {
   const line = phone.locator('.sync-line');
-  await expect(line).toBeEnabled();
-  await line.tap();
-  await expect(line).toContainText('Synced with your Mac');
+  await expect(line.getByRole('button')).toBeEnabled();
+  await line.getByRole('button', { name: 'Sync now' }).tap();
+  await expect(line).toContainText('Everything is synced');
 }
 
 test('a phone is set up with what the Mac shows, works without it, and brings its results home once', async ({ app, page, browser }) => {
@@ -89,17 +89,21 @@ test('a phone is set up with what the Mac shows, works without it, and brings it
   await expect(phone.getByRole('heading', { name: 'Ready for the road' })).toBeVisible({ timeout: 30_000 });
   await expect(phone.locator('.door-list')).toContainText('2 exercises from your own games');
   await phone.getByRole('button', { name: 'Start' }).tap();
-  await expect(phone.locator('.sync-line')).toContainText('Synced with your Mac today');
+  await expect(phone.locator('.sync-line')).toContainText('Everything is syncedToday at');
   await expect(page.getByText('Your iPhone is connected')).toBeVisible();
   await expect(section.locator('.learned li')).toContainText('Synced today at');
+  await expect(section.locator('.learned li')).toContainText('Everything is synced');
 
   // On the train.
   await section.getByRole('button', { name: 'Turn off' }).click();
   await expect(section.getByRole('button', { name: 'Turn it on' })).toBeVisible();
   await expect(fetch(at(app, 2))).rejects.toThrow();
   await phone.goto(at(app, 1));
-  await phone.locator('.sync-line').tap();
-  await expect(phone.locator('.sync-line')).toHaveText('Your Mac is not in this Wi-Fi, or asleep');
+  await phone.getByRole('button', { name: 'Sync now' }).tap();
+  await expect(phone.locator('.sync-line')).toContainText('Your Mac was not foundTap here for help');
+  await phone.locator('.sync-line a').tap();
+  await expect(phone.locator('.needs')).toContainText('on the hotspot of this iPhone');
+  await phone.getByRole('link', { name: 'Practice' }).tap();
   await phone.locator('.deck', { hasText: 'Missed checkmates' }).tap();
   await expect(phone.locator('.exercise')).toContainText('me vs on_the_train');
   // First the move before it is played.
@@ -108,7 +112,7 @@ test('a phone is set up with what the Mac shows, works without it, and brings it
   await expect(phone.locator('.exercise h3')).toHaveText('Yes, that is it.');
   await phone.getByRole('button', { name: 'Finish' }).tap();
   await phone.getByRole('link', { name: 'All practice' }).tap();
-  await expect(phone.locator('.sync-line')).toHaveText('1 result waits for your Mac');
+  await expect(phone.locator('.sync-line')).toContainText('1 result waits for your Mac');
   await expect(phone.locator('.deck', { hasText: 'Missed checkmates' })).toContainText('All done for now');
 
   // At home again.
@@ -472,8 +476,8 @@ test('only a phone with the right code gets in, and one that was removed gets no
   await page.getByRole('button', { name: 'Remove this iPhone' }).click();
   await page.getByRole('dialog').getByRole('button', { name: 'Remove', exact: true }).click();
   await expect(page.locator('.learned li')).toHaveCount(0);
-  await phone.locator('.sync-line').tap();
-  await expect(phone.locator('.sync-line')).toHaveText('Not connected to your Mac any more');
+  await phone.getByRole('button', { name: 'Sync now' }).tap();
+  await expect(phone.locator('.sync-line')).toContainText('Not connected any more');
   // Nothing is lost there, and the code that the Mac shows brings it back.
   await expect(phone.locator('.today')).toBeVisible();
   await phone.getByRole('link', { name: 'Settings' }).tap();
@@ -481,7 +485,7 @@ test('only a phone with the right code gets in, and one that was removed gets no
   await addReviewed(app, [MISTAKES.mate()]);
   await code.fill(start!.code);
   await phone.getByRole('button', { name: 'Connect' }).tap();
-  await expect(phone.getByText('Your Mac has everything you did here')).toBeVisible({ timeout: 30_000 });
+  await expect(phone.locator('.sync-state').first()).toContainText('Everything is synced', { timeout: 30_000 });
   // What is new on the Mac is there at once.
   await phone.getByRole('navigation').getByRole('link', { name: 'Practice' }).tap();
   await expect(phone.locator('.deck', { hasText: 'Missed checkmates' })).toBeVisible();
@@ -520,4 +524,63 @@ test('no page on the phone leads to something that only the Mac can do', async (
     expect(words, path).not.toMatch(/\b(click|coach|import|rematch|play on)\b/i);
   }
   expect(problems).toEqual([]);
+});
+
+test('both sides show what was synced, and that everything is the same', async ({ app, page, browser }) => {
+  await addReviewed(app, [MISTAKES.mate({ opponent: 'before_the_trip' })]);
+  const phone = await connected(app, browser);
+  await page.goto('/settings');
+  const section = page.locator('section', { has: page.getByRole('heading', { name: 'On your iPhone' }) });
+  await expect(section).toContainText('Everything is synced');
+
+  // Something new on either side.
+  await phone.locator('.deck', { hasText: 'Missed checkmates' }).tap();
+  await expect(phone.getByRole('button', { name: 'Hint' })).toBeEnabled();
+  await tapMove(phone, 'h5f7');
+  await expect(phone.locator('.exercise h3')).toHaveText('Yes, that is it.');
+  await expect.poll(async () => ((await ask(app, 'GET', '/api/done')) as DoneExercise[]).length, { timeout: 15_000 }).toBeGreaterThan(0);
+  await addReviewed(app, [MISTAKES.hang({ opponent: 'after_the_trip' })]);
+  await page.reload();
+  await expect(section).toContainText('1 new game waits for it here');
+  await phone.getByRole('button', { name: 'Finish' }).tap();
+  await phone.getByRole('link', { name: 'All practice' }).tap();
+  await sync(phone);
+  await phone.locator('.sync-line a').tap();
+
+  const lists = [phone.locator('main'), section];
+  for (const list of lists) {
+    await expect(list.locator('.meetings')).toContainText('1 finished exercise', { timeout: 20_000 });
+    await expect(list.locator('.meetings')).toContainText('Checkmate in 1');
+    await expect(list.locator('.meetings')).toContainText('after_the_trip');
+    await expect(list.getByLabel('The same on both')).toHaveCount(6, { timeout: 20_000 });
+  }
+  await expect(phone.locator('.went', { hasText: 'To your Mac' }).first()).toContainText('1 finished exercise');
+  await expect(section.locator('.went', { hasText: 'From your iPhone' }).first()).toContainText('1 finished exercise');
+  expect(await phone.locator('.held dd').allInnerTexts()).toEqual(await section.locator('.held dd').allInnerTexts());
+
+  await expect(phone.getByText('Tabiya is up to date')).toBeVisible();
+
+  // Asking once more says so as well, even when there is nothing to do.
+  await phone.getByRole('button', { name: 'Sync now' }).tap();
+  await expect(phone.getByText('Everything is synced. Nothing was new.')).toBeVisible();
+});
+
+test('the Mac says whether Tabiya is kept running', async ({ page }) => {
+  let kept = false;
+  await page.route('**/api/server', async (route) => {
+    if (route.request().method() === 'PUT') ({ kept } = route.request().postDataJSON() as { kept: boolean });
+    await route.fulfill({ json: { since: 1, kept } });
+  });
+  await page.goto('/settings');
+  const choice = page.getByRole('switch', { name: 'Keep Tabiya running' });
+  await expect(choice).not.toBeChecked();
+  await choice.click();
+  await expect(choice).toBeChecked();
+  expect(kept).toBe(true);
+  // Chrome may offer to install it.
+  await expect(page.getByText('Would you like Tabiya in the Dock?')).toBeVisible();
+  await page.evaluate(() => dispatchEvent(Object.assign(new Event('beforeinstallprompt'), { prompt: () => Promise.resolve(document.body.setAttribute('data-asked', '')) })));
+  await page.getByRole('button', { name: 'Give it a window of its own' }).click();
+  await expect(page.locator('body[data-asked]')).toBeAttached();
+  expect(((await (await page.request.get('/manifest.webmanifest')).json()) as { start_url: string }).start_url).toBe('/');
 });

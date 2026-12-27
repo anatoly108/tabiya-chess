@@ -16,7 +16,7 @@ const ERRORS: Record<CoachErrorCode, { text: string; action: 'settings' | 'usage
   limit: { text: 'You have reached your ChatGPT usage limit for now.', action: 'usage' },
   ineligible: { text: 'This ChatGPT account cannot share its plan with apps.', action: 'settings' },
   model: { text: 'That model is not available on your account. Pick another one.', action: 'settings' },
-  unavailable: { text: 'ChatGPT could not be reached.', action: 'retry' },
+  unavailable: { text: 'ChatGPT could not be reached. The coach needs the internet. Everything else here works without it.', action: 'retry' },
 };
 
 /** Facts about a position take Stockfish a moment, and the next question needs the same ones. */

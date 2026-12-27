@@ -18,6 +18,13 @@ npm start
 The app opens at <http://127.0.0.1:4640>. Another port: `PORT=5000 npm start`. If Tabiya is running
 already, `npm start` only opens it, and lets it begin again first when its files have changed.
 
+**Always there.** Settings, *Keep Tabiya running* hands it to macOS, which starts it when you log in
+and again whenever it stops. The page then always opens, in any network or none. For an icon in the
+Dock, use *Add to Dock* in Safari or install the page in Chrome; it stays the same page.
+
+**Without the internet** you can play, analyse, review and practise as always. Only the coach, new
+games from chess.com, tournaments and videos need it.
+
 ## What it does
 
 - **Play.** Pick a side, one or more openings for the bot, its strength (300 to full Stockfish),
@@ -107,11 +114,15 @@ shown on the phone, and ticked off on the Mac:
    be removed at any time under General, VPN & Device Management.
 2. Add Tabiya to the Home Screen, and open it there once while you are still at home.
 
-They sync when you open the app on the phone while the Mac is awake, runs Tabiya and is in the same
-Wi-Fi. An iPhone does not let web apps sync in the background. *Start Tabiya when I log in to this
-Mac* saves you from thinking about it. macOS may ask once whether `node` may find devices on your
-network; that is how the phone finds the Mac. If you use the firewall of macOS, let `node` accept
-incoming connections when it asks.
+They sync when you open the app on the phone, or tap *Sync now* there, while the Mac is awake, runs
+Tabiya and is in the same Wi-Fi, or on the hotspot of that phone. An iPhone does not let web apps
+sync in the background. The settings on both show the same two lists: what there is, with a tick
+when the other one has just the same, and what went across each time. macOS may ask once whether
+`node` may find devices on your network; that is how the phone finds the Mac. If you use the firewall
+of macOS, let `node` accept incoming connections when it asks.
+
+A new version of Tabiya reaches the phone the same way: it comes along when the two sync, and is there
+the next time you open the app. Settings, *This app*, says whether it is up to date.
 
 Playing against the bot, analysing, importing games and the coach stay on the Mac. Needs iOS 17.4 or
 newer.
@@ -150,7 +161,7 @@ npm run test:e2e    # plays in Chrome with a temporary data folder
 | Folder | What is in it |
 | --- | --- |
 | `server/` | Local server (Hono): database, chess.com games, Lichess tournaments, ChatGPT sign-in and streaming |
-| `server/phone/`, `src/phone/`, `shared/changes.ts` | The app on the phone: certificate, pairing, its own copy, and what both sides count with |
+| `server/phone/`, `src/phone/`, `shared/changes.ts`, `shared/moved.ts` | The app on the phone: certificate, pairing, its own copy, what both sides count with, and what went across |
 | `src/chess/`, `src/engine/`, `src/review/`, `src/bot/` | Rules, Stockfish and Maia, analysis, the bot |
 | `src/look/` | Ways to look at a position |
 | `src/rivals/` | Studying an opponent, and the rematch |

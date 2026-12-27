@@ -3,6 +3,7 @@ import { mkdirSync } from 'node:fs';
 import { dirname } from 'node:path';
 import { DatabaseSync, type SQLOutputValue } from 'node:sqlite';
 import { INTERVALS, afterAttempt, remembered, type Change, type Numbered } from '../shared/changes.ts';
+import { MEETINGS, type Meeting, type Moved } from '../shared/moved.ts';
 import type {
   ConnectedPhone,
   DoneExercise,
@@ -86,6 +87,15 @@ const SCHEMA = `
     since   INTEGER NOT NULL,
     synced  INTEGER,
     applied INTEGER NOT NULL DEFAULT 0
+  );
+
+  CREATE TABLE IF NOT EXISTS meetings (
+    id     INTEGER PRIMARY KEY AUTOINCREMENT,
+    phone  INTEGER NOT NULL,
+    at     INTEGER NOT NULL,
+    sent   TEXT NOT NULL,
+    came   TEXT,
+    stamps TEXT NOT NULL
   );
 `;
 
@@ -416,6 +426,7 @@ export class Database {
   }
 
   removePhone(id: number): boolean {
+    this.db.prepare('DELETE FROM meetings WHERE phone = ?').run(id);
     return this.db.prepare('DELETE FROM phones WHERE id = ?').run(id).changes > 0;
   }
 
@@ -424,7 +435,7 @@ export class Database {
    * phone sends the same ones again. Returns the number up to which everything is counted. That is `sent`,
    * the last number that came, also when that one made no sense: it must not come again for ever.
    */
-  takeChanges(phone: number, changes: readonly Numbered[], sent = Math.max(0, ...changes.map(({ n }) => n))): number {
+  takeChanges(phone: number, changes: readonly Numbered[], sent = Math.max(0, ...changes.map(({ n }) => n))): { applied: number; fresh: Numbered[] } {
     return this.transaction(() => {
       const { applied } = this.db.prepare('SELECT applied FROM phones WHERE id = ?').get(phone) as { applied: number };
       const before = this.readMemory();
@@ -439,8 +450,37 @@ export class Database {
       const now = Date.now();
       if (fresh.length) this.brought = now;
       this.db.prepare('UPDATE phones SET applied = ?, synced = ? WHERE id = ?').run(Math.max(applied, sent), now, phone);
-      return Math.max(applied, sent);
+      return { applied: Math.max(applied, sent), fresh };
     });
+  }
+
+  /** A phone came by. `stamps` is what there is for it now, which it has once it says so. */
+  addMeeting(phone: number, sent: Moved[], stamps: Record<string, string>): number {
+    return Number(this.db.prepare('INSERT INTO meetings (phone, at, sent, stamps) VALUES (?, ?, ?, ?)').run(phone, Date.now(), JSON.stringify(sent), JSON.stringify(stamps)).lastInsertRowid);
+  }
+
+  /** The phone has everything of that time, and says what was new to it. Times when nothing went across are forgotten, and very old ones. */
+  endMeeting(id: number, phone: number, came: Moved[]): boolean {
+    return this.transaction(() => {
+      if (!this.db.prepare('UPDATE meetings SET came = ? WHERE id = ? AND phone = ?').run(JSON.stringify(came), id, phone).changes) return false;
+      this.db.prepare(`DELETE FROM meetings WHERE phone = ? AND id < ? AND ((sent = '[]' AND ifnull(came, '[]') = '[]') OR id <= ?)`).run(phone, id, this.oldest(phone));
+      return true;
+    });
+  }
+
+  /** The last one that no longer stays in the list. */
+  private oldest = (phone: number) =>
+    (this.db.prepare(`SELECT id FROM meetings WHERE phone = ? AND (sent != '[]' OR ifnull(came, '[]') != '[]') ORDER BY id DESC LIMIT 1 OFFSET ?`).get(phone, MEETINGS)?.['id'] as number | undefined) ?? 0;
+
+  /** The times when something went across, the latest first. */
+  listMeetings(): (Meeting & { phone: number })[] {
+    const rows = this.db.prepare(`SELECT phone, at, sent, came FROM meetings WHERE sent != '[]' OR ifnull(came, '[]') != '[]' ORDER BY id DESC LIMIT ?`).all(MEETINGS) as Row[];
+    return rows.map((row) => ({ phone: row['phone'] as number, at: row['at'] as number, sent: json<Moved[]>(row['sent'])!, came: json<Moved[]>(row['came']) ?? [] }));
+  }
+
+  /** The stamps of everything a phone has said that it has. */
+  heldBy(phone: number): Record<string, string> | null {
+    return json(this.db.prepare('SELECT stamps FROM meetings WHERE phone = ? AND came IS NOT NULL ORDER BY id DESC LIMIT 1').get(phone)?.['stamps']);
   }
 
   /** Something for each game that is different as soon as anything about the game is. */

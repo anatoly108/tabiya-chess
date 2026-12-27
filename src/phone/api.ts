@@ -87,6 +87,8 @@ export const phoneApi: Api = {
   chooseModel: onMac,
   signIn: onMac,
   disconnect: onMac,
+  server: onMac,
+  keepRunning: onMac,
   phone: onMac,
   changePhone: onMac,
   forgetPhone: onMac,

@@ -2,6 +2,7 @@
 // new there comes here. In between the phone works on its own.
 import { create } from 'zustand';
 import { PROTOCOL, type SyncAnswer, type SyncRequest } from '../../shared/changes.ts';
+import type { Meeting } from '../../shared/moved.ts';
 import { ApiError, wordsFor } from '../state/errors.ts';
 import { useLibrary } from '../state/library.ts';
 import { useSettings } from '../state/settings.ts';
@@ -23,13 +24,18 @@ type SyncStore = {
   /** Changes that the Mac does not have yet, and how many of them are finished exercises. */
   waiting: number;
   results: number;
+  /** The times when something went across, the latest first. */
+  meetings: Meeting[];
   /** Whether the whole app is on the phone, so that it opens anywhere. */
   kept: boolean;
+  /** The Mac has a newer version of the app. */
+  newer: boolean;
   /** Looks up how things stood the last time. */
   begin: () => Promise<void>;
   /** Connects with the code that the Mac shows, and fetches everything. */
   connect: (code: string) => Promise<void>;
-  sync: () => Promise<void>;
+  /** Returns what went across, or null when they did not meet. */
+  sync: () => Promise<Meeting | null>;
 };
 
 /** At home the Mac answers at once. Nobody should wait for it on the train. */
@@ -66,15 +72,18 @@ async function read<T>(response: Response): Promise<T> {
 
 const nameOf = (agent: string) => (/iPhone/.test(agent) ? 'iPhone' : /iPad|Macintosh/.test(agent) ? 'iPad' : /Android/.test(agent) ? 'Android phone' : 'Phone');
 
-/** One exchange with the Mac. Returns whether anything here is different now. */
-async function exchange(): Promise<boolean> {
+/** One exchange with the Mac. Returns whether anything here is different now, and what went across. */
+async function exchange(): Promise<{ different: boolean; meeting: Meeting; newer: boolean }> {
   await call('/api/hello', {}, HELLO);
   const key = await readOwn('key');
   const { changes, have } = await toSend();
   const answer = await read<SyncAnswer>(await post('/api/sync', { protocol: PROTOCOL, changes, have } satisfies SyncRequest, key));
-  const different = await take(answer, Date.now());
-  if (answer.version && answer.version !== VERSION) void lookForUpdate().catch(() => undefined);
-  return different;
+  const taken = await take(answer, Date.now());
+  // The Mac shows it as well. If that does not get through, the next time will do.
+  if (answer.meeting) void post(`/api/sync/${answer.meeting}`, { came: taken.meeting.came }, key).catch(() => undefined);
+  const newer = answer.version !== '' && answer.version !== VERSION;
+  if (newer) void lookForUpdate().catch(() => undefined);
+  return { ...taken, newer };
 }
 
 /** The first exchange. A key from the last time will do, when only what came after it went wrong. */
@@ -96,33 +105,38 @@ async function enter(code: string): Promise<void> {
 const renew = () => Promise.all([useSettings.getState().load(), useLibrary.getState().refresh()]);
 
 export const useSync = create<SyncStore>((set, get) => {
-  let running: Promise<void> | null = null;
+  let running: Promise<Meeting | null> | null = null;
   let soon: ReturnType<typeof setTimeout> | undefined;
   let tried = 0;
   let watching = false;
 
-  async function run() {
+  async function run(): Promise<Meeting | null> {
     set({ running: true });
     tried = Date.now();
     try {
       // The app can be open twice, in Safari and in another tab. One of them is enough.
-      const different = await navigator.locks.request('sync', exchange);
-      set({ contact: 'here', problem: null, synced: Date.now(), ...(await countWaiting()) });
+      const { different, meeting, newer } = await navigator.locks.request('sync', exchange);
+      set({ contact: 'here', problem: null, synced: meeting.at, newer, meetings: (await readOwn('meetings')) ?? [], ...(await countWaiting()) });
       if (different) await renew();
       // Done while the others were on their way.
       if (get().waiting) later(TOGETHER);
+      return meeting;
     } catch (error) {
       const { status } = error as ApiError;
       set({ contact: status === 0 ? 'away' : status === 401 ? 'refused' : 'failed', problem: status === 0 ? null : wordsFor(error as Error) });
       // The Mac has moved on, and the app here has to do the same before they understand each other again.
-      if (status === 409) void lookForUpdate().catch(() => undefined);
+      if (status === 409) {
+        set({ newer: true });
+        void lookForUpdate().catch(() => undefined);
+      }
+      return null;
     } finally {
       running = null;
       set({ running: false });
     }
   }
 
-  const sync = () => (get().connected ? (running ??= run()) : Promise.resolve());
+  const sync = () => (get().connected ? (running ??= run()) : Promise.resolve(null));
   const later = (ms: number) => {
     clearTimeout(soon);
     soon = setTimeout(() => void sync(), ms);
@@ -163,11 +177,13 @@ export const useSync = create<SyncStore>((set, get) => {
     synced: null,
     waiting: 0,
     results: 0,
+    meetings: [],
     kept: false,
+    newer: false,
 
     async begin() {
-      const [key, synced, waiting, kept] = await Promise.all([readOwn('key'), readOwn('synced'), countWaiting(), isKept().catch(() => false)]);
-      set({ connected: key !== undefined && synced !== undefined, synced: synced ?? null, ...waiting, kept });
+      const [key, synced, meetings = [], waiting, kept] = await Promise.all([readOwn('key'), readOwn('synced'), readOwn('meetings'), countWaiting(), isKept().catch(() => false)]);
+      set({ connected: key !== undefined && synced !== undefined, synced: synced ?? null, meetings, ...waiting, kept });
       if (!get().connected) return;
       watch();
       if (!kept) void keep().catch(() => undefined);

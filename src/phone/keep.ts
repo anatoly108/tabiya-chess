@@ -42,3 +42,18 @@ export async function takeUpdate(): Promise<boolean> {
   location.reload();
   return true;
 }
+
+/** The same at once, because somebody asked for it. Starts over when it has worked. */
+export async function updateNow(): Promise<void> {
+  const registration = await workers()?.getRegistration();
+  await registration?.update();
+  const coming = registration?.installing;
+  if (coming)
+    await new Promise<void>((resolve) => {
+      const look = () => coming.state !== 'installing' && resolve();
+      coming.addEventListener('statechange', look);
+      look();
+    });
+  sessionStorage.removeItem(TRIED);
+  if (!(await takeUpdate())) throw new Error('The new version did not arrive completely. Stay near your Mac and try again.');
+}

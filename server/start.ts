@@ -1,8 +1,10 @@
 // `npm start`: builds the app when the sources changed, starts it and opens the browser.
 import { spawn, spawnSync, type ChildProcess } from 'node:child_process';
 import { existsSync, readdirSync, statSync } from 'node:fs';
+import { connect } from 'node:net';
 import { join } from 'node:path';
 import { AFRESH, TAKEN } from './files.ts';
+import { KEPT } from './login.ts';
 
 const newest = (path: string): number =>
   statSync(path).isDirectory()
@@ -20,7 +22,9 @@ function build() {
   const { status } = spawnSync(process.execPath, ['node_modules/vite/bin/vite.js', 'build', '--logLevel', 'warn'], {
     stdio: 'inherit',
   });
-  if (status) process.exit(status);
+  if (!status) return;
+  if (!built) process.exit(status ?? 1);
+  console.error('That did not work. Tabiya goes on as it was built the last time.');
 }
 
 const show = () => {
@@ -55,6 +59,16 @@ async function renewed(): Promise<boolean> {
   return false;
 }
 
+/** Waits until the port is free, however long the other one runs. */
+async function untilFree() {
+  const busy = () =>
+    new Promise<boolean>((resolve) => {
+      const socket = connect(Number(port), '127.0.0.1', () => resolve(true)).on('error', () => resolve(false));
+      socket.on('connect', () => socket.destroy());
+    });
+  while (await busy()) await new Promise((resolve) => setTimeout(resolve, 3000));
+}
+
 let server: ChildProcess;
 function run(first: boolean) {
   build();
@@ -63,6 +77,8 @@ function run(first: boolean) {
   server.on('exit', async (code) => {
     if (code === AFRESH) return run(false);
     if (code !== TAKEN) process.exit(code ?? 0);
+    // The one that macOS keeps takes over from one that was started by hand.
+    if (process.env[KEPT]) return void untilFree().then(() => run(false));
     if (await renewed()) {
       show();
       process.exit(0);

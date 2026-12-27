@@ -6,14 +6,15 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { PROTOCOL, afterAttempt, attempted, differences, finishedToo, further, mergeEntry, remembered, type Change, type DayOfTen, type Numbered, type SyncAnswer } from '../shared/changes.ts';
-import type { Mistake, NewGame, ReviewUpdate } from '../shared/types.ts';
+import { news, told, type Copy, type Moved } from '../shared/moved.ts';
+import type { GameSummary, Mistake, NewGame, ReviewUpdate } from '../shared/types.ts';
 import { Database } from '../server/db.ts';
+import { agent } from '../server/login.ts';
 import { PhoneAccess } from '../server/phone/access.ts';
 import { TITLE, certificateFor, profile } from '../server/phone/certificate.ts';
-import { agent } from '../server/phone/login.ts';
-import { homeAddress, isPrivate } from '../server/phone/network.ts';
+import { homeAddress, isNear } from '../server/phone/network.ts';
 import { Pairing, plain } from '../server/phone/pairing.ts';
-import { createPhoneApi } from '../server/phone/site.ts';
+import { createPhoneApi, waitingFor } from '../server/phone/site.ts';
 import { startPage } from '../server/phone/start.ts';
 
 const HOUR = 3_600_000;
@@ -139,6 +140,48 @@ const review = (plies: number[]): ReviewUpdate => ({
   accuracy: { white: 70, black: 80 },
   counts: { missedMates: 1, blunders: 0, misses: 0 },
   mistakes: plies.map((ply) => ({ ply, kind: 'missed-mate', fen: `fen ${ply}`, played: 'g1f3', best: 'h5f7', line: ['h5f7'], mateIn: 1 })),
+});
+
+describe('what went across', () => {
+  const at = 5;
+  const empty: Copy = { games: [], mistakes: [], done: [], memory: {} };
+
+  it('tells what was done on the phone', () => {
+    expect(told([])).toEqual([]);
+    expect(
+      told([
+        { type: 'attempt', kind: 'blunder', fen: 'a', solved: false, at },
+        { type: 'attempt', kind: 'blunder', fen: 'b', solved: true, at },
+        { type: 'done', key: 'blunder|b', card: {}, outcome: 'clean', at },
+        // A solved pattern is both.
+        { type: 'done', key: 'fork|1', card: {}, outcome: 'clean', at },
+        { type: 'progress', key: 'patterns', entries: { fork: {} }, at },
+        { type: 'progress', key: 'openings', entries: { italian: {} }, at },
+        { type: 'progress', key: 'openings', entries: { italian: {} }, at },
+        { type: 'settings', values: { mateLimit: 2 }, at },
+      ]),
+    ).toEqual([
+      { what: 'done', n: 2, which: ['blunder|b', 'fork|1'] },
+      { what: 'tried', n: 1, which: ['blunder|a'] },
+      { what: 'openings', n: 1, which: ['italian'] },
+      { what: 'settings', n: 1 },
+    ]);
+  });
+
+  it('tells what the Mac had, and not what came from the phone itself', () => {
+    const games = (['a', 'b', 'c', 'd', 'e', 'f'] as const).map((id) => ({ id, reviewed: true, strength: 1 }) as GameSummary);
+    expect(news(empty, { ...empty, games })).toEqual([{ what: 'games', n: 6, which: ['a', 'b', 'c', 'd', 'e'] }]);
+    expect(news({ ...empty, games: [{ ...games[0]!, reviewed: false }, games[1]!, games[2]!] }, { ...empty, games: [games[0]!, { ...games[1]!, strength: 2 }] })).toEqual([
+      { what: 'reviewed', n: 2, which: ['a', 'b'] },
+      { what: 'gone', n: 1, which: ['c'] },
+    ]);
+    const today: DayOfTen = { day: '2026-12-27', index: 1, results: [true], cards: [{ from: 'game' }] };
+    const memory = { today, openings: { italian: { runs: 1, last: 2 } }, patterns: { fork: { solved: ['1'], tries: 1 } }, settings: { mateLimit: 3, theme: 'dark' } };
+    // The same, only written down in another order.
+    const again = { settings: { theme: 'light', mateLimit: 3 }, patterns: { fork: { tries: 1, solved: ['1'] } }, openings: { italian: { last: 2, runs: 1 } }, today: { cards: [{ from: 'game' }], results: [true], index: 1, day: '2026-12-27' } };
+    expect(news({ ...empty, memory }, { ...empty, memory: again })).toEqual([]);
+    expect(news({ ...empty, memory }, { ...empty, memory: { ...memory, settings: { mateLimit: 2 }, patterns: { fork: { solved: ['1', '2'], tries: 1 } } } })).toEqual([{ what: 'patterns', n: 1, which: ['fork|2'] }, { what: 'settings', n: 1 }]);
+  });
 });
 
 describe('a phone and the Mac', () => {
@@ -324,6 +367,51 @@ describe('a phone and the Mac', () => {
     expect(db.brought).toBe(brought);
   });
 
+  it('show what went across, and whether the phone has everything', async () => {
+    const { id } = db.addGame(game('a'));
+    db.saveReview(id, review([4]));
+    const key = await connect();
+    const phone = db.listPhones()[0]!.id;
+    const end = (meeting: number, came: Moved[], by = key) => post(`/api/sync/${meeting}`, { came }, by);
+    expect(waitingFor(db, phone)).toEqual({ waiting: null });
+    const first = await sync(key);
+    // It has only said that it is there, and not yet that it has kept everything.
+    expect(waitingFor(db, phone)).toEqual({ waiting: null });
+    await end(first.meeting!, [{ what: 'games', n: 1, which: [id] }]);
+    expect(waitingFor(db, phone)).toEqual({ waiting: { games: 0, other: false } });
+    db.writeMemory('rules', 7);
+    expect(waitingFor(db, phone)).toEqual({ waiting: { games: 0, other: false } });
+    expect(db.listMeetings()).toMatchObject([{ phone, sent: [], came: [{ what: 'games', n: 1, which: [id] }] }]);
+
+    db.addGame(game('b'));
+    expect(waitingFor(db, phone)).toEqual({ waiting: { games: 1, other: true } });
+    const at = Date.now();
+    const second = await sync(key, number([{ type: 'attempt', kind: 'missed-mate', fen: 'fen 4', solved: true, at }, { type: 'done', key: 'missed-mate|fen 4', card: { from: 'game' }, outcome: 'clean', at }]), first.stamps);
+    expect(db.listMeetings()[0]).toMatchObject({ sent: [{ what: 'done', n: 1, which: ['missed-mate|fen 4'] }], came: [] });
+    await end(second.meeting!, []);
+    expect(waitingFor(db, phone)).toEqual({ waiting: { games: 0, other: false } });
+
+    // When nothing went across there is nothing to show, and what is there still counts.
+    for (let i = 0; i < 3; i++) await end((await sync(key, [], second.stamps)).meeting!, []);
+    expect(db.listMeetings()).toHaveLength(2);
+    expect(waitingFor(db, phone)).toEqual({ waiting: { games: 0, other: false } });
+    // It is nobody else's business.
+    const other = await connect();
+    await end(second.meeting!, [{ what: 'today', n: 1 }], other);
+    expect((await end(second.meeting!, [], 'nobody')).status).toBe(401);
+    expect(db.listMeetings()).toHaveLength(2);
+    db.removePhone(phone);
+    expect(db.listMeetings()).toEqual([]);
+  });
+
+  it('keep the last thirty times that something went across', async () => {
+    const key = await connect();
+    for (let i = 1; i <= 34; i++) await post(`/api/sync/${(await sync(key)).meeting}`, { came: [{ what: 'games', n: i }] }, key);
+    const list = db.listMeetings();
+    expect(list).toHaveLength(30);
+    expect([list[0]!.came[0]!.n, list.at(-1)!.came[0]!.n]).toEqual([34, 5]);
+  });
+
   it('say how far a new phone has come, and are not confused by one that is connected', async () => {
     const steps: string[] = [];
     api = createPhoneApi(db, pairing, (step) => steps.push(step));
@@ -372,7 +460,7 @@ describe('the door for phones', () => {
   });
 
   it('is shut until it is opened, and stands no odd request can bring down', async () => {
-    expect(await phone.status(true)).toMatchObject({ on: false, start: null, problem: null, atLogin: null });
+    expect(await phone.status(true)).toMatchObject({ on: false, start: null, problem: null, meetings: [] });
     await expect(raw(port + 1, 'GET / HTTP/1.1')).rejects.toThrow();
     await phone.turn(true);
     // The page to begin with is only there while a phone is being set up.
@@ -484,8 +572,26 @@ describe('the certificate', () => {
 
 describe('the home network', () => {
   it('lets in addresses from the home, and no others', () => {
-    for (const address of ['192.168.1.20', '::ffff:192.168.1.20', '10.0.0.3', '172.20.10.2', '169.254.3.4', '127.0.0.1']) expect(isPrivate(address), address).toBe(true);
-    for (const address of ['8.8.8.8', '172.32.0.1', '192.169.1.1', '::1', 'fe80::1', undefined, '']) expect(isPrivate(address), address).toBe(false);
+    for (const address of ['192.168.1.20', '::ffff:192.168.1.20', '10.0.0.3', '172.20.10.2', '169.254.3.4', '127.0.0.1']) expect(isNear(address), address).toBe(true);
+    for (const address of ['8.8.8.8', '172.32.0.1', '192.169.1.1', '::1', '::ffff:8.8.8.8', '2001:db8::1', undefined, '', 'nonsense']) expect(isNear(address), address).toBe(false);
+  });
+
+  const six = (address: string) => ({ address, internal: false, family: 'IPv6' as const, netmask: '', mac: '', cidr: null, scopeid: 0 });
+
+  it('lets in the newer addresses only from right next door', () => {
+    const own = { en0: [six('2001:db8:1:2::5')], utun4: [six('2001:db8:9:9::5')] };
+    for (const address of ['2001:db8:1:2:aaaa::7', 'fe80::1%en0', 'FE80::1']) expect(isNear(address, own), address).toBe(true);
+    for (const address of ['2001:db8:1:3::7', '2001:db8:9:9::7', '2a00::1']) expect(isNear(address, own), address).toBe(false);
+  });
+
+  it('is found on the hotspot of an iPhone, whichever addresses that gives', () => {
+    const four = (address: string) => ({ address, internal: false, family: 'IPv4' as const, netmask: '', mac: '', cidr: null });
+    expect(homeAddress({ en0: [six('fe80::1'), four('172.20.10.3'), six('2001:db8::5')] })).toBe('172.20.10.3');
+    // The mobile network has the newer addresses only.
+    expect(homeAddress({ en0: [six('fe80::1'), six('2001:db8::5'), four('192.0.0.2')] })).toBe('2001:db8::5');
+    expect(homeAddress({ en0: [six('fe80::1'), six('2001:db8::5')] })).toBe('2001:db8::5');
+    // A cable to nowhere is no network.
+    expect(homeAddress({ en5: [six('fe80::1')] })).toBeNull();
   });
 
   it('finds the address that the router gave to this Mac', () => {
@@ -504,9 +610,11 @@ describe('what the Mac writes for others to read', () => {
     expect(text).toContain('Certificate Trust Settings');
   });
 
-  it('starts at login with the node that is there now', () => {
+  it('is kept running by macOS, with the node that is there now', () => {
     const text = agent('/opt/some & where/bin/node');
     expect(text).toContain('<string>/opt/some &amp; where/bin/node</string><string>server/start.ts</string>');
     expect(text).toContain('<key>NO_OPEN</key>');
+    expect(text).toContain('<key>KeepAlive</key><true/>');
+    expect(text).toContain('<key>TABIYA_KEPT</key>');
   });
 });

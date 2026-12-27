@@ -1,13 +1,16 @@
-import { Smartphone, X } from 'lucide-react';
-import { useEffect, useMemo, useState, type ReactNode } from 'react';
+import { Check, Smartphone, X } from 'lucide-react';
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { encode } from 'uqr';
 import type { ConnectedPhone, PhoneStatus } from '../../shared/types.ts';
-import { whenMet } from '../phone/SyncLine.tsx';
+import { Held, Meetings, whenMet } from '../phone/Synced.tsx';
 import { api } from '../state/api.ts';
-import { Switch, ask, toast } from '../ui/bits.tsx';
+import { useLibrary } from '../state/library.ts';
+import { useSettings } from '../state/settings.ts';
+import { ask, toast } from '../ui/bits.tsx';
+import { count } from '../words.ts';
 
-/** While a phone is being set up, every step on it shows here at once. */
-const [CLOSELY, NOW_AND_THEN] = [2000, 15_000];
+/** While a phone is being set up, every step on it shows here at once. What was synced comes soon after. */
+const [CLOSELY, NOW_AND_THEN] = [2000, 4000];
 
 /** The app on the user's phone: setting it up, and which phones there are. */
 export function OnPhone() {
@@ -16,19 +19,32 @@ export function OnPhone() {
   const [adding, setAdding] = useState<boolean | null>(null);
   const [busy, setBusy] = useState(false);
   const setup = status?.on === true && (adding ?? !status.phones.length);
+  // Whatever is new here is something that the phone does not have yet.
+  const { games, mistakes, done } = useLibrary();
+  /** The last time something went across that this page knows of. */
+  const met = useRef(0);
 
   useEffect(() => {
     let live = true;
-    const look = () => {
-      if (document.visibilityState === 'visible') api.phone(setup).then((now) => live && setStatus(now), () => undefined);
+    const look = async () => {
+      if (document.visibilityState !== 'visible') return;
+      const now = await api.phone(setup);
+      // First what the phone has brought, and then that both have the same.
+      const latest = now.meetings[0]?.at ?? 0;
+      if (latest !== met.current) {
+        met.current = latest;
+        await Promise.all([useLibrary.getState().refresh(), useSettings.getState().load()]);
+      }
+      if (live) setStatus(now);
     };
-    look();
-    const timer = setInterval(look, setup ? CLOSELY : NOW_AND_THEN);
+    const quietly = () => void look().catch(() => undefined);
+    quietly();
+    const timer = setInterval(quietly, setup ? CLOSELY : NOW_AND_THEN);
     return () => {
       live = false;
       clearInterval(timer);
     };
-  }, [setup]);
+  }, [setup, games, mistakes, done]);
 
   // The newest one is the one that was just set up.
   const newest = status ? Math.max(0, ...status.phones.map(({ id }) => id)) : null;
@@ -68,7 +84,7 @@ export function OnPhone() {
             Take your exercises with you: blunders, checkmates, patterns, openings and lessons, also without the internet. What you do on the way comes back
             here by itself when you are at home.
           </p>
-          <div className="row"><button className="button primary" disabled={busy} onClick={() => change(api.changePhone({ on: true }))}><Smartphone aria-hidden /> {status.phones.length ? 'Turn it on' : 'Set it up'}</button></div>
+          <div className="row"><button className="button primary" disabled={busy} onClick={() => change(api.changePhone(true))}><Smartphone aria-hidden /> {status.phones.length ? 'Turn it on' : 'Set it up'}</button></div>
           {problem}
           <p className="hint">Phones in your Wi-Fi can then ask this Mac for the exercises, once you have connected them with a code. The coach and your ChatGPT account stay out of their reach.</p>
         </>
@@ -79,10 +95,11 @@ export function OnPhone() {
               {status.phones.map((phone) => (
                 <li key={phone.id}>
                   <span>
-                    <strong>{phone.name}</strong>
+                    <strong>{phone.name}{phone.waiting && !phone.waiting.other && <em className="all-synced"><Check aria-hidden /> Everything is synced</em>}</strong>
                     <small>
                       {several && `Connected ${whenMet(phone.since)}. `}
                       {phone.synced ? `Synced ${whenMet(phone.synced)}` : several ? 'Not synced yet' : 'Connected, not synced yet'}
+                      {phone.waiting?.other && `. ${phone.waiting.games ? `${count(phone.waiting.games, 'new game')} ${phone.waiting.games === 1 ? 'waits' : 'wait'}` : 'Something new waits'} for it here`}
                     </small>
                   </span>
                   <button className="icon-button" aria-label={`Remove this ${phone.name}`} title="Remove" onClick={() => void remove(phone)}><X /></button>
@@ -92,18 +109,23 @@ export function OnPhone() {
           )}
           {problem}
           {setup && status.start && <Setup start={status.start} step={status.step} />}
-          {status.atLogin !== null && (
-            <Switch checked={status.atLogin} onChange={(atLogin) => change(api.changePhone({ atLogin }))}>
-              <strong>Start Tabiya when I log in to this Mac</strong>
-              <small>Your iPhone can only sync while Tabiya is running here. If this Mac then asks whether “node” may find devices on your network, allow it.</small>
-            </Switch>
-          )}
           <div className="row">
             {!setup && <button className="button" onClick={() => setAdding(true)}><Smartphone aria-hidden /> Connect {status.phones.length ? 'another' : 'a'} phone</button>}
             {setup && status.phones.length > 0 && <button className="button" onClick={() => setAdding(false)}>Not now</button>}
-            <button className="button" disabled={busy} onClick={() => { setAdding(null); change(api.changePhone({ on: false })); }}>Turn off</button>
+            <button className="button" disabled={busy} onClick={() => { setAdding(null); change(api.changePhone(false)); }}>Turn off</button>
           </div>
-          {status.phones.length > 0 && !setup && <p className="hint">Your iPhone syncs whenever you open Tabiya on it while this Mac is awake and in the same Wi-Fi.</p>}
+          {status.phones.length > 0 && !setup && (
+            <>
+              <p className="hint">
+                It syncs whenever you open Tabiya on it, or tap <b>Sync now</b> there, while this Mac is awake and in the same Wi-Fi or on the iPhone’s hotspot. If this Mac asks whether
+                “node” may find devices on your network, allow it.
+              </p>
+              <h3>What is here</h3>
+              <Held same={status.phones.every(({ waiting }) => waiting?.other === false)} />
+              <h3>What was synced</h3>
+              {status.meetings.length ? <Meetings meetings={status.meetings} here="mac" /> : <p className="hint">From now on you see here what came from your iPhone, and what went to it.</p>}
+            </>
+          )}
         </>
       )}
     </section>
