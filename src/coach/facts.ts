@@ -172,7 +172,7 @@ export async function gatherFacts(
 }
 
 export const contextKey = (context: CoachContext) =>
-  `${context.fen.split(' ').slice(0, 4).join(' ')}|${context.played ?? ''}`;
+  `${context.fen.split(' ').slice(0, 4).join(' ')}|${context.played ?? ''}${context.question ? `|${context.question}` : ''}`;
 
 export const questionFor = (context: CoachContext): string => {
   if (context.question) return context.question;

@@ -40,10 +40,12 @@ test('tries moves for both sides, and keeps every line', async ({ page }) => {
   // Starting over can be taken back, even later, and what came after it is not lost either.
   await page.getByRole('button', { name: 'Start over' }).click();
   await expect.poll(() => pieceOn(page, 'e2')).toBe('white pawn');
+  const before = page.locator('.boards-before button');
+  await expect(before).toHaveCount(1);
   await clickMove(page, 'd2d4');
+  await expect.poll(() => pieceOn(page, 'd4')).toBe('white pawn');
   await page.reload();
   await page.keyboard.press('Home');
-  const before = page.locator('.boards-before button');
   await expect(before).toHaveCount(1);
   await before.filter({ hasText: '1.e4 e5 2.Nf3' }).click();
   await expect.poll(() => pieceOn(page, 'g5')).toBe('black pawn');

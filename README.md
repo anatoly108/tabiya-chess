@@ -41,6 +41,8 @@ already, `npm start` only opens it, and lets it begin again first when its files
   you how they play and what they get wrong, and plays on as they do: their openings, their level,
   their habits. The moves come from [Maia-3](https://github.com/CSSLab/maia3), a network that
   learned from millions of games by people. *Play on* in a review does the same from any position.
+- **The opening of each game.** Every review names it in full and says how to play against it: the
+  ideas of both sides, the best answer where it began, and the coach for everything else.
 - **Review.** Paste a PGN anywhere in the app (Cmd+V), or drop files. Stockfish finds missed
   checkmates, blunders and missed chances. You get to find the better move before you see it.
   At the end stand the pictures to take with you and the one question that would have helped most.

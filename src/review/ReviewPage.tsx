@@ -39,6 +39,8 @@ import { finished, type Label, type Review } from './analyse.ts';
 import { Choices } from './Choices.tsx';
 import { Closing } from './Closing.tsx';
 import { explain } from './explain.ts';
+import { askAbout, openingIn } from './opening.ts';
+import { OpeningCard, OpeningName } from './OpeningCard.tsx';
 import type { Score } from './score.ts';
 import { habitsFor, kindOf, labelCounts } from './summary.ts';
 import { useLiveScore } from './useLiveScore.ts';
@@ -108,7 +110,7 @@ function ReviewStart() {
   );
 }
 
-type Tab = 'moments' | 'moves' | 'choices' | 'look' | 'ask';
+type Tab = 'moments' | 'moves' | 'choices' | 'look' | 'ask' | /** Not among the others, but behind the name of the opening. */ 'opening';
 
 /** What of a review is in its address: how many moves have been made, and whether the pictures at the end are open. */
 const placeIn = (search: URLSearchParams) => ({ ply: Number(search.get('ply')) || 0, end: search.has('pictures') });
@@ -236,6 +238,8 @@ function ReviewBoard({ game, line }: { game: StoredGame; line: GameLine }) {
   const tryAt = (at: number) => {
     goMain(at + 1);
     setTrying(at);
+    // What is said about the opening may be the answer.
+    if (tab === 'opening') setTab('moments');
     showTask();
   };
   /** The end of the review, where every moment is a picture. */
@@ -349,6 +353,8 @@ function ReviewBoard({ game, line }: { game: StoredGame; line: GameLine }) {
   };
 
   const opening = useMemo(() => book?.nameOf(epds(shownLine).slice(0, ply + 1)) ?? null, [book, shownLine, ply]);
+  /** The one of the whole game, or of what is being tried instead. */
+  const named = useMemo(() => book && openingIn(shownLine, book, side), [book, shownLine, side]);
   const about = { user: side, opening: opening?.name ?? null };
   const at = trying ?? (move ? ply - 1 : null);
   const context: CoachContext =
@@ -365,6 +371,27 @@ function ReviewBoard({ game, line }: { game: StoredGame; line: GameLine }) {
     setPinned(talk);
     setShowBest(false);
     setAutoAsk(false);
+  };
+
+  /** The board goes to where the opening got its name. */
+  const showOpening = () => {
+    go(named!.ply);
+    setTab('opening');
+  };
+  const askOpening = () => {
+    const { turn } = named!;
+    go(turn);
+    setPinned({
+      ...talkAbout(shownLine, 0, { ...about, opening: named!.name }),
+      fen: fenAt(shownLine, turn),
+      history: shownLine.plies.slice(0, turn).map((p) => p.san),
+      previous: lastMoveAt(shownLine, turn),
+      played: null,
+      best: review && !variation ? review.positions[turn]! : null,
+      note: 'The student wants to understand this opening: the idea of each side, how to develop from here, and what to watch out for in it.',
+      question: askAbout(named!),
+    });
+    why();
   };
 
   const said = useMemo(() => (review && move && ply > 0 ? explain(line, review, ply - 1) : []), [review, move, line, ply]);
@@ -413,7 +440,7 @@ function ReviewBoard({ game, line }: { game: StoredGame; line: GameLine }) {
           )}
           <div>
             <h1>{game.white} vs {game.black}</h1>
-            <small>{[resultOf({ ...game, side }), dayWithin(game.playedOn), opening?.name].filter(Boolean).join(', ')}</small>
+            <small>{[resultOf({ ...game, side }), dayWithin(game.playedOn)].filter(Boolean).join(', ')}</small>
           </div>
           {PHONE ? (
             <button className="icon-button" onClick={() => setFlipped(!flipped)}><ArrowLeftRight aria-label="Turn the board" /></button>
@@ -424,6 +451,8 @@ function ReviewBoard({ game, line }: { game: StoredGame; line: GameLine }) {
             </>
           )}
         </header>
+
+        {named && <OpeningName opening={named} open={tab === 'opening' && !ended} onToggle={() => (tab === 'opening' && !ended ? setTab('moments') : showOpening())} />}
 
         {review ? <EvalGraph review={review} line={line} ply={trying ?? (variation ? Math.min(ply, variation.base) : ply)} onSelect={goMain} side={side} /> : <Progress id={game.id} />}
 
@@ -438,7 +467,7 @@ function ReviewBoard({ game, line }: { game: StoredGame; line: GameLine }) {
               </button>
             }
           />
-        ) : ended ? null : variation ? (
+        ) : ended || (tab === 'opening' && ply === named?.ply) ? null : variation ? (
           <VariationCard walk={walk} live={live} onBack={back} onPlayOn={PHONE ? undefined : () => setPlayingOn(true)} />
         ) : move && lastPly ? (
           <div className={`card verdict-card${isError(move.label) ? ' error' : ''}`} style={{ '--tone': LABELS[move.label].tone } as React.CSSProperties}>
@@ -488,6 +517,19 @@ function ReviewBoard({ game, line }: { game: StoredGame; line: GameLine }) {
         ) : tab === 'look' ? (
           <div className="panel-scroll">
             <LookCard fen={seen.fen} user={side} last={seen.last} quiet={!!attempt && !over} onMove={reading ? () => setTab('moments') : undefined} />
+          </div>
+        ) : tab === 'opening' && named ? (
+          <div className="panel-scroll">
+            <OpeningCard
+              opening={named}
+              line={shownLine}
+              review={variation ? null : review}
+              onAsk={askOpening}
+              onPlay={() => {
+                go(named.ply);
+                setPlayingOn(true);
+              }}
+            />
           </div>
         ) : tab === 'ask' ? (
           <div className="panel-scroll">

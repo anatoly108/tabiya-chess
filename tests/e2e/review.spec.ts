@@ -1,7 +1,9 @@
+import type { CoachRequest } from '../../shared/types.ts';
 import type { Review } from '../../src/review/analyse.ts';
 import { MISTAKES, reviewedGame } from '../reviewed.ts';
 import { expect, test, type Page } from './app.ts';
 import { chessComGame, clickMove, dragMove, pieceOn } from './board.ts';
+import { connect } from './chatgpt.ts';
 import { addReviewed } from './library.ts';
 
 const add = async (page: Page, pgn: string) => {
@@ -131,6 +133,40 @@ test('leads back to the pictures from each of them', async ({ page, app }) => {
   await closing.getByRole('button', { name: 'Back to the moves' }).click();
   await expect(closing).toHaveCount(0);
   await expect(page).not.toHaveURL(/pictures/);
+});
+
+test('names the opening in full, and says how to play against it', async ({ page, app }) => {
+  const wade = reviewedGame('e4 d6 Nf3 Bg4 Bc4 c6 O-O d5', 'white', { 4: { cp: 110, line: 'd4 e6 h3 Bxf3' }, 5: { cp: 40, line: 'e6 h3' } });
+  const philidor = reviewedGame('e4 e5 Nf3 d6 d4 exd4', 'white');
+  const [id, other] = await addReviewed(app, [wade, philidor]);
+  const asked: CoachRequest[] = [];
+  await connect(page, 'Take the centre with d4.\nRemember: a pinned knight can wait.', asked);
+  await page.goto(`/review/${id}`);
+  await page.getByRole('button', { name: 'Zukertort Opening: Wade Defense' }).click();
+  // The board goes to where it got its name.
+  await expect.poll(() => pieceOn(page, 'g4')).toBe('black bishop');
+  const card = page.locator('.opening-card');
+  await expect(card).toContainText('How to play against it');
+  await expect(card).toContainText('The best move is d4.');
+  await expect(card).toContainText('You played Bc4.');
+  await card.getByRole('button', { name: 'd4', exact: true }).hover();
+  await expect.poll(() => pieceOn(page, 'd4')).toBe('white pawn');
+  await card.getByRole('button', { name: 'Ask the coach' }).click();
+  await expect(page.locator('.asked')).toHaveText('How do I play against the Zukertort Opening: Wade Defense?');
+  await expect(page.locator('.remember')).toContainText('A pinned knight can wait.');
+  expect(asked[0]!.messages[0]!.text).toContain('Best move: d4');
+  // "Why?" at the same position is another question.
+  await page.keyboard.press('ArrowRight');
+  await page.getByRole('button', { name: 'Why?' }).click();
+  await expect(page.locator('.asked')).toContainText('Why is d4 the best move');
+
+  // Where there is a lesson, it says what both sides want, and leads to its line.
+  await page.goto(`/review/${other}`);
+  await page.getByRole('button', { name: 'Philidor Defense' }).click();
+  await expect(card).toContainText('Their idea');
+  await expect(card).toContainText('Your idea');
+  await card.getByRole('link', { name: 'Learn it by heart' }).click();
+  await expect(page).toHaveURL(/\/practice\/openings\/philidor$/);
 });
 
 test('counts what a line wins and loses for the side at the bottom', async ({ page, app }) => {
