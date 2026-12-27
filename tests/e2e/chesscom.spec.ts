@@ -97,7 +97,7 @@ test('says so when chess.com is away, and carries on', async ({ page }) => {
   await page.route('**/api/chesscom/**', (route) =>
     route.fulfill({ status: 502, json: { error: 'chess.com did not answer. Try again in a few minutes.' } }),
   );
-  await page.goto('/review');
+  await page.goto('/games');
   await page.getByLabel('Do you play on chess.com?').fill('learner_c');
   await page.getByRole('button', { name: 'Get my games' }).click();
   await expect(page.getByRole('alert')).toContainText('did not answer');

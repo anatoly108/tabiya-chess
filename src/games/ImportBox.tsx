@@ -89,7 +89,7 @@ export function useImportAnywhere(): boolean {
 
 const readFiles = async (files: FileList) => (await Promise.all([...files].map((file) => file.text()))).join('\n\n');
 
-export function ImportBox({ compact = false }: { compact?: boolean }) {
+export function ImportBox({ autoFocus = false, onAdded }: { autoFocus?: boolean; onAdded: () => void }) {
   const [text, setText] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -101,7 +101,9 @@ export function ImportBox({ compact = false }: { compact?: boolean }) {
     const problem = await importAndOpen(pgn);
     setBusy(false);
     setError(problem);
-    if (!problem) setText('');
+    if (problem) return;
+    setText('');
+    onAdded();
   };
   const fromClipboard = async () => {
     let clip = '';
@@ -116,7 +118,7 @@ export function ImportBox({ compact = false }: { compact?: boolean }) {
   };
 
   return (
-    <div className={`import${compact ? ' compact' : ''}`}>
+    <div className="import">
       <textarea
         value={text}
         onChange={(event) => setText(event.target.value)}
@@ -129,10 +131,11 @@ export function ImportBox({ compact = false }: { compact?: boolean }) {
         }}
         placeholder="Paste a PGN here: one game or a whole file of them"
         aria-label="PGN"
-        rows={compact ? 2 : 7}
+        rows={autoFocus ? 3 : 7}
         spellCheck={false}
+        autoFocus={autoFocus}
       />
-      {error ? <p className="field-error" role="alert">{error}</p> : !compact && <p className="hint">{WHAT} {HOW}</p>}
+      {error ? <p className="field-error" role="alert">{error}</p> : <p className="hint">{WHAT} {HOW}</p>}
       <div className="row">
         {text.trim() ? (
           <button className="button primary" disabled={busy} onClick={() => void run(text)}>Add and analyse</button>

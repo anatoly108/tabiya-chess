@@ -6,14 +6,16 @@ import { chessComGame, clickMove, dragMove, pieceOn } from './board.ts';
 import { connect } from './chatgpt.ts';
 import { addReviewed } from './library.ts';
 
-const add = async (page: Page, pgn: string) => {
+/** With `more`, there are games already, and the box for others is behind a button. */
+const add = async (page: Page, pgn: string, more = false) => {
   await page.goto('/games');
+  if (more) await page.getByRole('button', { name: 'Add a game' }).click();
   await page.getByLabel('PGN', { exact: true }).fill(pgn);
   await page.getByRole('button', { name: 'Add and analyse' }).click();
 };
 
 test('finds a missed checkmate in a pasted game, and brings it back in practice', async ({ page }) => {
-  await page.goto('/review');
+  await page.goto('/games');
   await page.evaluate((pgn) => navigator.clipboard.writeText(pgn), chessComGame('learner_one', 'rival_one'));
   await page.getByRole('button', { name: 'Paste from clipboard' }).click();
   await expect(page).toHaveURL(/\/review\/.+/);
@@ -258,14 +260,30 @@ test('goes on with a longer look at a game after a reload, in one tab at a time'
   }
 });
 
+test('has one tab for all games, and for the review of each of them', async ({ page, app }) => {
+  const [id] = await addReviewed(app, [PICTURES()]);
+  const tab = (name: string) => page.getByRole('navigation', { name: 'Main' }).getByRole('link', { name });
+  // Reviews had a tab of their own once, and somebody may have kept its address.
+  await page.goto('/review');
+  await expect(page).toHaveURL(/\/games$/);
+  await expect(tab('Games')).toHaveAttribute('aria-current', 'page');
+  await expect(tab('Review')).toHaveCount(0);
+  await page.locator('.game-row').getByRole('link').first().click();
+  await expect(page).toHaveURL(`${app}/review/${id}`);
+  await expect(tab('Games')).toHaveAttribute('aria-current', 'page');
+  await tab('Games').click();
+  await expect(page.locator('.game-row')).toHaveCount(1);
+});
+
 test('imports many games at once and recognises ones it already has', async ({ page }) => {
   // Somebody who has said who they are may still look at the games of others.
   await add(page, chessComGame('learner_known', 'rival_known'));
   await page.getByRole('button', { name: 'learner_known' }).click();
   await expect(page.locator('.side-note')).toBeVisible({ timeout: 60_000 });
   const two = `${chessComGame('learner_two', 'rival_a')}\n\n${chessComGame('rival_b', 'learner_two')}`;
-  await add(page, two);
+  await add(page, two, true);
   await expect(page.getByText('2 games added')).toBeVisible();
+  await expect(page.getByLabel('PGN', { exact: true })).toHaveCount(0);
   const outcome = (rival: string) => page.locator('.game-row', { hasText: rival }).locator('.outcome');
   await expect(outcome('rival_a')).toHaveText('Black won');
   // One answer is enough for both games.
@@ -276,6 +294,8 @@ test('imports many games at once and recognises ones it already has', async ({ p
   await expect(outcome('rival_a')).toHaveText('Lost');
   await expect(outcome('rival_b')).toHaveText('Won');
 
+  await page.getByRole('button', { name: 'Add a game' }).click();
+  await expect(page.getByLabel('PGN', { exact: true })).toBeFocused();
   await page.setInputFiles('input[type=file]', { name: 'games.pgn', mimeType: 'text/plain', buffer: Buffer.from(two) });
   await expect(page.getByText('2 you already had')).toBeVisible();
   await page.getByRole('button', { name: 'Delete learner_two vs rival_a' }).click();

@@ -9,7 +9,7 @@ import { ADVICE } from '../src/you/advice.ts';
 
 /** Every place a video or a piece of advice may send the user to. */
 const PLACES = new Set([
-  '/', '/you', '/review', '/practice/today', '/learn/mates', '/learn/endgames', '/learn/games',
+  '/', '/you', '/games', '/practice/today', '/learn/mates', '/learn/endgames', '/learn/games',
   ...DRILLS.map(({ id }) => `/practice/see/${id}`),
   ...PATTERNS.map(({ id }) => `/practice/${id}`),
   ...MATES.map(({ id }) => `/learn/mates/${id}`),

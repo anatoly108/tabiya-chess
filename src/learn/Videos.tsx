@@ -51,7 +51,7 @@ export function VideoTile({ video }: { video: Video }) {
       <p><Say said={video.about} /></p>
       <footer>
         {opened && <small className="tile-done"><Check aria-hidden /> Opened {dayName(opened.last).replace(/^[TY]/, (letter) => letter.toLowerCase())}</small>}
-        {video.then.filter(({ to }) => !PHONE || (to !== '/' && to !== '/review')).map(({ to, name }) => <Link key={to} to={to}>{name} <ArrowRight aria-hidden /></Link>)}
+        {video.then.filter(({ to }) => !PHONE || to !== '/').map(({ to, name }) => <Link key={to} to={to}>{name} <ArrowRight aria-hidden /></Link>)}
       </footer>
     </article>
   );

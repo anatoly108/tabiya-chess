@@ -50,10 +50,11 @@ games from chess.com, tournaments and videos need it.
   learned from millions of games by people. *Play on* in a review does the same from any position.
 - **The opening of each game.** Every review names it in full and says how to play against it: the
   ideas of both sides, the best answer where it began, and the coach for everything else.
-- **Review.** Paste a PGN anywhere in the app (Cmd+V), or drop files. Stockfish finds missed
-  checkmates, blunders and missed chances. You get to find the better move before you see it.
-  At the end stand the pictures to take with you and the one question that would have helped most.
-  A quick look comes first, then a longer one in the background (Settings, Analysis).
+- **Review.** Open any of your games, paste a PGN anywhere in the app (Cmd+V), or drop files.
+  Stockfish finds missed checkmates, blunders and missed chances. You get to find the better move
+  before you see it. At the end stand the pictures to take with you and the one question that would
+  have helped most. A quick look comes first, then a longer one in the background (Settings,
+  Analysis).
 - **Choices.** In a review and in every famous game: the moves people play in this position, as
   arrows on the board. The thicker the arrow, the more people play it; green is good, red is bad.
   Drag the slider to see the board as a 1000, an 1800 or a 2200 sees it. People come from Maia,

@@ -112,7 +112,7 @@ export const VIDEO_GROUPS: VideoGroup[] = [
       {
         id: 'PLT1F2nOxLHOfQ-eoJTpyvKkQFwYewDduj', title: 'Beginner to Master Speedrun', by: 'Daniel Naroditsky', minutes: null,
         about: 'A grandmaster starts among beginners and explains every thought on the way up, slowly and clearly.',
-        then: [{ to: '/review', name: 'Go through a game of yours' }],
+        then: [{ to: '/games', name: 'Go through a game of yours' }],
       },
       {
         id: 'PLBRObSmbZluRiGDWMKtOTJiLy3q0zIfd7', title: 'Guess the Elo', by: 'GothamChess', minutes: null,

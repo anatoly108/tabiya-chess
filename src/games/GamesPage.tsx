@@ -1,4 +1,4 @@
-import { Search, Swords, Target, Trash2 } from 'lucide-react';
+import { Plus, Search, Swords, Target, Trash2 } from 'lucide-react';
 import { useEffect, useMemo, useState } from 'react';
 import type { GameSummary } from '../../shared/types.ts';
 import { PHONE } from '../phone/here.ts';
@@ -27,8 +27,10 @@ export function GamesPage() {
   // What was looked for is still there after a look at one of the games.
   useEffect(() => {
     const wanted = new URLSearchParams({ ...(query.trim() && { q: query.trim() }), ...(filter !== 'all' && { show: filter }) });
-    if (`?${wanted}` !== (location.search || '?')) navigate(`/games${wanted.size ? `?${wanted}` : ''}`, { replace: true });
+    const address = `/games${wanted.size ? `?${wanted}` : ''}`;
+    if (address !== location.pathname + location.search) navigate(address, { replace: true });
   }, [query, filter]);
+  const [adding, setAdding] = useState(false);
   const unfinished = useSaved((s) => s.games).filter(({ about }) => !about.end).length;
   const [allSaved, setAllSaved] = useState(false);
   const [deleting, setDeleting] = useState<GameSummary | null>(null);
@@ -48,13 +50,16 @@ export function GamesPage() {
           <h1>Games</h1>
           {games.length > 0 && <p>{count(games.length, 'game')}{PHONE ? '' : ', kept on this computer'}</p>}
         </div>
-        {gamesToRead(games).length >= FEWEST && <Link to="/you" className="button"><Target aria-hidden /> What they say about you</Link>}
+        <div className="row">
+          {!PHONE && games.length > 0 && <button className="button" aria-expanded={adding} onClick={() => setAdding(!adding)}><Plus aria-hidden /> Add a game</button>}
+          {gamesToRead(games).length >= FEWEST && <Link to="/you" className="button"><Target aria-hidden /> What they say about you</Link>}
+        </div>
       </header>
       {PHONE ? !games.length && <p className="hint">Your games are on your Mac. They come here the next time the two sync.</p> : (
         <>
           <ChessCom />
           {loaded && !games.length && !unfinished && <FirstGame />}
-          <ImportBox compact={games.length > 0} />
+          {(adding || (loaded && !games.length)) && <ImportBox autoFocus={adding} onAdded={() => setAdding(false)} />}
         </>
       )}
       {unfinished > 0 && (
@@ -66,9 +71,9 @@ export function GamesPage() {
           <SavedGames unfinished limit={allSaved ? undefined : 3} />
         </section>
       )}
-      {unfinished > 0 && games.length > 0 && <h2>Finished games</h2>}
       {games.length > 0 && (
         <div className="filters">
+          {unfinished > 0 && <h2>Finished games</h2>}
           {(!PHONE || games.some(({ source }) => source === 'played')) && (
             <Segmented<Filter>
               label="Which games"

@@ -49,11 +49,13 @@ export const test = base.extend<{ empty: void }, { app: string }>({
     },
     { scope: 'worker' },
   ],
-  // The games of the test before would turn up in this one.
+  // The games of the test before would turn up in this one, those that are over and those that are not.
   empty: [
     async ({ app }, use) => {
-      const games = (await fetch(`${app}/api/games`).then((r) => r.json())) as { id: string }[];
-      for (const { id } of games) await fetch(`${app}/api/games/${id}`, { method: 'DELETE', headers: { origin: app } });
+      for (const kind of ['games', 'sessions']) {
+        const all = (await fetch(`${app}/api/${kind}`).then((r) => r.json())) as { id: string }[];
+        for (const { id } of all) await fetch(`${app}/api/${kind}/${id}`, { method: 'DELETE', headers: { origin: app } });
+      }
       await use();
     },
     { auto: true },

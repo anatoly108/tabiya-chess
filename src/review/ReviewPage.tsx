@@ -9,10 +9,7 @@ import { importPgn } from '../chess/pgn.ts';
 import { CoachPanel } from '../coach/CoachPanel.tsx';
 import { contextKey, type CoachContext } from '../coach/facts.ts';
 import type { LinkedMove } from '../coach/links.ts';
-import { ChessCom } from '../games/ChessCom.tsx';
-import { FirstGame } from '../games/FirstGame.tsx';
-import { ImportBox } from '../games/ImportBox.tsx';
-import { outcome, resultOf } from '../games/outcome.ts';
+import { resultOf } from '../games/outcome.ts';
 import { LookCard } from '../look/LookCard.tsx';
 import { WhyMate } from '../look/WhyMate.tsx';
 import { PHONE, viewsHere } from '../phone/here.ts';
@@ -28,7 +25,7 @@ import { useGames, useLibrary } from '../state/library.ts';
 import { cameFrom, navigate, useReturn, useRoute } from '../state/router.ts';
 import { useSettings } from '../state/settings.ts';
 import { Board, type Badge, type Shape } from '../ui/Board.tsx';
-import { Link, Segmented, copyText, dayOf, dayWithin, pgnFileName, saveFile, toast, useKeys } from '../ui/bits.tsx';
+import { Link, Segmented, copyText, dayWithin, pgnFileName, saveFile, toast, useKeys } from '../ui/bits.tsx';
 import { Glyph, LABELS, isError } from '../ui/labels.tsx';
 import { MoveButton, MoveName, Say, Term, stopPointing, usePointed } from '../ui/MoveName.tsx';
 import { EvalBar, EvalGraph, MoveList, PlayerStrip, StepButtons } from '../ui/table.tsx';
@@ -46,13 +43,12 @@ import { habitsFor, kindOf, labelCounts } from './summary.ts';
 import { useLiveScore } from './useLiveScore.ts';
 import { VariationCard } from './VariationCard.tsx';
 
-export function ReviewPage({ id }: { id: string | null }) {
+export function ReviewPage({ id }: { id: string }) {
   const reviewed = useLibrary((s) => s.games.find((g) => g.id === id)?.reviewed);
   const [game, setGame] = useState<StoredGame | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
-    if (!id) return;
     let live = true;
     api
       .game(id)
@@ -67,7 +63,6 @@ export function ReviewPage({ id }: { id: string | null }) {
   const pgn = game?.pgn;
   const line = useMemo(() => (pgn ? importPgn(pgn).games[0]?.line : undefined), [pgn]);
 
-  if (!id) return <ReviewStart />;
   if (error)
     return (
       <div className="page finished">
@@ -78,36 +73,6 @@ export function ReviewPage({ id }: { id: string | null }) {
     );
   if (!game) return <div className="page" aria-busy="true" />;
   return line ? <ReviewBoard key={game.id} game={game} line={line} /> : null;
-}
-
-function ReviewStart() {
-  const { games, loaded } = useGames();
-  return (
-    <div className="page narrow">
-      <header className="page-head">
-        <h1>Review a game</h1>
-      </header>
-      <ChessCom />
-      {loaded && !games.length && <FirstGame />}
-      {games.length > 0 && (
-        <section>
-          <h2>Recent</h2>
-          <ul className="recent">
-            {games.slice(0, 6).map((game) => (
-              <li key={game.id}>
-                <Link to={`/review/${game.id}`}>
-                  <strong>{game.white} vs {game.black}</strong>
-                  <small>{[dayOf(game.playedOn), game.opening].filter(Boolean).join(', ')}</small>
-                  <span className={`outcome ${outcome(game)}`}>{resultOf(game)}</span>
-                </Link>
-              </li>
-            ))}
-          </ul>
-        </section>
-      )}
-      <ImportBox compact={games.length > 0} />
-    </div>
-  );
 }
 
 type Tab = 'moments' | 'moves' | 'choices' | 'look' | 'ask' | /** Not among the others, but behind the name of the opening. */ 'opening';

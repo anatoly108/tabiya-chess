@@ -1,4 +1,4 @@
-import { BookOpenCheck, Dumbbell, GraduationCap, Grid3x3, LibraryBig, Pause, Play, Settings2, Swords } from 'lucide-react';
+import { Dumbbell, GraduationCap, Grid3x3, LibraryBig, Pause, Play, Settings2, Swords } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { BoardPage } from './board/BoardPage.tsx';
 import { useCoach } from './coach/store.ts';
@@ -24,7 +24,6 @@ import { YouPage } from './you/YouPage.tsx';
 
 const PAGES: Place[] = [
   { id: 'play', path: '/', label: 'Play', Icon: Swords },
-  { id: 'review', path: '/review', label: 'Review', Icon: BookOpenCheck },
   { id: 'practice', path: '/practice', label: 'Practice', Icon: Dumbbell },
   { id: 'learn', path: '/learn', label: 'Learn', Icon: GraduationCap },
   { id: 'board', path: '/board', label: 'Board', Icon: Grid3x3 },
@@ -33,7 +32,7 @@ const PAGES: Place[] = [
 ];
 
 /** Pages that belong to another one. */
-const PARTS: Record<string, string> = { rivals: 'play', you: 'practice' };
+const PARTS: Record<string, string> = { rivals: 'play', review: 'games', you: 'practice' };
 
 export function App() {
   const [state, setState] = useState<'loading' | 'ready' | string>('loading');
@@ -112,7 +111,7 @@ export function App() {
   return (
     <>
       <Frame places={PAGES} part={PARTS[page] ?? page} more={<AnalysisChip />}>
-        {page === 'review' ? (
+        {page === 'review' && id ? (
           <ReviewPage key={id} id={id} />
         ) : page === 'practice' ? (
           <PracticePage key={id} deck={id} item={item} />
@@ -124,7 +123,7 @@ export function App() {
           <RivalsPage name={id} />
         ) : page === 'you' ? (
           <YouPage />
-        ) : page === 'games' ? (
+        ) : page === 'games' || page === 'review' ? (
           <GamesPage />
         ) : page === 'settings' ? (
           <SettingsPage />

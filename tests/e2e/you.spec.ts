@@ -174,7 +174,7 @@ test('without enough games it says what is missing', async ({ page, app }) => {
   await page.goto('/you');
   await expect(page.getByText('It needs at least 3 games you have played, and there are none yet.')).toBeVisible();
   // Without any game, every page that lives on them leads to a first one.
-  for (const path of ['/review', '/you']) {
+  for (const path of ['/games', '/you']) {
     await page.goto(path);
     await expect(page.getByRole('heading', { name: 'Play your first game' })).toBeVisible();
     await expect(page.getByRole('link', { name: 'Play a game' })).toHaveAttribute('href', '/');
