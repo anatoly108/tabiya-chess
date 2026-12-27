@@ -5,6 +5,7 @@ import { COLOR_NAME, opposite } from '../chess/core.ts';
 import { epds, extend, newLine } from '../chess/game.ts';
 import { ChessCom } from '../games/ChessCom.tsx';
 import { OUTCOME, outcome } from '../games/outcome.ts';
+import { OpeningRow } from '../openings/OpeningList.tsx';
 import { TimeChoice, useBook } from '../play/SetupView.tsx';
 import { leaveGame } from '../play/controller.ts';
 import { usePlay } from '../play/store.ts';
@@ -166,7 +167,8 @@ function Report({
   const theirs = study.rating ?? mine ?? 600;
   const apart = mine !== null && Math.abs(theirs - mine) > 120;
   const [even, setEven] = useState(apart && theirs - mine > 700);
-  const [shown, setShown] = useState<OpeningLine | null>(null);
+  /** The opening of theirs that was looked at last. With every `turn` it is played again. */
+  const [{ shown, turn }, setLook] = useState<{ shown: OpeningLine | null; turn: number }>({ shown: null, turn: 0 });
   const maia = useMaiaFor(true);
   const user: Color = color === 'random' ? 'white' : color;
   const openings = study.lines[opposite(user)];
@@ -191,7 +193,7 @@ function Report({
   return (
     <div className="stage">
       <section className="table">
-        <LinePreview line={line} orientation={user} label="How they play"><span className="done">No opening to show for this colour yet.</span></LinePreview>
+        <LinePreview line={line} turn={turn} orientation={user} label="How they play"><span className="done">No opening to show for this colour yet.</span></LinePreview>
       </section>
       <aside className="panel">
         <header className="panel-head">
@@ -243,22 +245,17 @@ function Report({
               <ul className="rival-openings">
                 {openings.map((opening) => {
                   const own = extend(newLine(), opening.moves);
-                  const label = book?.nameOf(epds(own))?.name;
+                  const look = () => setLook({ shown: opening, turn: turn + 1 });
                   return (
-                    <li key={opening.moves.join(' ')}>
-                      <button
-                        className={`opening${featured === opening ? ' on' : ''}`}
-                        onPointerEnter={() => setShown(opening)}
-                        onFocus={() => setShown(opening)}
-                        onClick={() => setShown(opening)}
-                      >
-                        <span>
-                          <strong>{label ?? 'Their own way'}</strong>
-                          <small>{own.plies.map((p, i) => (i % 2 ? p.san : `${i / 2 + 1}.${p.san}`)).join(' ')}</small>
-                        </span>
-                        <span className="opening-side"><b>{opening.games}×</b><small>scored {Math.round((opening.score / opening.games) * 100)}%</small></span>
-                      </button>
-                    </li>
+                    <OpeningRow
+                      key={opening.moves.join(' ')}
+                      name={book?.nameOf(epds(own))?.name ?? 'Their own way'}
+                      about={own.plies.map((p, i) => (i % 2 ? p.san : `${i / 2 + 1}.${p.san}`)).join(' ')}
+                      end={<><b>{opening.games}×</b><small>scored {Math.round((opening.score / opening.games) * 100)}%</small></>}
+                      on={featured === opening}
+                      onLook={look}
+                      onChoose={look}
+                    />
                   );
                 })}
               </ul>
@@ -272,7 +269,7 @@ function Report({
           <div className="sides small" role="radiogroup" aria-label="You play">
             {(['white', 'random', 'black'] as const).map((side) => (
               <label key={side} className={color === side ? 'on' : ''}>
-                <input type="radio" name="side" checked={color === side} onChange={() => { setColor(side); setShown(null); }} />
+                <input type="radio" name="side" checked={color === side} onChange={() => { setColor(side); setLook({ shown: null, turn }); }} />
                 {side === 'random' ? <Shuffle aria-hidden /> : <PieceIcon role="king" color={side} />}
                 <span>{side === 'random' ? 'Either' : COLOR_NAME[side]}</span>
               </label>

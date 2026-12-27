@@ -4,6 +4,7 @@ import type { Book } from '../chess/book.ts';
 import { turnOf } from '../chess/core.ts';
 import { epds, fenAt, lastMoveAt, type GameLine } from '../chess/game.ts';
 import type { Lesson } from '../data/repertoire.ts';
+import { keyFor, pageOf } from '../openings/names.ts';
 import { lessonFor } from '../practice/heart.ts';
 import type { Said } from '../ui/MoveName.tsx';
 import type { Review } from './analyse.ts';
@@ -19,6 +20,8 @@ export type Opening = {
   /** The other side chose it. Otherwise it is the user's own, and null when nobody knows who the user is. */
   against: boolean | null;
   lesson: Lesson | null;
+  /** Where there is everything about it. */
+  page: string;
 };
 
 /** What Black plays is called a defence, and most of the rest is White's idea. */
@@ -29,12 +32,14 @@ export function openingIn(line: GameLine, book: Book, side: Color | null): Openi
   if (!named?.ply) return null;
   const { name, ply } = named;
   const mine = side === null || turnOf(fenAt(line, ply)) === side;
+  const seenFrom = side ?? 'white';
   return {
     name,
     ply,
     turn: mine ? ply : ply + 1,
     against: side && BLACKS.test(name) === (side === 'white'),
     lesson: side && lessonFor(name, side),
+    page: pageOf(keyFor(name, seenFrom, book.all()), seenFrom),
   };
 }
 

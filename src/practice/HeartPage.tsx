@@ -1,12 +1,13 @@
 // Openings by heart: the first moves from memory, line by line.
-import { ArrowLeft, ArrowRight, Check, Eye, Grid3x3, Lightbulb, Repeat, Swords, Trash2, Trophy, X } from 'lucide-react';
+import { ArrowLeft, ArrowRight, BookOpen, Check, Eye, Grid3x3, Lightbulb, Repeat, Swords, Trash2, Trophy, X } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState, type Dispatch, type ReactNode, type SetStateAction } from 'react';
 import { walked, type FreeBoard } from '../board/lines.ts';
 import { TryOut } from '../board/TryOut.tsx';
 import { COLOR_NAME, fenAfter, opposite, sanOf } from '../chess/core.ts';
-import { epds, extend, fenAt, lastFen, lastMoveAt, makePly, moveLabel, newLine, sideAt, type GameLine } from '../chess/game.ts';
-import { LESSONS, lessonById, noteFor, type Lesson } from '../data/repertoire.ts';
+import { epds, extend, fenAt, lastMoveAt, makePly, moveLabel, newLine, sideAt, type GameLine } from '../chess/game.ts';
+import { lessonById, noteFor, type Lesson } from '../data/repertoire.ts';
 import { liveEngine } from '../engine/browser.ts';
+import { OpeningTile } from '../openings/OpeningTile.tsx';
 import { PHONE } from '../phone/here.ts';
 import { useBook } from '../play/SetupView.tsx';
 import { PlayOn } from '../rivals/PlayOn.tsx';
@@ -19,7 +20,6 @@ import { useSettings } from '../state/settings.ts';
 import { Board, type Shape } from '../ui/Board.tsx';
 import { Link, ask, dayWithin, useClock, useKeys } from '../ui/bits.tsx';
 import { Glyph, LABELS, isError } from '../ui/labels.tsx';
-import { MiniBoard } from '../ui/MiniBoard.tsx';
 import { MoveButton, MoveName, Say, usePointed, type Said } from '../ui/MoveName.tsx';
 import { play, soundFor } from '../ui/sound.ts';
 import { byFinger, keepInPanel } from '../ui/touch.ts';
@@ -51,7 +51,6 @@ function Due() {
 function Lines() {
   useClock();
   const openings = useSettings((s) => s.openings);
-  const [all, setAll] = useState(false);
   const known = learning(openings);
   const due = dueNow(openings, Date.now()).length;
   const next = known.find(({ back }) => back > Date.now());
@@ -62,6 +61,14 @@ function Lines() {
         <Link to="/practice" className="button">All practice</Link>
       </header>
       <p className="hint">Learn the first moves with a reason for each of them, then play them from memory. Every line comes back a little before you would forget it.</p>
+      <Link to="/learn/openings" className="solved-link">
+        <BookOpen aria-hidden />
+        <span>
+          <strong>All openings</strong>
+          <small>Search them and watch how they go. The ones from your own games come first.</small>
+        </span>
+        <ArrowRight aria-hidden />
+      </Link>
 
       {known.length > 0 && (
         <section>
@@ -77,22 +84,6 @@ function Lines() {
       )}
 
       <Next />
-
-      <section>
-        <header className="section-head">
-          <div>
-            <h2>All openings</h2>
-            <small>{LESSONS.length} lines, for both sides of the board.</small>
-          </div>
-          <button className="button" aria-expanded={all} onClick={() => setAll(!all)}>{all ? 'Hide them' : 'Show them'}</button>
-        </header>
-        {all && SIDES.map((side) => (
-          <div key={side} className="lines-of">
-            <h3><span className={`disc ${side}`} /> You play {COLOR_NAME[side]}</h3>
-            <div className="tiles">{LESSONS.filter((lesson) => sideOf(lesson) === side).map((lesson) => <LineTile key={lesson.id} lesson={lesson} />)}</div>
-          </div>
-        ))}
-      </section>
     </div>
   );
 }
@@ -133,24 +124,19 @@ const whenBack = (progress: OpeningProgress) => {
 function LineTile({ lesson, met = 0, removable = false }: { lesson: Lesson; met?: number; removable?: boolean }) {
   const progress = useSettings((s) => s.openings[lesson.id]);
   const forget = useSettings((s) => s.forgetOpening);
-  const line = lineOf(lesson);
   return (
     <div className="line-tile">
-      <Link to={`/practice/openings/${lesson.id}`} className="tile">
-        <MiniBoard fen={lastFen(line)} orientation={sideOf(lesson)} />
-        <span>
-          <strong>{lesson.name}</strong>
-          <small>{progress ? `You play ${COLOR_NAME[sideOf(lesson)]}` : lesson.about}</small>
-          {progress ? (
-            <small className="line-known">
-              <CleanRuns clean={progress.clean} />
-              {whenBack(progress)}
-            </small>
-          ) : met > 0 ? (
-            <small className="line-met">In {count(met, 'game')} of yours</small>
-          ) : null}
-        </span>
-      </Link>
+      <OpeningTile to={`/practice/openings/${lesson.id}`} name={lesson.name} line={lineOf(lesson)} side={sideOf(lesson)}>
+        <small>{progress ? `You play ${COLOR_NAME[sideOf(lesson)]}` : lesson.about}</small>
+        {progress ? (
+          <small className="line-known">
+            <CleanRuns clean={progress.clean} />
+            {whenBack(progress)}
+          </small>
+        ) : met > 0 ? (
+          <small className="line-met">In {count(met, 'game')} of yours</small>
+        ) : null}
+      </OpeningTile>
       {removable && (
         <button
           className="icon-button"

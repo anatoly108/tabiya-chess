@@ -1,6 +1,6 @@
 import { INITIAL_FEN, parseSanLine, sanLine, type Color, type NamedMove } from '../chess/core.ts';
 import { Book, type BookData, type OpeningName } from '../chess/book.ts';
-import type { GameLine } from '../chess/game.ts';
+import { epds, extend, newLine, type GameLine } from '../chess/game.ts';
 import { LESSONS, lessonById, noteFor, type Lesson } from '../data/repertoire.ts';
 
 let loading: Promise<Book> | null = null;
@@ -74,7 +74,7 @@ const ALIASES: Record<string, string> = {
 };
 
 /** Accents, apostrophes and hyphens do not matter in a search. */
-const plain = (text: string) =>
+export const plain = (text: string) =>
   text
     .toLowerCase()
     .normalize('NFD')
@@ -129,32 +129,40 @@ export function movesTyped(text: string): NamedMove[] | null {
   return line;
 }
 
+export type Found = {
+  lessons: Lesson[];
+  book: OpeningName[];
+  /** So many more in the book were left out. */
+  more: number;
+};
+
 /**
  * Openings for what somebody typed: a name, spelled one way or another, or the first moves. The ones
  * with a lesson come apart from the rest of the book, and none comes twice. Null when nothing is typed.
  */
-export function findOpenings(query: string, lessons: readonly Lesson[], all: readonly OpeningName[], limit = 60): { lessons: Lesson[]; book: OpeningName[]; } | null {
+export function findOpenings(query: string, lessons: readonly Lesson[], book: Book | null, limit = 60): Found | null {
   if (!plain(query)) return null;
+  const all = book?.all() ?? [];
   const moves = movesTyped(query);
-  const pick = (known: (lesson: Lesson) => boolean, named: (opening: OpeningName) => boolean) => {
+  const pick = (known: (lesson: Lesson) => boolean, named: (opening: OpeningName) => boolean): Found => {
     const found = lessons.filter(known);
     const covered = new Set(found.flatMap((lesson) => [lesson.name, ...lesson.book]));
-    const book = all.filter((opening) => !covered.has(opening.name) && named(opening)).sort((a, b) => a.line.length - b.line.length);
-    return { lessons: found, book: book.slice(0, limit) };
+    const rest = all.filter((opening) => !covered.has(opening.name) && named(opening)).sort((a, b) => a.line.length - b.line.length);
+    return { lessons: found, book: rest.slice(0, limit), more: Math.max(0, rest.length - limit) };
   };
   if (moves) {
     const starts = (line: readonly string[], start: readonly string[]) => start.length <= line.length && start.every((move, i) => line[i] === move);
     const [sans, ucis] = [moves.map((m) => m.san), moves.map((m) => m.uci)];
     const further = pick((lesson) => starts(lesson.moves, sans), (opening) => starts(opening.line, ucis));
     if (further.lessons.length || further.book.length) return further;
-    // Nothing in the book goes that far, so the last opening on the way there has to do.
-    const way = pick(() => false, (opening) => starts(ucis, opening.line));
-    return { lessons: [], book: way.book.slice(-1) };
+    // Nothing in the book goes that far, or not in this order. The last opening on the way there has to do.
+    const last = book?.nameOf(epds(extend(newLine(), ucis)))?.name;
+    return pick(() => false, ({ name }) => name === last);
   }
   for (const loosely of [false, true]) {
     const matches = matcher(query, loosely);
     const found = pick((lesson) => matches(`${lesson.name} ${lesson.book.join(' ')}`), ({ name, eco }) => matches(`${name} ${eco}`));
     if (found.lessons.length || found.book.length) return found;
   }
-  return { lessons: [], book: [] };
+  return { lessons: [], book: [], more: 0 };
 }

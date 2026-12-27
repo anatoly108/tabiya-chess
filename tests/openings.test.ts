@@ -4,10 +4,10 @@ import { LESSONS } from '../src/data/repertoire.ts';
 import { findOpenings, movesTyped } from '../src/play/openings.ts';
 import { loadBook } from './helpers.ts';
 
-const all = loadBook().all();
+const book = loadBook();
 /** What comes up for a player of White, whose opponent has the black pieces, or the other way round. */
 const search = (query: string, user: 'white' | 'black' = 'white') => {
-  const found = findOpenings(query, LESSONS.filter(({ bot }) => bot !== user), all)!;
+  const found = findOpenings(query, LESSONS.filter(({ bot }) => bot !== user), book)!;
   return { lessons: found.lessons.map(({ name }) => name), book: found.book.map(({ name }) => name) };
 };
 
@@ -36,6 +36,8 @@ describe('searching for an opening', () => {
     expect(book.every((name) => name.startsWith('Ruy Lopez'))).toBe(true);
     // Past the end of the book: the last opening on the way.
     expect(search('e4 e5 nf3 nc6 bb5 a6 ba4 nf6 a3 h6').book).toEqual(['Ruy Lopez: Morphy Defense']);
+    // The book begins this one with the knight.
+    expect(search('e4 d6 nf3 bg4').book).toEqual(['Zukertort Opening: Wade Defense']);
   });
 
   it('lists nothing twice, and nothing at all for nonsense', () => {
@@ -44,7 +46,7 @@ describe('searching for an opening', () => {
       expect(new Set([...lessons, ...book]).size).toBe(lessons.length + book.length);
     }
     expect(search('qwertyuiop')).toEqual({ lessons: [], book: [] });
-    expect(findOpenings('  ', LESSONS, all)).toBeNull();
+    expect(findOpenings('  ', LESSONS, book)).toBeNull();
   });
 });
 

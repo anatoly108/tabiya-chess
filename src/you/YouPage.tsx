@@ -1,5 +1,5 @@
-import { CirclePlay, Dumbbell, Lightbulb, Minus, Repeat, TrendingDown, TrendingUp } from 'lucide-react';
-import { useMemo, useRef, useState } from 'react';
+import { ArrowRight, CirclePlay, Dumbbell, Lightbulb, Minus, Repeat, TrendingDown, TrendingUp } from 'lucide-react';
+import { useMemo, useRef } from 'react';
 import type { Color } from '../../shared/types.ts';
 import { COLOR_NAME, opposite } from '../chess/core.ts';
 import { LESSONS } from '../data/repertoire.ts';
@@ -8,14 +8,14 @@ import { ChessCom } from '../games/ChessCom.tsx';
 import { FirstGame } from '../games/FirstGame.tsx';
 import { VideoLink } from '../learn/Videos.tsx';
 import { WonPositions } from '../learn/WonPositions.tsx';
+import { keyFor, pageOf } from '../openings/names.ts';
 import { PHONE } from '../phone/here.ts';
-import { leaveGame } from '../play/controller.ts';
 import { bookKey, targetFor } from '../play/openings.ts';
-import { deal, useBook } from '../play/SetupView.tsx';
-import { usePlay } from '../play/store.ts';
+import { practise } from '../play/practise.ts';
+import { useBook } from '../play/SetupView.tsx';
 import type { CauseId } from '../review/slips.ts';
 import { useGames, useLibrary } from '../state/library.ts';
-import { navigate, useChoice } from '../state/router.ts';
+import { useChoice } from '../state/router.ts';
 import { useSettings } from '../state/settings.ts';
 import { Link, dayWithin } from '../ui/bits.tsx';
 import { Say } from '../ui/MoveName.tsx';
@@ -223,12 +223,10 @@ function Trend({ games, now, before }: NonNullable<Cause['trend']>) {
 
 const SIDES: Color[] = ['white', 'black'];
 
+/** All of them, the most frequent first. */
 function Openings({ openings }: { openings: Opening[] }) {
-  const [all, setAll] = useState(false);
-  const FEW = 4;
   const bySide = SIDES.map((side) => ({ side, list: openings.filter((o) => o.side === side) })).filter(({ list }) => list.length);
   if (!bySide.length) return null;
-  const more = bySide.some(({ list }) => list.length > FEW);
   return (
     <section>
       <header className="section-head">
@@ -236,13 +234,13 @@ function Openings({ openings }: { openings: Opening[] }) {
           <h2>Your openings</h2>
           <small>How the games ended, and your chances after ten moves.</small>
         </div>
-        {more && <button className="text-link" onClick={() => setAll(!all)}>{all ? 'Show fewer' : `All ${openings.length}`}</button>}
+        <Link to="/learn/openings" className="button">All openings <ArrowRight aria-hidden /></Link>
       </header>
       <div className="two">
         {bySide.map(({ side, list }) => (
           <div key={side} className="sheet">
             <h3><span className={`disc ${side}`} /> As {COLOR_NAME[side]}</h3>
-            <ul className="own-openings">{(all ? list : list.slice(0, FEW)).map((opening) => <OpeningRow key={opening.name} opening={opening} />)}</ul>
+            <ul className="own-openings">{list.map((opening) => <OwnOpening key={opening.name} opening={opening} />)}</ul>
           </div>
         ))}
       </div>
@@ -250,32 +248,25 @@ function Openings({ openings }: { openings: Opening[] }) {
   );
 }
 
-function OpeningRow({ opening }: { opening: Opening }) {
+function OwnOpening({ opening }: { opening: Opening }) {
   const { name, side, won, drawn, lost, afterTen } = opening;
   const book = useBook();
-  const start = usePlay((s) => s.start);
   const advice = openingAdvice(opening);
   // The lessons in which the user plays this side, or else the plain line from the book.
   const lessons = LESSONS.filter((lesson) => lesson.bot === opposite(side) && lesson.book.some((family) => family.startsWith(name)));
   const keys = lessons.length ? lessons.map(({ id }) => id) : [bookKey(name)];
   const known = targetFor(keys[0]!, book) !== null;
-  const practise = async () => {
-    if (!(await leaveGame())) return;
-    const setup = { ...useSettings.getState().settings.setup, color: side, openings: keys, guide: 'show' as const };
-    start(setup, deal(setup, book).target);
-    navigate('/');
-  };
   return (
     <li>
       <span>
-        <strong>{name}</strong>
+        <strong>{book ? <Link to={pageOf(keyFor(name, side, book.all()), side)}>{name}</Link> : name}</strong>
         <small>
           {[`${won} won`, drawn ? `${drawn} drawn` : '', `${lost} lost`].filter(Boolean).join(', ')}
           {afterTen !== null && `, ${Math.round(afterTen)}% after ten moves`}
         </small>
         {advice && <small className="own-advice">{advice}</small>}
       </span>
-      {known && !PHONE && <button className="button" onClick={() => void practise()}>Practise</button>}
+      {known && !PHONE && <button className="button" onClick={() => void practise(keys, side, book)}>Practise</button>}
     </li>
   );
 }

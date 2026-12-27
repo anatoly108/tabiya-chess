@@ -10,7 +10,8 @@ export type BookData = {
 export type OpeningName = { eco: string; name: string; line: string[] };
 export type BookMove = { uci: string; to: number; lines: number; cp: number };
 
-const belongs = (name: string, family: string) =>
+/** Whether a name means this opening, or a variation of it. */
+export const belongs = (name: string, family: string) =>
   name === family || name.startsWith(family + ':') || name.startsWith(family + ',');
 
 export class Book {
@@ -18,6 +19,7 @@ export class Book {
   private readonly parents: number[][];
   private readonly targets = new Map<string, Map<number, number>>();
   private readonly routes = new Map<string, Map<number, Map<string, number>>>();
+  private distinct: OpeningName[] | null = null;
   private readonly data: BookData;
 
   constructor(data: BookData) {
@@ -65,14 +67,15 @@ export class Book {
   }
 
   /** Every distinct opening name with its shortest line. */
-  all(): OpeningName[] {
+  all(): readonly OpeningName[] {
+    if (this.distinct) return this.distinct;
     const shortest = new Map<string, number>();
     this.data.names.forEach(([, name, line], index) => {
       const known = shortest.get(name);
       if (known === undefined || line.length < this.data.names[known]![2].length)
         shortest.set(name, index);
     });
-    return [...shortest.values()].map((index) => this.opening(index));
+    return (this.distinct = [...shortest.values()].map((index) => this.opening(index)));
   }
 
   /**

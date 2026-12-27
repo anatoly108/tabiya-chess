@@ -500,7 +500,7 @@ test('no page on the phone leads to something that only the Mac can do', async (
   await door(app, false);
   const pages = [
     '/', '/practice/done', '/practice/openings', '/practice/blunder', '/practice/missed-mate', '/practice/fork', '/practice/see/free', '/practice/see/square',
-    '/learn', '/learn/games', '/learn/games/opera', '/learn/moves', '/learn/moves/opera', '/learn/mates', '/learn/endgames', '/learn/endgames/queen', '/learn/videos',
+    '/learn', '/learn/games', '/learn/games/opera', '/learn/moves', '/learn/moves/opera', '/learn/openings', '/learn/openings/caro-kann', '/learn/openings/book:bishops-opening?side=black', '/learn/mates', '/learn/endgames', '/learn/endgames/queen', '/learn/videos',
     '/learn/words', '/games', `/review/${id}`, `/review/${id}?ply=7`, '/you', '/board', '/settings',
     // Not on the phone, so there is something else instead.
     '/play', '/rivals', '/learn/tournaments',
@@ -520,7 +520,7 @@ test('no page on the phone leads to something that only the Mac can do', async (
       wide: document.documentElement.scrollWidth > innerWidth,
     }));
     expect(wide, `${path} is too wide`).toBe(false);
-    for (const link of links) expect(link, path).toMatch(/^(\/$|\/(practice|games|you|board|settings|review\/)|\/learn($|\?|\/(games|moves|mates|endgames|videos|words))|https:\/\/www\.youtube\.com\/)/);
+    for (const link of links) expect(link, path).toMatch(/^(\/$|\/(practice|games|you|board|settings|review\/)|\/learn($|\?|\/(openings|games|moves|mates|endgames|videos|words))|https:\/\/www\.youtube\.com\/)/);
     expect(words, path).not.toMatch(/\b(click|coach|import|rematch|play on)\b/i);
   }
   expect(problems).toEqual([]);

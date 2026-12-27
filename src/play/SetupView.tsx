@@ -1,20 +1,19 @@
-import { ArrowLeft, BookOpen, Check, ChevronRight, Search, Shuffle, Swords } from 'lucide-react';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { ArrowLeft, BookOpen, Check, ChevronRight, Shuffle, Swords } from 'lucide-react';
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { FULL_STRENGTH, MIN_ELO, levelFor } from '../bot/bot.ts';
 import { COLOR_NAME, INITIAL_FEN, opposite, parseSanLine, type Color } from '../chess/core.ts';
-import type { Book, OpeningName } from '../chess/book.ts';
+import type { Book } from '../chess/book.ts';
 import { extend, newLine } from '../chess/game.ts';
-import { lessonById, type Lesson } from '../data/repertoire.ts';
+import { lessonById } from '../data/repertoire.ts';
+import { OpeningList, OpeningRow, OpeningSearch } from '../openings/OpeningList.tsx';
 import { useSettings, type Clock, type Guide, type Setup } from '../state/settings.ts';
 import { MaiaProgress, useMaiaFor } from '../rivals/MaiaProgress.tsx';
 import { useLibrary } from '../state/library.ts';
-import { CleanRuns } from '../practice/CleanRuns.tsx';
 import { opponentsIn } from '../rivals/met.ts';
 import { PieceIcon } from '../ui/Board.tsx';
 import { Link, Segmented, Switch, useKeys } from '../ui/bits.tsx';
 import { LinePreview } from '../ui/LinePreview.tsx';
 import { play } from '../ui/sound.ts';
-import { count } from '../words.ts';
 import { SavedGames } from './SavedGames.tsx';
 import { useSaved } from './saved.ts';
 import { bookKey, findOpenings, lessonsFor, loadBook, openingLabel, targetFor, type Target } from './openings.ts';
@@ -63,10 +62,11 @@ export function SetupView() {
   const played = useSaved((s) => s.games);
   const saved = played.length;
   const unfinished = played.some(({ about }) => !about.end);
-  const [hovered, setHovered] = useState<string | null>(null);
+  /** The opening in the list that was looked at last. It stays on the board, and with every `turn` it is played again. */
+  const [look, setLook] = useState<{ key: string | null; turn: number }>({ key: null, turn: 0 });
 
   const only = setup.openings.length === 1 ? setup.openings[0]! : null;
-  const shown = hovered ?? only ?? (picking ? (setup.openings.at(-1) ?? null) : null);
+  const shown = look.key ?? only ?? (picking ? (setup.openings.at(-1) ?? null) : null);
   const target = useMemo(() => (shown ? targetFor(shown, book) : null), [shown, book]);
   const line = useMemo(() => {
     const moves = target ? parseSanLine(INITIAL_FEN, target.moves) : null;
@@ -95,7 +95,7 @@ export function SetupView() {
   return (
     <div className="stage">
       <section className="table">
-        <LinePreview line={line} orientation={side} label="Opening preview"><span className="done">The board is set.</span></LinePreview>
+        <LinePreview line={line} turn={look.turn} orientation={side} label="Opening preview"><span className="done">The board is set.</span></LinePreview>
       </section>
       <aside className="panel">
         {browsing ? (
@@ -107,7 +107,7 @@ export function SetupView() {
             <div className="panel-scroll"><SavedGames /></div>
           </>
         ) : picking ? (
-          <OpeningPicker setup={setup} book={book} onHover={setHovered} onDone={() => { setPicking(false); setHovered(null); }} />
+          <OpeningPicker setup={setup} book={book} shown={shown} onLook={(key) => setLook({ key, turn: look.turn + 1 })} onDone={() => { setPicking(false); setLook({ ...look, key: null }); }} />
         ) : (
           <>
             <div className="panel-scroll setup">
@@ -275,61 +275,37 @@ export function TimeChoice() {
   );
 }
 
-function Known({ id }: { id: string }) {
-  const progress = useSettings((s) => s.openings[id]);
-  return progress && <CleanRuns clean={progress.clean} />;
-}
-
 function OpeningPicker({
   setup,
   book,
-  onHover,
+  shown,
+  onLook,
   onDone,
 }: {
   setup: Setup;
   book: Book | null;
-  onHover: (key: string | null) => void;
+  /** The one on the board. */
+  shown: string | null;
+  onLook: (key: string) => void;
   onDone: () => void;
 }) {
   const { changeSetup } = useSettings();
   const [query, setQuery] = useState('');
-  const all = useMemo<OpeningName[]>(() => book?.all() ?? [], [book]);
   const lessons = setup.color === 'random' ? [...lessonsFor('black'), ...lessonsFor('white')] : lessonsFor(opposite(setup.color));
-  const search = findOpenings(query, lessons, all);
-  const visible: readonly Lesson[] = search?.lessons ?? lessons;
-  const groups = [...new Set(visible.map((l) => l.group))];
-  const found = search?.book ?? [];
+  const found = findOpenings(query, lessons, book);
 
-  const toggle = (key: string) =>
+  const toggle = (key: string) => {
+    onLook(key);
     changeSetup({
       openings: setup.openings.includes(key) ? setup.openings.filter((k) => k !== key) : [...setup.openings, key],
     });
-  const row = (key: string, name: string, detail: string, extra?: React.ReactNode) => {
-    const on = setup.openings.includes(key);
-    return (
-      <li key={key}>
-        <button
-          className={`opening${on ? ' on' : ''}`}
-          aria-pressed={on}
-          onClick={() => toggle(key)}
-          onPointerEnter={() => onHover(key)}
-          onPointerLeave={() => onHover(null)}
-          onFocus={() => onHover(key)}
-          onBlur={() => onHover(null)}
-        >
-          <span className="tick" aria-hidden>{on && <Check />}</span>
-          <span>
-            <strong>{name}</strong>
-            <small>{detail}</small>
-          </span>
-          {extra}
-        </button>
-      </li>
-    );
   };
+  const row = (key: string, name: string, about: string, end?: ReactNode) => (
+    <OpeningRow key={key} name={name} about={about} end={end} on={key === shown} ticked={setup.openings.includes(key)} onLook={() => onLook(key)} onChoose={() => toggle(key)} />
+  );
   const use = useRef<HTMLButtonElement>(null);
   useKeys((event) => event.key === 'Escape' && onDone());
-  const picked = setup.openings.filter((key) => !lessonById(key) && !found.some((o) => bookKey(o.name) === key));
+  const picked = setup.openings.filter((key) => !lessonById(key) && !found?.book.some((o) => bookKey(o.name) === key));
 
   return (
     <>
@@ -337,67 +313,36 @@ function OpeningPicker({
         <button className="icon-button" aria-label="Back" onClick={onDone}><ArrowLeft /></button>
         <h1>Openings</h1>
       </header>
-      <label className="search">
-        <Search aria-hidden />
-        <input
-          type="search"
-          autoFocus
-          value={query}
-          onChange={(event) => setQuery(event.target.value)}
-          onKeyDown={(event) => {
-            // With something in the field, the browser clears it first.
-            if (event.key === 'Escape' && !query) return onDone();
-            const first = event.key === 'Enter' && search && (visible[0]?.id ?? (found[0] && bookKey(found[0].name)));
-            if (!first) return;
-            // The first one found is chosen, and the next press goes on with it.
-            if (!setup.openings.includes(first)) toggle(first);
-            use.current?.focus();
-          }}
-          placeholder="A name, or moves such as e4 e5 Nf3"
-          aria-label="Search openings"
-        />
-      </label>
-      <div className="panel-scroll openings">
-        {!search && (
-          <button className={`opening any${setup.openings.length ? '' : ' on'}`} onClick={() => changeSetup({ openings: [] })}>
+      <OpeningSearch
+        query={query}
+        onQuery={setQuery}
+        autoFocus
+        onKeyDown={(event) => {
+          // With something in the field, the browser clears it first.
+          if (event.key === 'Escape' && !query) return onDone();
+          const first = event.key === 'Enter' && found && (found.lessons[0]?.id ?? (found.book[0] && bookKey(found.book[0].name)));
+          if (!first) return;
+          // The first one found is chosen, and the next press goes on with it.
+          if (!setup.openings.includes(first)) toggle(first);
+          use.current?.focus();
+        }}
+      />
+      {/* Another list begins at its top. */}
+      <div className="panel-scroll openings" key={query}>
+        {!found && (
+          <button className="opening" aria-pressed={!setup.openings.length} onClick={() => changeSetup({ openings: [] })}>
             <span className="tick" aria-hidden>{!setup.openings.length && <Check />}</span>
-            <span><strong>Any opening</strong><small>The bot decides</small></span>
+            <span className="opening-about"><strong>Any opening</strong><small>The bot decides</small></span>
           </button>
         )}
-        {groups.map((group) => (
-          <section key={group}>
-            <h2>{group}</h2>
-            <ul>
-              {visible.filter((l) => l.group === group).map((lesson) =>
-                row(
-                  lesson.id,
-                  lesson.name,
-                  lesson.about,
-                  <span className="opening-side">
-                    {lesson.common === 3 && <em>Common</em>}
-                    <Known id={lesson.id} />
-                  </span>,
-                ),
-              )}
-            </ul>
-          </section>
-        ))}
-        {picked.length > 0 && (
-          <section>
-            <h2>Also chosen</h2>
-            <ul>{picked.map((key) => row(key, openingLabel(key), 'From the full opening book'))}</ul>
-          </section>
-        )}
-        {search && (found.length > 0 || !visible.length) && (
-          <section>
-            <h2>Full opening book</h2>
-            {found.length ? (
-              <ul>{found.map((o) => row(bookKey(o.name), o.name, `${count(Math.ceil(o.line.length / 2), 'move')} long`))}</ul>
-            ) : (
-              <p className="hint">{book ? 'Nothing by that name. Try a shorter word, such as “gambit”, or the first moves.' : 'Loading the book…'}</p>
-            )}
-          </section>
-        )}
+        <OpeningList lessons={lessons} found={found} ready={book !== null} row={row}>
+          {picked.length > 0 && (
+            <section>
+              <h2>Also chosen</h2>
+              <ul>{picked.map((key) => row(key, openingLabel(key), 'From the full opening book'))}</ul>
+            </section>
+          )}
+        </OpeningList>
       </div>
       <div className="panel-foot">
         <button ref={use} className="button primary big" onClick={onDone}>

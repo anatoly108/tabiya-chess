@@ -50,6 +50,11 @@ games from chess.com, tournaments and videos need it.
   learned from millions of games by people. *Play on* in a review does the same from any position.
 - **The opening of each game.** Every review names it in full and says how to play against it: the
   ideas of both sides, the best answer where it began, and the coach for everything else.
+- **All openings.** Learn, *Openings*. First every opening from your own games, with White and with
+  Black, the most frequent on top; then those with a lesson, and a book with three thousand names.
+  Search for a name, or type the first moves. Point at an opening, or tap it on a phone: it plays
+  itself once and stands where it ends, until you point at it again or press *Replay*. Its page has a
+  reason for every move, the ideas of both sides, what it branches into and your games with it.
 - **Review.** Open any of your games, paste a PGN anywhere in the app (Cmd+V), or drop files.
   Stockfish finds missed checkmates, blunders and missed chances. You get to find the better move
   before you see it. At the end stand the pictures to take with you and the one question that would
@@ -61,9 +66,10 @@ games from chess.com, tournaments and videos need it.
   the verdicts from Stockfish, which looks further than in a review and as far as you like.
 - **Your chess.** What your own games say about you: which kind of mistake costs you the most, with
   the moments to look at and the question to ask before a move; whether it gets better; what players
-  of the next level do differently; when in a game it goes wrong, and whether that is haste. Then
-  practise exactly that, or turn the board round and find what they could have done to you. *Ask the
-  coach* knows all of it and makes a plan, with exercises to open and the moments it speaks of.
+  of the next level do differently; when in a game it goes wrong, and whether that is haste; and how
+  you come out of each opening. Then practise exactly that, or turn the board round and find what they
+  could have done to you. *Ask the coach* knows all of it and makes a plan, with exercises to open and
+  the moments it speaks of.
 - **Practice.** Those moments come back as exercises, spaced out as you get them right, next to
   990 puzzles on eleven basic patterns. Any move that forces checkmate counts, and you are told
   when there is a quicker one. Choose how long the checkmates may be (3 moves to start with).
@@ -96,10 +102,10 @@ games from chess.com, tournaments and videos need it.
   with GPT-6.2 Sol at high effort where the account has it; change both in Settings. Stockfish
   works out the facts, the model explains them.
 
-- **On your iPhone.** Blunders, checkmates, patterns, openings by heart, *See the board*, the
-  lessons and your reviewed games, on the way and without the internet. The phone has its own copy
-  of everything and a small Stockfish; whenever you open the app at home, what you did comes back
-  here, and what is new goes there. See below.
+- **On your iPhone.** Blunders, checkmates, patterns, all openings and openings by heart, *See the
+  board*, the lessons and your reviewed games, on the way and without the internet. The phone has its
+  own copy of everything and a small Stockfish; whenever you open the app at home, what you did comes
+  back here, and what is new goes there. See below.
 
 PGN export (copy or file) is on every game. Parallel games are saved in it as variations.
 
@@ -167,6 +173,7 @@ npm run test:e2e    # plays in Chrome with a temporary data folder
 | `src/look/` | Ways to look at a position |
 | `src/rivals/` | Studying an opponent, and the rematch |
 | `src/you/` | What the user's own games have in common |
+| `src/openings/` | All openings: the list, the search and a page about each |
 | `src/learn/` | Famous games, checkmates, endgames, tournaments, chess words |
 | `src/data/` | Opening lessons, opening book, puzzles, famous games, checkmates, big tournaments, chess words |
 | `src/play/`, `src/board/`, `src/review/`, `src/practice/`, `src/games/`, `src/coach/`, `src/settings/` | Screens (React) |

@@ -49,6 +49,7 @@ export function OpeningCard({ opening, line, review, onAsk, onPlay }: { opening:
         {!PHONE && <button className={`button${lesson ? '' : ' primary'}`} onClick={onAsk}><MessageCircleQuestion aria-hidden /> Ask the coach</button>}
         {lesson && <Link to={`/practice/openings/${lesson.id}`} className="button"><GraduationCap aria-hidden /> Learn it by heart</Link>}
         {!PHONE && <button className="button" onClick={onPlay}><Swords aria-hidden /> Play it from here</button>}
+        <Link to={opening.page} className="button"><BookOpen aria-hidden /> More about it</Link>
       </div>
     </div>
   );

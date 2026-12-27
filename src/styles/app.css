@@ -348,23 +348,44 @@ input[type='range']::-moz-range-thumb { width: 0.9rem; height: 0.9rem; border-ra
 .level { display: flex; align-items: baseline; justify-content: space-between; gap: 1rem; }
 .level strong { font-size: 1.35rem; font-weight: 700; font-stretch: 118%; }
 .level span { color: var(--muted); }
-.preview { width: round(down, min(100cqw, 100cqh - 6.25rem), 8px); display: grid; gap: 0.5rem; padding-top: 3.1rem; }
-.preview-line { min-height: 2.6rem; align-content: center; color: var(--muted); display: flex; flex-wrap: wrap; gap: 0 0.5rem; font-weight: 560; }
-.preview-line span { opacity: 0.45; transition: opacity 0.2s; }
-.preview-line span.done { opacity: 1; color: var(--ink); }
+/* A line that plays itself, with its name above the board, and its moves and the buttons under it. */
+.preview {
+  --side: round(down, min(100cqw, 100cqh - 6.25rem), 8px);
+  width: var(--side); display: grid; gap: 0.5rem 1rem;
+  grid-template: 'title title' 2.6rem 'board board' auto 'line buttons' auto / minmax(0, 1fr) auto;
+}
+.preview > .board { grid-area: board; }
+.preview-title { grid-area: title; align-self: center; font-size: 1.15rem; font-weight: 660; font-stretch: 108%; line-height: 1.15; text-wrap: balance; }
+.preview > .preview-line { grid-area: line; max-height: 3.3rem; overflow: auto; scrollbar-width: none; }
+.preview-buttons { grid-area: buttons; display: flex; gap: 0.35rem; align-self: start; padding-top: 0.15rem; }
+.preview-line { min-height: 2.6rem; align-content: safe center; color: var(--muted); display: flex; flex-wrap: wrap; gap: 0 0.5rem; font-weight: 560; }
+.preview-line :is(span, button) { opacity: 0.45; transition: opacity 0.2s; }
+.preview-line :is(span, button).done { opacity: 1; color: var(--ink); }
 .preview-line i { font-style: normal; color: var(--muted); margin-right: 0.2rem; font-weight: 450; }
+.preview-line:has(button) { gap: 0; }
+.preview-line button { flex: none; padding: 0.1rem 0.3rem; border-radius: 0.3rem; font-weight: inherit; }
+.preview-line button:is(:hover, [aria-current]) { opacity: 1; background: var(--wood-wash); }
 
 .panel > .search { margin: 0 1.15rem 0.25rem; }
 .openings { gap: 1.25rem; padding-top: 0.75rem; }
 .openings section { display: grid; gap: 0.35rem; }
-.openings h2 { font-size: 0.875rem; color: var(--muted); font-stretch: 100%; padding-left: 0.5rem; }
-.opening { display: grid; grid-template-columns: 1.25rem minmax(0, 1fr) auto; gap: 0.7rem; align-items: start; width: 100%; padding: 0.55rem 0.5rem; border-radius: 0.5rem; }
-.opening > span:nth-child(2) { display: grid; }
+.openings h2 { font-size: 0.875rem; color: var(--muted); font-stretch: 100%; }
+.openings header { line-height: 1.35; }
+.openings :is(ul:not(.parts):has(> li > .opening-row), .reasons), .openings > .opening, .rival-openings { margin-inline: -0.5rem; }
+.opening { display: flex; gap: 0.7rem; align-items: start; width: 100%; padding: 0.55rem 0.5rem; border-radius: 0.5rem; }
+.opening-about { flex: 1; min-width: 0; display: grid; }
 .opening strong { font-weight: 600; }
-.opening:hover { background: var(--wood-wash); }
+.opening:hover, .opening-row.on { background: var(--wood-wash); }
+.opening-row { border-radius: 0.5rem; }
+.opening-row.on { box-shadow: inset 0 0 0 1px var(--wood); }
+.opening-row.on .opening { background: none; }
+.opening-row > .row { padding: 0 0.5rem 0.55rem; }
+/* The variations of the one above them. */
+.parts { margin: 0 0 0.35rem 0.9rem; padding-left: 0.3rem; border-left: 1px solid var(--line); }
+.parts .opening { padding-block: 0.35rem; }
 .tick { width: 1.2rem; height: 1.2rem; margin-top: 0.1rem; border-radius: 0.35rem; box-shadow: inset 0 0 0 1.5px var(--line); display: grid; place-items: center; font-size: 0.75rem; }
-.opening.on .tick { background: var(--wood); color: var(--on-wood); box-shadow: none; }
-.opening-side { display: grid; justify-items: end; gap: 0.35rem; }
+.opening[aria-pressed='true'] .tick { background: var(--wood); color: var(--on-wood); box-shadow: none; }
+.opening-side { flex: none; display: grid; justify-items: end; gap: 0.35rem; }
 .opening-side em { font-style: normal; font-size: 0.75rem; color: var(--wood); font-weight: 600; }
 .pips { display: flex; gap: 0.2rem; }
 .pips i { width: 0.45rem; height: 0.45rem; border-radius: 50%; box-shadow: inset 0 0 0 1.5px var(--muted); }
@@ -413,10 +434,6 @@ input[type='range']::-moz-range-thumb { width: 0.9rem; height: 0.9rem; border-ra
 .traits p { color: var(--muted); font-size: 0.875rem; }
 .tips { display: grid; gap: 0.5rem; }
 .tips li { padding: 0.65rem 0.85rem; border-radius: var(--radius); background: var(--raised); font-size: 0.875rem; }
-.rival-openings { margin-inline: -0.5rem; }
-.rival-openings .opening { grid-template-columns: minmax(0, 1fr) auto; }
-.rival-openings .opening > span:first-child { display: grid; }
-.rival-openings .opening.on { background: var(--wood-wash); }
 .rival-openings .opening-side { gap: 0.1rem; white-space: nowrap; }
 .rival-start { display: grid; gap: 0.6rem; }
 .sides.small label { grid-template-columns: auto auto; justify-content: center; align-items: center; gap: 0.45rem; padding: 0.35rem 0.5rem; }
@@ -752,6 +769,8 @@ input[type='range']::-moz-range-thumb { width: 0.9rem; height: 0.9rem; border-ra
 .own-openings { display: grid; }
 .own-openings li { display: flex; align-items: center; justify-content: space-between; gap: 1rem; padding: 0.65rem 0; border-top: 1px solid color-mix(in oklab, var(--line) 60%, transparent); }
 .own-openings li > span { display: grid; }
+.own-openings a { text-decoration-color: color-mix(in oklab, var(--muted) 50%, transparent); text-underline-offset: 0.22em; }
+.own-openings a:hover { text-decoration-color: currentColor; }
 .own-advice { color: var(--ink); margin-top: 0.15rem; }
 .sheet h3 .disc { vertical-align: -0.08em; margin-right: 0.35rem; }
 
@@ -870,6 +889,23 @@ a.deck:hover { box-shadow: inset 0 0 0 1px var(--wood); }
 .tile small.line-known { display: flex; align-items: center; gap: 0.5rem; min-height: 0; color: var(--muted); }
 .tile .line-known .pips { margin: 0; }
 .tile small.line-met { min-height: 0; color: var(--wood); font-weight: 600; }
+/* All openings, next to a board that plays the one being looked at. */
+.browse-search { display: flex; align-items: center; gap: 0.9rem; margin: 0 1.15rem; }
+.browse-search .search { flex: 1; min-width: 0; }
+.browse .panel > .segmented { margin: 0.6rem 1.15rem 0.2rem; }
+.browse .segmented .disc { vertical-align: -0.08em; margin-right: 0.35rem; }
+.browse .panel-foot { padding-bottom: 0.9rem; }
+.browse .panel-foot .button { padding-inline: 0.7rem; }
+.browse .lesson-about { margin-top: 0.6rem; }
+.browse .game-row { background: var(--raised); }
+.reasons { display: grid; gap: 0.1rem; }
+.reasons button { display: grid; grid-template-columns: 4.1rem minmax(0, 1fr); gap: 0.5rem; width: 100%; padding: 0.35rem 0.5rem; border-radius: 0.5rem; line-height: 1.4; }
+.reasons button:is(:hover, [aria-current]) { background: var(--wood-wash); }
+.reasons button[aria-current] { box-shadow: inset 0 0 0 1px var(--wood); }
+.reasons b { font-weight: 640; }
+.reasons i { font-style: normal; font-weight: 450; color: var(--muted); margin-right: 0.2rem; }
+.reasons span { color: var(--muted); }
+.reasons [aria-current] span { color: var(--ink); }
 .so-far { display: flex; flex-wrap: wrap; gap: 0.1rem 0.45rem; color: var(--muted); }
 .so-far i { font-style: normal; margin-right: 0.25rem; }
 /* What went wrong comes first, and what was better on the next line. */
@@ -965,6 +1001,23 @@ a.deck:hover { box-shadow: inset 0 0 0 1px var(--wood); }
   .accuracy { min-width: 0; }
 }
 
+/* ---- Phones, upright or on their side ---------------------------------------------------------------------------- */
+/* What there is to press stands beside the board, and the moves are a single row under it. */
+@media (max-width: 40rem), (max-height: 30rem) and (min-width: 40rem) and (max-width: 60rem) {
+  .preview { --side: round(down, min(100cqw - 4.25rem, 100cqh - 4.5rem), 8px); width: calc(var(--side) + 4.25rem); gap: 0; grid-template: 'board buttons' auto 'title title' auto 'line line' auto / var(--side) minmax(0, 1fr); }
+  .preview-title { padding: 0.4rem 1rem 0; font-size: 1rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .preview > .preview-line { flex-wrap: nowrap; min-height: 2.4rem; padding-inline: 0.7rem; align-items: center; white-space: nowrap; }
+  .preview-line button { padding: 0.45rem 0.35rem; }
+  .preview-buttons { flex-direction: column; align-items: center; justify-content: center; align-self: stretch; padding: 0; }
+  .preview-buttons .button { flex-direction: column; gap: 0.15rem; width: 3.4rem; min-height: 3.1rem; padding: 0.25rem; font-size: 0.75rem; }
+  .preview-buttons svg.lucide { width: 1.25rem; height: 1.25rem; }
+  /* The name of the page says it already. */
+  .browse.same .preview-title { display: none; }
+  .browse h1 { font-size: 1.1rem; }
+  .browse .panel-foot { order: 1; position: static; z-index: auto; border: 0; background: none; padding-block: 0.6rem 0; }
+  .browse .panel-scroll { order: 2; }
+}
+
 /* ---- Phones ------------------------------------------------------------------------------------------------------ */
 @media (max-width: 40rem) {
   .stage { display: block; height: auto; padding: 0; }
@@ -975,8 +1028,22 @@ a.deck:hover { box-shadow: inset 0 0 0 1px var(--wood); }
   .with-bar > .eval-bar { height: 0.4rem; border-radius: 0; }
   .eval-bar i, .eval-bar.black i { inset: 0 auto 0 0; height: 100% !important; width: var(--white); }
   .eval-bar b { display: none; }
-  .preview { width: round(down, min(100cqw, 68dvh), 8px); padding-top: 0; }
-  .preview-line { padding: 0 1rem; }
+  .stage { --line-board: round(down, min(100vw - 4.75rem, 40dvh), 8px); }
+  .preview { --side: var(--line-board); width: 100%; padding-left: 0.5rem; }
+  /* The board stays where it is, and the list of openings goes by under it. */
+  .browse { display: flex; flex-flow: row wrap; align-content: start; }
+  .browse > .panel { display: contents; }
+  .browse .table { order: 1; flex: 0 0 100%; position: sticky; top: env(safe-area-inset-top); z-index: 10; background: var(--bg); border-bottom: 1px solid var(--line); }
+  .browse .panel > .segmented { order: 2; flex: 0 0 calc(100% - 1.5rem); margin: 0.6rem 0.75rem 0; }
+  .browse :is(.panel-foot, .panel-scroll) { flex: 0 0 100%; min-width: 0; }
+  .browse .panel-head { flex: 0 0 100%; padding: 0.35rem; }
+  .browse.all .panel-head { flex: none; }
+  .browse.all h1 { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  .browse-search { flex: 1 1 0; min-width: 0; margin: 0 0.75rem 0 0; }
+  .browse-search .search, .browse .game-row { background: var(--panel); }
+  .browse :is(.opening-row, .reasons li) { scroll-margin-top: calc(var(--line-board) + 5.25rem); }
+  /* The keyboard takes half of the screen. What is left is for what was found. */
+  .searching .table { display: none; }
   .player { padding: 0 0.75rem; min-height: 2.5rem; }
   /* The copy cannot peek out from behind a board that fills the screen. */
   .parallel .board::before { display: none; }

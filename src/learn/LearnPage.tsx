@@ -1,5 +1,7 @@
 import { ArrowRight } from 'lucide-react';
 import type { ReactNode } from 'react';
+import { OpeningsPage } from '../openings/OpeningsPage.tsx';
+import { MetOpenings } from '../openings/OpeningTile.tsx';
 import { PHONE } from '../phone/here.ts';
 import { useSettings } from '../state/settings.ts';
 import { Link } from '../ui/bits.tsx';
@@ -20,6 +22,8 @@ export function LearnPage({ section, item }: { section: string | null; item: str
   switch (section) {
     case 'games':
       return item ? <ClassicPage key={item} id={item} /> : <ClassicsPage />;
+    case 'openings':
+      return <OpeningsPage item={item} />;
     case 'moves':
       return item ? <BeautifulMove key={item} id={item} /> : <BeautifulPage />;
     case 'mates':
@@ -50,6 +54,9 @@ function Hub() {
         <h1>Learn</h1>
       </header>
       <BeautifulLink />
+      <Part title="Openings" about="How they go, what they are after, and which ones come up in your own games." to="/learn/openings" all="All openings">
+        <MetOpenings />
+      </Part>
       <Part title="Famous games" about="Watch them, or find the winner’s moves yourself." to="/learn/games" all={`All ${classics?.length ?? ''}`}>
         <div className="tiles first-row">
           {(fresh.length ? fresh : (classics ?? [])).slice(0, 6).map((classic) => <ClassicTile key={classic.id} classic={classic} />)}

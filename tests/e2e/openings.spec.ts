@@ -29,8 +29,10 @@ test('learns a line, slips once, and has it by heart in the end', async ({ page,
   await known(app, {});
   await page.goto('/practice/openings');
   await expect(page.getByRole('heading', { name: 'Worth learning next' })).toBeVisible();
-  await page.getByRole('button', { name: 'Show them' }).click();
-  await page.locator('.lines-of', { hasText: 'You play Black' }).last().getByRole('link', { name: 'Slav Defense' }).click();
+  await page.getByRole('link', { name: 'All openings' }).click();
+  await page.getByRole('radio', { name: 'You play Black' }).check({ force: true });
+  await page.getByRole('button', { name: 'Slav Defense' }).first().click();
+  await page.getByRole('link', { name: 'Learn it by heart' }).click();
 
   // First with an arrow and a reason for every move.
   await expect(card(page)).toContainText('Your idea');
