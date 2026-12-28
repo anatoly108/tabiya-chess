@@ -7,8 +7,8 @@ import { Database } from './db.ts';
 import { AFRESH, TAKEN, cacheFor, dist, engineFile, fileWithin, isPage, pathOf, root, sendFile } from './files.ts';
 import { dataDirectory } from './paths.ts';
 import { PhoneAccess } from './phone/access.ts';
+import { address, port } from './running.ts';
 
-const port = Number(process.env['PORT'] ?? 4640);
 const dev = process.argv.includes('--dev');
 
 const db = new Database(join(dataDirectory(), 'tabiya.db'));
@@ -62,15 +62,14 @@ if (dev) {
 }
 
 server.on('error', (error: NodeJS.ErrnoException) => {
-  if (error.code === 'EADDRINUSE') {
-    console.error(`Tabiya seems to be running already at http://127.0.0.1:${port}`);
-    process.exit(TAKEN);
-  }
-  throw error;
+  if (error.code !== 'EADDRINUSE') throw error;
+  // Whoever starts it finds out by whom.
+  if (!process.connected) console.error(`Port ${port} is in use.`);
+  process.exit(TAKEN);
 });
 // Loopback only: this server holds the user's ChatGPT session. A phone comes in at a door of its own.
 server.listen(port, '127.0.0.1', () => {
-  console.log(`\n  Tabiya is ready at http://127.0.0.1:${port}\n`);
+  console.log(`\n  Tabiya is ready at ${address}\n`);
   process.send?.('ready');
   void phone.resume();
 });

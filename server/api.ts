@@ -11,6 +11,7 @@ import { activeModel, chooseModel, disconnect, models, status } from './chatgpt/
 import { gamesOf, gamesWith, monthsOf } from './chesscom.ts';
 import type { Database } from './db.ts';
 import { maia } from './engines.ts';
+import { root } from './files.ts';
 import { findTournaments, roundPgn, tournament, tournaments } from './lichess.ts';
 import { isKept, keep } from './login.ts';
 import type { PhoneAccess } from './phone/access.ts';
@@ -229,7 +230,7 @@ export function createApi(db: Database, port: number, phone?: PhoneAccess, afres
 
   // ---- The server itself ---------------------------------------------------------------------
   // It can run for weeks. When its files are newer than itself, `npm start` asks it to begin again.
-  const about = () => ({ since: Math.floor(performance.timeOrigin), kept: isKept() });
+  const about = () => ({ since: Math.floor(performance.timeOrigin), kept: isKept(), folder: root });
   api.get('/api/server', (c) => c.json(about()));
   api.put('/api/server', async (c) => {
     const { kept } = z.object({ kept: z.boolean() }).parse(await c.req.json());

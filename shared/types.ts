@@ -133,8 +133,8 @@ export type DoneExercise = {
   outcome: Outcome;
 };
 
-/** The server itself: when it was started, and whether macOS keeps it running. Null when it cannot. */
-export type ServerStatus = { since: number; kept: boolean | null };
+/** The server itself: when it was started, from which folder, and whether macOS keeps it running. Null when it cannot. */
+export type ServerStatus = { since: number; kept: boolean | null; folder: string };
 
 /** A phone with its own copy of the exercises. */
 export type ConnectedPhone = { id: number; name: string; since: number; /** When it last brought its results. */ synced: number | null };
