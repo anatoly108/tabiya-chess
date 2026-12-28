@@ -16,6 +16,7 @@ import { homeAddress, isNear } from '../server/phone/network.ts';
 import { Pairing, plain } from '../server/phone/pairing.ts';
 import { createPhoneApi, waitingFor } from '../server/phone/site.ts';
 import { startPage } from '../server/phone/start.ts';
+import { freePort } from './ports.ts';
 
 const HOUR = 3_600_000;
 const DAY = 24 * HOUR;
@@ -429,13 +430,6 @@ describe('the door for phones', () => {
   let phone: PhoneAccess;
   let port: number;
   const before = process.env['TABIYA_DATA_DIR'];
-  const free = () =>
-    new Promise<number>((resolve) => {
-      const probe = createPlain().listen(0, '127.0.0.1', () => {
-        const { port } = probe.address() as AddressInfo;
-        probe.close(() => resolve(port));
-      });
-    });
   /** The first line of the answer to a request that no browser would make. */
   const raw = (to: number, line: string) =>
     new Promise<string>((resolve, reject) => {
@@ -448,7 +442,7 @@ describe('the door for phones', () => {
     // With a folder of its own it never touches what starts at the login.
     process.env['TABIYA_DATA_DIR'] = directory;
     db = new Database(':memory:');
-    port = (await free()) - 1;
+    port = await freePort();
     phone = new PhoneAccess(db, port, 'localhost');
   });
   afterEach(async () => {

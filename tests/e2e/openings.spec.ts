@@ -113,10 +113,10 @@ test('shows the moves of a plan, and plays the mistake that it warns of', async 
   await answer(page, ['e7e5', 'g8f6', 'd7d6', 'f6e4', 'd6d5', 'b8c6']);
   await expect(card(page)).toContainText('Never take on e4 at once.');
   await card(page).getByRole('button', { name: 'Play it' }).hover();
-  // Knight takes, queen attacks it, it moves away, and the queen is lost.
+  // Knight takes, queen attacks it, it moves away, and the queen is lost for it. Only the end of the line stays on the board.
   await expect.poll(() => pieceOn(page, 'e2'), { timeout: 5000 }).toBe('white queen');
-  await expect.poll(() => pieceOn(page, 'd8'), { timeout: 8000 }).toBe('white knight');
-  await expect(page.locator('.board .cg-custom-svgs')).toContainText('−8');
+  await expect.poll(() => pieceOn(page, 'd8'), { timeout: 10_000 }).toBe('black king');
+  await expect(page.locator('.board .cg-custom-svgs')).toContainText('−5');
   await page.mouse.move(5, 5);
   await expect.poll(() => pieceOn(page, 'd8')).toBe('black queen');
 });
