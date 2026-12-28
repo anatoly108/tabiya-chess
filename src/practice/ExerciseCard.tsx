@@ -79,7 +79,7 @@ export function ExerciseCard({
           </>
         ) : (
           <>
-            <h3>{alternative ? (left === null ? 'That works too.' : `That forces checkmate too, in ${moves(left + 1)}.`) : by ? `Yes, that is what ${by} played.` : state.clean ? 'Yes, that is it.' : 'Found it.'}</h3>
+            <h3>{alternative ? (left === null ? 'That works too.' : `That forces checkmate too, in ${moves(left + 1)}.`) : by ? `Yes, that is what ${by} played.` : state.outcome === 'clean' ? 'Yes, that is it.' : state.outcome === 'helped' ? 'Found it.' : 'That is the move.'}</h3>
             <div>
               {alternative
                 ? <>{by ? `${by} played` : left !== null ? 'The quickest way is' : exercise.rule === 'line' ? 'The idea here was' : 'Stockfish slightly prefers'} <MoveName move={first} />. {what}</>

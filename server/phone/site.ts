@@ -101,7 +101,7 @@ const change = z.discriminatedUnion('type', [
     key: z.enum(PROGRESS),
     entries: z.record(text, z.object({ last: time.optional(), clean: z.number().optional(), runs: z.number().optional(), right: z.number().optional(), of: z.number().optional(), streak: z.number().optional(), solved: z.array(text).max(2000).optional(), tries: z.number().optional() }).nullable()),
   }),
-  z.object({ ...base, type: z.literal('settings'), values: z.object({ mateLimit: z.number().int().min(1).max(5).optional() }) }),
+  z.object({ ...base, type: z.literal('settings'), values: z.object({ mateLimit: z.number().int().min(1).max(5).optional(), hardcore: z.boolean().optional() }) }),
   z.object({ ...base, type: z.literal('today'), today: day }),
 ]);
 const syncRequest = z.object({

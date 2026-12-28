@@ -60,6 +60,12 @@ describe('the rules both sides count with', () => {
     // One was skipped here and done there, and the other way round.
     const both = further(ten(3, [true, null, false], { ended: ['x', null, 'z'] }), ten(2, [null, true], { ended: [null, 'y'] }));
     expect(both).toMatchObject({ index: 3, results: [true, true, false], ended: ['x', 'y', 'z'] });
+    // What was missed on one of them was found on the other, with the way it was found.
+    const found = ten(2, [true, true], { ended: ['x', 'found'] });
+    const missed = ten(3, [true, false, true], { ended: ['x', 'missed', 'z'] });
+    expect(further(found, missed)).toMatchObject({ index: 3, results: [true, true, true], ended: ['x', 'found', 'z'] });
+    expect(further(missed, { ...found, index: 3 })).toMatchObject({ results: [true, true, true], ended: ['x', 'found', 'z'] });
+    expect(further(missed, further(found, missed))).toEqual(further(found, missed));
     // Whoever has gone back to one that is done stays there.
     expect(further(ten(3, [true, true, true]), ten(0, [true, true, true]))?.index).toBe(0);
     expect(further(ten(3, [null, null, null]), ten(0, [null, null, null]))?.index).toBe(0);
@@ -159,7 +165,7 @@ describe('what went across', () => {
         { type: 'progress', key: 'patterns', entries: { fork: {} }, at },
         { type: 'progress', key: 'openings', entries: { italian: {} }, at },
         { type: 'progress', key: 'openings', entries: { italian: {} }, at },
-        { type: 'settings', values: { mateLimit: 2 }, at },
+        { type: 'settings', values: { mateLimit: 2, hardcore: true }, at },
       ]),
     ).toEqual([
       { what: 'done', n: 2, which: ['blunder|b', 'fork|1'] },
@@ -273,14 +279,14 @@ describe('a phone and the Mac', () => {
       { type: 'done', key: 'missed-mate|fen 4', card, outcome: 'clean', at },
       { type: 'done', key: 'missed-mate|fen 4', card, outcome: 'helped', at: at + 5 },
       { type: 'progress', key: 'patterns', entries: { fork: { solved: ['x1'], tries: 1 } }, at },
-      { type: 'settings', values: { mateLimit: 2 }, at },
+      { type: 'settings', values: { mateLimit: 2, hardcore: true }, at },
     ]);
     const { applied } = await sync(key, changes);
     expect(applied).toBe(5);
     expect((await sync(key, changes)).applied).toBe(5);
     expect(db.listMistakes().map(({ fen, box, dueAt }) => [fen, box, dueAt])).toEqual([['fen 6', 0, 0], ['fen 4', 1, at + 4 * HOUR]]);
     expect(db.listDone()).toEqual([{ key: 'missed-mate|fen 4', card, times: 2, at: at + 5, outcome: 'helped' }]);
-    expect(db.readMemory()).toMatchObject({ patterns: { fork: { solved: ['x1'], tries: 1 } }, settings: { mateLimit: 2 } });
+    expect(db.readMemory()).toMatchObject({ patterns: { fork: { solved: ['x1'], tries: 1 } }, settings: { mateLimit: 2, hardcore: true } });
 
     // The rest follows, together with one that was sent before.
     const next = await sync(key, [...changes.slice(4), ...number([{ type: 'done', key: 'fork|x1', card: { from: 'pattern' }, outcome: 'clean', at }], 6)]);
@@ -331,11 +337,12 @@ describe('a phone and the Mac', () => {
       { n: 2, at: 1, type: 'settings', values: { mateLimit: 99 } },
       { n: 3, at: 1, type: 'settings', values: { mateLimit: 2, names: ['somebody else'] } },
       { n: 4, at: 1, type: 'something from a newer app' },
+      { n: 5, at: 1, type: 'settings', values: { hardcore: 'very' } },
     ];
     // It does not hold up the others, and is not sent again.
-    expect((await sync(key, changes as unknown as Numbered[])).applied).toBe(4);
+    expect((await sync(key, changes as unknown as Numbered[])).applied).toBe(5);
     expect(db.readMemory()).toEqual({ settings: { names: ['me'], mateLimit: 2 } });
-    expect(said).toHaveBeenCalledTimes(3);
+    expect(said).toHaveBeenCalledTimes(4);
     said.mockRestore();
     expect((await post('/api/sync', { protocol: PROTOCOL, changes: [{ n: 0 }], have: {} }, key)).status).toBe(400);
     expect((await post('/api/sync', { protocol: PROTOCOL + 1, changes: [], have: {} }, key)).status).toBe(409);

@@ -1,19 +1,19 @@
-import { ArrowRight, CalendarCheck, Check, Crosshair, Grid2x2, Hand, HandCoins, History, RotateCcw, Route, ShieldAlert, ShieldQuestion, Target, Trophy } from 'lucide-react';
+import { ArrowRight, CalendarCheck, Check, Crosshair, Flame, Grid2x2, Hand, HandCoins, History, RotateCcw, Route, ShieldAlert, ShieldQuestion, Target, Trophy } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import type { Mistake } from '../../shared/types.ts';
 import { PHONE } from '../phone/here.ts';
 import { SyncLine } from '../phone/SyncLine.tsx';
 import { useGames, useLibrary } from '../state/library.ts';
 import { useSettings } from '../state/settings.ts';
-import { Link, Segmented, useClock } from '../ui/bits.tsx';
+import { Link, Segmented, Switch, useClock } from '../ui/bits.tsx';
 import { LABELS } from '../ui/labels.tsx';
 import { byFinger } from '../ui/touch.ts';
 import { CardSession } from './CardSession.tsx';
 import { DonePage } from './DonePage.tsx';
 import { HeartPage, HeartSection } from './HeartPage.tsx';
-import { KINDS, dealCards, due, inReach } from './cards.ts';
+import { KINDS, dealCards, due, inReach, keyOf } from './cards.ts';
 import { PATTERNS, patternById } from './patterns.ts';
-import { START, keepDeck, keepToday, leftDeck, leftToday, moreToday, newToday, useToday, type Dealt, type Progress } from './today.ts';
+import { START, firstTries, keepDeck, keepToday, leftDeck, leftToday, moreToday, newToday, useToday, type Dealt, type Progress } from './today.ts';
 import { MATES } from '../data/mates.ts';
 import { DRILLS, type DrillId } from './vision.ts';
 import { VisionPage } from './VisionPage.tsx';
@@ -39,7 +39,7 @@ function Decks() {
   const { mistakes: found, games, loaded, queue, done } = useGames();
   const { patterns, lessons, change } = useSettings();
   const { report } = useReport();
-  const { mateLimit } = useSettings((s) => s.settings);
+  const { mateLimit, hardcore } = useSettings((s) => s.settings);
   const mistakes = found.filter((m) => inReach(m, mateLimit));
   const longer = found.length - mistakes.length;
   const waiting = due(mistakes).length;
@@ -52,6 +52,12 @@ function Decks() {
     <div className="page">
       <header className="page-head">
         <h1>Practice</h1>
+        <div className="hardcore">
+          <Switch checked={hardcore} onChange={(hardcore) => change({ hardcore })}>
+            <strong><Flame aria-hidden /> Hardcore</strong>
+            <small>Only the first try counts, no hints</small>
+          </Switch>
+        </div>
         {PHONE && <SyncLine />}
       </header>
 
@@ -60,7 +66,7 @@ function Decks() {
         <span>
           <strong>{!today ? 'Today’s ten' : left ? 'Go on with today’s ten' : 'Done for today'}</strong>
           <small>
-            {today && !left ? `${today.results.filter(Boolean).length} of ${today.cards.length} at the first try. There are more if you feel like it.`
+            {today && !left ? `${firstTries(today)} of ${today.cards.length} at the first try. There are more if you feel like it.`
               : today ? `${left === 1 ? 'One is' : `${left} are`} left`
               : waiting ? `${Math.min(waiting, 6)} from your own games, the rest are patterns`
               : 'Patterns that come up in every game'}
@@ -107,12 +113,14 @@ function Decks() {
         <div className="decks">
           {KINDS.map(({ kind, name, about }) => {
             const all = mistakes.filter((m) => m.kind === kind);
-            const now = due(mistakes, kind).length;
+            const now = due(mistakes, kind);
+            const fresh = now.filter(({ box }) => !box).length;
+            const waits = [fresh > 0 && `${fresh} to practise`, now.length > fresh && `${now.length - fresh} to repeat`].filter(Boolean).join(', ');
             const body = (
               <>
                 <i className="deck-tone" style={{ background: LABELS[kind].tone }}>{LABELS[kind].glyph}</i>
                 <strong>{name}</strong>
-                <small>{all.length ? (now ? `${now} to practise` : 'All done for now') : about}</small>
+                <small>{all.length ? waits || 'All done for now' : about}</small>
                 <Boxes mistakes={all} tone={LABELS[kind].tone} />
               </>
             );
@@ -221,9 +229,9 @@ function Session({ deck }: { deck: string }) {
     const deal = async () => {
       const report = chosen || deck === 'today' ? await readYou().catch(() => null) : null;
       const { mistakes, done } = useLibrary.getState();
-      const longest = useSettings.getState().settings.mateLimit;
-      if (chosen) return dealHabit(chosen, report, mistakes, done, longest);
-      return dealCards(deck, mistakes, new Set(report?.focus ? toFix(report, report.focus, mistakes, longest).map(({ id }) => id) : []));
+      const { settings } = useSettings.getState();
+      if (chosen) return dealHabit(chosen, report, mistakes, done, settings);
+      return dealCards(deck, mistakes, new Set(report?.focus ? toFix(report, report.focus, mistakes, settings.mateLimit).map(({ id }) => id) : []));
     };
     void deal().then((cards) => live && setDealt(deck === 'today' ? newToday(cards) : { cards, progress: START, again: 0 }));
     return () => {
@@ -243,7 +251,7 @@ function Session({ deck }: { deck: string }) {
   /** The checkmate patterns are taught on a page of their own. */
   const taught = MATES.some((m) => m.id === deck);
   if (!dealt) return <div className="page" aria-busy="true" />;
-  const { cards, progress, again } = dealt;
+  const { cards, progress, again, tried = [] } = dealt;
   const go = (to: Progress) => {
     const now = { ...dealt, progress: to };
     if (!daily || again) keepDeck(deck, now);
@@ -257,17 +265,22 @@ function Session({ deck }: { deck: string }) {
       progress={progress}
       onProgress={go}
       begun={begun}
-      again={again > 0}
+      tried={tried}
       title={habit ? deckName(habit) : daily ? 'Today’s ten' : (KINDS.find((k) => k.kind === deck)?.name ?? patternById(deck)?.name ?? 'Practice')}
       back={habit ? '/you' : taught ? `/learn/mates/${deck}` : '/practice'}
-      finish={(right, missed) => (
+      finish={({ short, more }, missed) => (
         <div className="page finished">
           <Trophy aria-hidden />
-          <h1>{cards.length ? `${right} of ${cards.length} at the first try` : 'Nothing to practise here'}</h1>
-          <p>{!cards.length ? 'Pick a pattern instead.' : !cards.some((c) => c.from === 'game') ? 'The ones you missed stay in the deck until you solve them.' : right === cards.length ? 'Your own positions come back later, to make sure they stick.' : 'The ones you missed will come back sooner.'}</p>
+          <h1>{cards.length ? short : 'Nothing to practise here'}</h1>
+          <p>
+            {more}{' '}
+            {!cards.length ? 'Pick a pattern instead.'
+              : missed.length ? 'The ones you missed stay in the deck until you solve them.'
+              : cards.some((c) => c.from === 'game') && 'Your own positions come back later, to make sure they stick.'}
+          </p>
           <div className="row">
             {missed.length > 0 && (
-              <button className="button primary" autoFocus={!byFinger()} onClick={() => setDealt({ cards: missed, progress: START, again: again + 1 })}>
+              <button className="button primary" autoFocus={!byFinger()} onClick={() => setDealt({ cards: missed, progress: START, again: again + 1, tried: [...tried, ...cards.filter((_, i) => progress.results[i] === false).map(keyOf)] })}>
                 <RotateCcw aria-hidden /> {missed.length === 1 ? 'The one I missed' : `The ${missed.length} I missed`}
               </button>
             )}

@@ -1,6 +1,9 @@
+import { readFileSync } from 'node:fs';
+import { fenAfter } from '../../src/chess/core.ts';
+import type { Puzzle } from '../../src/practice/patterns.ts';
 import { reviewedGame } from '../reviewed.ts';
 import { expect, test, type Page } from './app.ts';
-import { clickMove, dragMove } from './board.ts';
+import { clickMove, dragMove, fenOnBoard } from './board.ts';
 
 type Moment = { ply: number; kind: string; fen: string; played: string; line: string[]; mateIn: number | null };
 
@@ -62,7 +65,8 @@ test('accepts another checkmate, keeps what is done and leaves out what is too l
   await page.getByRole('button', { name: 'Show the other one' }).click();
   await expect(page.locator('.exercise h3')).toHaveText('The answer is Ra7.');
   await page.getByRole('button', { name: 'Finish' }).click();
-  await expect(page.getByRole('heading', { name: '1 of 1 at the first try' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: '1 of 1 solved' })).toBeVisible();
+  await expect(page.locator('.finished')).toContainText('At the first try. Your own positions come back later');
 
   // It is not gone.
   await page.getByRole('link', { name: 'All practice' }).click();
@@ -85,6 +89,99 @@ test('accepts another checkmate, keeps what is done and leaves out what is too l
   await page.getByRole('link', { name: 'Back' }).click();
   await expect(tile).toContainText('Not at the first try, done 2 times');
   // Playing it again for fun does not bring it back earlier.
+  await page.goto('/practice');
+  await expect(deck).toContainText('All done for now');
+});
+
+/** A rook goes to the last row, and it is checkmate. The king stands somewhere else each time. */
+const BACK = (king: string, ply: number): Moment => ({ ply, kind: 'missed-mate', fen: `6k1/5ppp/8/8/8/8/8/${king} w - - 0 1`, played: 'a1a2', line: ['a1a8'], mateIn: 1 });
+
+test('a mistake is done once the right move is found, and in hardcore only at the first try', async ({ page }) => {
+  const deck = page.locator('.deck', { hasText: 'Missed checkmates' });
+  const title = page.locator('.exercise h3');
+  const button = (name: string) => page.getByRole('button', { name, exact: true });
+  const find = async (slip = false) => {
+    await expect(button('Hint')).toBeEnabled();
+    if (slip) {
+      await clickMove(page, 'a1a2');
+      await expect(page.locator('.verdict')).toContainText('is what you played in the game');
+      await page.waitForTimeout(600);
+    }
+    await clickMove(page, 'a1a8');
+  };
+  await page.goto('/practice');
+  await addGame(page, 'learner_late', [BACK('R5K1', 0), BACK('R6K', 20), BACK('R4K2', 40)]);
+  await page.reload();
+  await expect(deck).toContainText('3 to practise');
+  await deck.click();
+
+  // Not at once, but found.
+  await find(true);
+  await expect(title).toHaveText('Found it.');
+  await expect(page.getByText('stays in the deck')).toBeHidden();
+  await button('Next').click();
+  // The second hint is the move itself.
+  await button('Hint').click();
+  await button('Another hint').click();
+  await clickMove(page, 'a1a8');
+  await expect(title).toHaveText('That is the move.');
+  await expect(page.getByText('You have seen the answer, so this one stays in the deck.')).toBeVisible();
+  await button('Next').click();
+  await button('Skip').or(button('Finish')).click();
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('1 of 3 solved');
+  await expect(page.locator('.finished')).toContainText('The ones you missed stay in the deck until you solve them.');
+  const boxes = async () => ((await page.request.get('/api/mistakes').then((r) => r.json())) as { box: number }[]).map(({ box }) => box).sort();
+  expect(await boxes()).toEqual([0, 0, 1]);
+
+  // Both are found when they come up once more, and that counts as well.
+  await button('The 2 I missed').click();
+  await find();
+  await expect(title).toHaveText('Yes, that is it.');
+  await button('Next').click();
+  await find(true);
+  await expect(title).toHaveText('Found it.');
+  await button('Finish').click();
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('2 of 2 solved');
+  await expect(page.locator('.finished')).toContainText('1 of them at the first try.');
+  await page.getByRole('link', { name: 'All practice' }).click();
+  await expect(deck).toContainText('All done for now');
+
+  // From now on the first try has to be right.
+  const hardcore = page.getByRole('switch', { name: 'Hardcore' });
+  await expect(hardcore).not.toBeChecked();
+  await page.locator('.hardcore label').click();
+  await expect(hardcore).toBeChecked();
+  await addGame(page, 'learner_hard', [BACK('R1K5', 0), BACK('R2K4', 20)]);
+  await page.reload();
+  await expect(hardcore).toBeChecked();
+  await expect(deck).toContainText('2 to practise');
+  await deck.click();
+  await expect(page.getByLabel('Hardcore: only the first try counts')).toBeVisible();
+  await find(true);
+  await expect(title).toHaveText('Found it.');
+  await expect(page.getByText('Only the first try counts, without a hint, so this one stays in the deck.')).toBeVisible();
+  await button('Next').click();
+  await expect(page.locator('.session-dots i').first()).toHaveClass('wrong');
+  await button('Finish').click();
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('0 of 2 at the first try');
+  // The first one is not a first try any more. The other one was skipped, so it still is.
+  await button('The 2 I missed').click();
+  for (const next of ['Next', 'Finish']) {
+    await find();
+    await expect(title).toHaveText('Yes, that is it.');
+    await button(next).click();
+  }
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('2 of 2 at the first try');
+  await page.getByRole('link', { name: 'All practice' }).click();
+  await expect(deck).toContainText('1 to practise');
+
+  // Without hardcore it is found wherever it is played, also among those that were done before.
+  await page.locator('.hardcore label').click();
+  await expect(hardcore).not.toBeChecked();
+  await page.getByRole('link', { name: /Done before/ }).click();
+  await page.locator('.done-tile', { hasText: 'learner_hard' }).last().click();
+  await find(true);
+  await expect(title).toHaveText('Found it.');
   await page.goto('/practice');
   await expect(deck).toContainText('All done for now');
 });
@@ -151,6 +248,28 @@ test('remembers solved patterns and goes back and forth between them', async ({ 
   await expect(page.locator('.place')).toHaveText(/^2 of \d+$/);
   await page.getByRole('button', { name: 'Previous' }).click();
   await expect(page.locator('.place')).toHaveText(/^1 of \d+$/);
+});
+
+test('a puzzle that was found with a hint is solved, and one that was shown is not', async ({ page }) => {
+  const puzzles = (JSON.parse(readFileSync('src/data/puzzles.json', 'utf8')) as Record<string, Puzzle[]>)['mateIn1']!;
+  const pieces = (fen: string) => fen.split(' ')[0]!;
+  const deck = page.locator('.deck.patterns, .patterns .deck', { hasText: 'Checkmate in 1' });
+  const solved = async () => Number(/(\d+) of 90 solved/.exec(await deck.innerText())![1]);
+  const hint = page.getByRole('button', { name: /[Hh]int/ });
+  await page.goto('/practice');
+  const before = await solved();
+  await deck.click();
+  for (const hints of [1, 2]) {
+    await expect(hint).toBeEnabled();
+    const here = pieces(await fenOnBoard(page));
+    const [, , moves] = puzzles.find(([, fen, moves]) => pieces(fenAfter(fen, moves.split(' ').slice(0, 1))) === here)!;
+    for (let i = 0; i < hints; i++) await hint.click();
+    await clickMove(page, moves.split(' ')[1]!);
+    await expect(page.locator('.exercise h3')).toHaveText(hints === 1 ? 'Found it.' : 'That is the move.');
+    await page.getByRole('button', { name: 'Next', exact: true }).click();
+  }
+  await page.goto('/practice');
+  expect(await solved()).toBe(before + 1);
 });
 
 test('has new exercises in the morning, on a page that was left open over night', async ({ page }) => {

@@ -94,7 +94,8 @@ test('finds the winning moves of a round, and plays them again later', async ({ 
   await expect(card(page)).toHaveClass(/good/);
   await expect(page.getByRole('link', { name: 'See it in the game' })).toBeVisible();
   await page.getByRole('button', { name: /^(Next|Finish)/ }).click();
-  await expect(page.getByRole('heading', { name: '1 of 1 at the first try' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: '1 of 1 solved' })).toBeVisible();
+  await expect(page.locator('.finished')).toContainText('At the first try. They are kept in Practice');
 
   await page.goto('/practice/done');
   await page.locator('.done-tile', { hasText: 'Berg vs Holm' }).click();

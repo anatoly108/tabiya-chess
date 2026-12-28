@@ -1,5 +1,5 @@
 // What the practice pages deal out: positions from the user's own games, and pattern puzzles.
-import type { Mistake, MistakeKind } from '../../shared/types.ts';
+import type { Mistake, MistakeKind, Outcome } from '../../shared/types.ts';
 import { fenAfter, sanOf } from '../chess/core.ts';
 import { useSettings } from '../state/settings.ts';
 import { PATTERNS, lengthOf, loadPuzzles, patternById, type Pattern, type Puzzle } from './patterns.ts';
@@ -58,6 +58,9 @@ export function titleOf(card: Card): string {
   if (kind === 'missed-mate') return `Checkmate in ${mateIn}`;
   return `Instead of ${sanOf(fen, played)}`;
 }
+
+/** Whether the user has found it, however many tries it took. In hardcore only the first try counts, without a hint. */
+export const solves = (outcome: Outcome, hardcore: boolean) => outcome === 'clean' || (outcome === 'helped' && !hardcore);
 
 /** Whether a missed checkmate is short enough for the user. Everything else always is. */
 export const inReach = (mistake: Mistake, longest: number) =>

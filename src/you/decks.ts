@@ -2,7 +2,8 @@
 // the other side of the board.
 import type { DoneExercise, Mistake } from '../../shared/types.ts';
 import { fenAfter, positionFromFen } from '../chess/core.ts';
-import { dealOwn, inReach, keyOf, type Card } from '../practice/cards.ts';
+import { dealOwn, inReach, keyOf, solves, type Card } from '../practice/cards.ts';
+import type { Settings } from '../state/settings.ts';
 import { CAUSES, isTheirs, type CauseId } from '../review/slips.ts';
 import { ADVICE } from './advice.ts';
 import { distinct, type Report, type Seen } from './report.ts';
@@ -49,12 +50,12 @@ function answerCard({ cause, fen, uci, reply, better, mateIn, ply, game }: Seen)
   };
 }
 
-export function dealHabit({ way, cause }: HabitDeck, report: Report | null, mistakes: readonly Mistake[], done: readonly DoneExercise[], longest: number): Card[] {
+export function dealHabit({ way, cause }: HabitDeck, report: Report | null, mistakes: readonly Mistake[], done: readonly DoneExercise[], { mateLimit, hardcore }: Pick<Settings, 'mateLimit' | 'hardcore'>): Card[] {
   if (!report) return [];
-  if (way === 'fix') return dealOwn(toFix(report, cause, mistakes, longest));
+  if (way === 'fix') return dealOwn(toFix(report, cause, mistakes, mateLimit));
   // The ones not found yet, then whatever was looked at the longest time ago.
-  const when = new Map(done.map(({ key, at, outcome }) => [key, outcome === 'clean' ? at : 1]));
-  return toAnswer(report, cause, longest)
+  const when = new Map(done.map(({ key, at, outcome }) => [key, solves(outcome, hardcore) ? at : 1]));
+  return toAnswer(report, cause, mateLimit)
     .map(answerCard)
     .map((card) => ({ card, at: when.get(keyOf(card)) ?? 0 }))
     .sort((a, b) => a.at - b.at)

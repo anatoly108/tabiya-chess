@@ -611,6 +611,12 @@ input[type='range']::-moz-range-thumb { width: 0.9rem; height: 0.9rem; border-ra
 .session-dots .right { background: var(--good); }
 .session-dots .wrong { background: var(--bad); }
 .session-dots .now { background: var(--wood); }
+.session-dots span { margin: -0.35rem 0 -0.35rem 0.25rem; }
+.session-dots .lucide-flame { color: var(--bad); }
+.page-head:has(.hardcore) { align-items: center; }
+.hardcore strong { display: flex; align-items: center; gap: 0.3rem; }
+.hardcore .lucide-flame { color: var(--muted); }
+.hardcore:has(:checked) .lucide-flame { color: var(--bad); }
 .place { padding: 0 1.15rem 0.25rem; color: var(--muted); font-size: 0.875rem; }
 .row.between { justify-content: space-between; }
 .more-links { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 19rem), 1fr)); gap: 0.75rem; margin-top: -1rem; }
@@ -1086,6 +1092,8 @@ a.deck:hover { box-shadow: inset 0 0 0 1px var(--wood); }
   .panel-scroll > .coach > .coach-input { position: static; }
   .next-lines .tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .mate-limit { flex-wrap: wrap; }
+  /* So it still fits beside the title. */
+  .page-head .hardcore { max-width: 9.75rem; }
   .phone-setup { grid-template-columns: minmax(0, 1fr); justify-items: center; }
   .qr { max-width: 13rem; }
 }

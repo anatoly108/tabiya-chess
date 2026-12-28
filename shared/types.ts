@@ -119,7 +119,7 @@ export type Mistake = NewMistake & {
   dueAt: number;
 };
 
-/** How an exercise ended: at the first try, after a slip or a hint, or by looking at the answer. */
+/** How an exercise ended: at the first try, found after a slip or a hint, or by being shown the answer. */
 export type Outcome = 'clean' | 'helped' | 'shown';
 
 /** An exercise that was finished at least once. It outlives the game and the analysis it came from. */

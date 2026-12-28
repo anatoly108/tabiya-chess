@@ -97,7 +97,7 @@ test('finds the opponent’s answer from their side, then the better move', asyn
   await expect(page.locator('.done-tile').first()).toContainText('Their answer to Nxe5');
   await expect(page.locator('.done-tile').first()).toContainText('You vs fifth');
 
-  // What was not found at the first try comes first the next time.
+  // Whatever was looked at the longest time ago comes first the next time.
   await page.goto('/practice/answer-hang');
   await expect(page.locator('.task')).toContainText('you are eighth now');
 

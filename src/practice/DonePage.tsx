@@ -149,7 +149,7 @@ function Replay({ items, first, url }: { items: Item[]; first: string; url: (key
       back={url()}
       place={<p className="place">{index + 1} of {list.length}</p>}
       last={index + 1 === list.length}
-      replay
+      before="earlier"
       onNext={() => go(index + 1)}
       onPrevious={index ? () => go(index - 1) : undefined}
     />

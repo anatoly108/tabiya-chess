@@ -24,7 +24,7 @@ const WORDS: Record<Moved['what'], (n: number) => string> = {
   openings: (n) => `${count(n, 'opening')} practised`,
   lessons: (n) => `${count(n, 'lesson')} done`,
   today: () => 'your place in today’s ten',
-  settings: () => 'the longest checkmates to practise',
+  settings: () => 'your practice settings',
 };
 
 /** "2 finished exercises and 1 new game". */

@@ -44,6 +44,8 @@ export type Settings = {
   depth: Depth;
   /** The longest checkmate that comes up in practice, in moves. */
   mateLimit: number;
+  /** In practice only the first try counts, without a hint. */
+  hardcore: boolean;
   /** The way of looking at the board that was used last. */
   lens: Lens;
   /** The user's player names on chess.com and elsewhere. */
@@ -69,6 +71,7 @@ const DEFAULTS: Settings = {
   showMoves: true,
   depth: 'normal',
   mateLimit: 3,
+  hardcore: false,
   lens: 'scan',
   names: [],
   chessCom: null,

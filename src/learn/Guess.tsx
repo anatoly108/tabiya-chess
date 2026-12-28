@@ -93,7 +93,7 @@ export function Guess({
     },
     { ended: before?.ended, slipped: before?.slipped === true },
   );
-  const slipped = state ? !state.clean : before?.slipped === true;
+  const slipped = state ? state.outcome !== 'clean' : before?.slipped === true;
   useEffect(() => going.keep(show.id, ply === undefined ? null : { found, index, ended, slipped }), [show.id, ply, found, index, ended, slipped]);
   useEffect(() => () => going.keep(show.id, null), [show.id]);
 

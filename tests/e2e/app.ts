@@ -3,6 +3,7 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test as base } from '@playwright/test';
+import { RULES } from '../../src/review/analyse.ts';
 import { freePort } from '../ports.ts';
 
 export { expect, type Page } from '@playwright/test';
@@ -26,8 +27,11 @@ export const test = base.extend<{ empty: void }, { app: string }>({
         if (tries > 100) throw new Error('The test server did not start.');
         await new Promise((resolve) => setTimeout(resolve, 50));
       }
+      const remember = (key: string, value: unknown) => fetch(`${url}/api/memory/${key}`, { method: 'PUT', headers: { origin: url }, body: JSON.stringify(value) });
       // The second, longer look at every game would only slow the tests down.
-      await fetch(`${url}/api/memory/settings`, { method: 'PUT', headers: { origin: url }, body: JSON.stringify({ depth: 'quick' }) });
+      await remember('settings', { depth: 'quick' });
+      // The very first start would judge the games again that a test has just made up.
+      await remember('rules', RULES);
       await use(url);
       server.kill();
       rmSync(data, { recursive: true, force: true });
@@ -41,6 +45,9 @@ export const test = base.extend<{ empty: void }, { app: string }>({
         const all = (await fetch(`${app}/api/${kind}`).then((r) => r.json())) as { id: string }[];
         for (const { id } of all) await fetch(`${app}/api/${kind}/${id}`, { method: 'DELETE', headers: { origin: app } });
       }
+      // Nobody has asked the next one whether only the first try counts.
+      const change = { type: 'settings', values: { hardcore: false }, at: Date.now() };
+      await fetch(`${app}/api/memory`, { method: 'PATCH', headers: { origin: app, 'content-type': 'application/json' }, body: JSON.stringify(change) });
       await use();
     },
     { auto: true },

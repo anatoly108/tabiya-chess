@@ -16,7 +16,7 @@ import { Link, dayWithin, toast } from '../ui/bits.tsx';
 import { MoveName, Say, type Said } from '../ui/MoveName.tsx';
 import { byFinger } from '../ui/touch.ts';
 import { ExerciseStage } from './ExerciseStage.tsx';
-import { patternOf, positionOf, type Card, type EventMoment } from './cards.ts';
+import { due, keyOf, patternOf, positionOf, solves, type Card, type EventMoment } from './cards.ts';
 import { mistakeExercise, type Exercise } from './exercise.ts';
 import { puzzleExercise } from './patterns.ts';
 import { useExercise, type Ended } from './useExercise.ts';
@@ -28,7 +28,7 @@ export function CardView({
   back,
   place,
   last,
-  replay,
+  before,
   ended,
   slipped = false,
   begun,
@@ -44,8 +44,8 @@ export function CardView({
   /** Where this one stands among the others. */
   place: ReactNode;
   last: boolean;
-  /** Done before: playing it again does not change when it comes back. */
-  replay: boolean;
+  /** It was played before: a moment ago in the same sitting, or some other time. */
+  before?: 'now' | 'earlier' | undefined;
   /** How it ended the last time, when the user comes back to it. */
   ended?: Ended | null | undefined;
   /** It was left after a wrong move or a hint, so it is not the first try any more. */
@@ -54,14 +54,16 @@ export function CardView({
   begun?: RefObject<boolean> | undefined;
   /** At the first wrong move or hint. */
   onSlip?: (() => void) | undefined;
-  onResult?: (clean: boolean, ended: Ended) => void;
+  onResult?: (solved: boolean, ended: Ended) => void;
   onNext: () => void;
   onPrevious?: (() => void) | undefined;
 }) {
   const { attempt, finish } = useGames();
   const known = useLibrary((s) => card.from === 'game' && s.games.some((g) => g.id === card.mistake.gameId));
   const recordPattern = useSettings((s) => s.recordPattern);
-  const longest = useSettings((s) => s.settings.mateLimit);
+  const { mateLimit: longest, hardcore } = useSettings((s) => s.settings);
+  /** It is over, but it was not solved, so it will be asked again. */
+  const [stays, setStays] = useState(false);
   const [lead, setLead] = useState<Exercise['lead'] | null>(card.from === 'game' ? null : undefined);
   const [history, setHistory] = useState<string[]>([]);
   /** What was wrong with the move of the game. */
@@ -94,23 +96,28 @@ export function CardView({
     [card, lead, longest],
   );
   const state = useExercise(exercise, (outcome, _other, how) => {
-    const clean = outcome === 'clean';
-    onResult?.(clean, how);
-    if (!replay && card.from === 'pattern') recordPattern(card.pattern, card.puzzle[0], clean);
-    Promise.all([finish(card, outcome), !replay && card.from === 'game' && attempt(card.mistake.id, clean)]).catch((error: Error) => {
+    const solved = solves(outcome, hardcore);
+    onResult?.(solved, how);
+    // Played once more, it counts as long as it is still to be practised. In hardcore a sitting has only one first try.
+    const waiting = due(useLibrary.getState().mistakes).find((mistake) => keyOf({ from: 'game', mistake }) === keyOf(card));
+    const open = card.from === 'pattern' ? !useSettings.getState().patterns[card.pattern]?.solved.includes(card.puzzle[0]) : !!waiting;
+    const counts = !before || (open && !(hardcore && before === 'now'));
+    setStays(counts && !solved && card.from !== 'event');
+    if (counts && card.from === 'pattern') recordPattern(card.pattern, card.puzzle[0], solved);
+    Promise.all([finish(card, outcome), counts && card.from === 'game' && attempt((waiting ?? card.mistake).id, solved)]).catch((error: Error) => {
       // An exercise can be gone by now, when a longer look at the game has found something else.
       if (!(error instanceof ApiError && error.status === 404)) toast(`This result was not kept. ${wordsFor(error)}`, true);
     });
   }, { ended, slipped });
 
   const over = state?.status === 'solved' || state?.status === 'revealed';
-  const slip = !!state && !state.clean && !over && !slipped;
+  const slip = !!state && state.outcome !== 'clean' && !over && !slipped;
   useEffect(() => {
     if (slip) onSlip?.();
     // It is told once, whoever listens.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [slip]);
-  const tried = !!state && (over || !state.clean || state.line.plies.length > 0);
+  const tried = !!state && (over || state.outcome !== 'clean' || state.line.plies.length > 0);
   useEffect(() => {
     if (begun) begun.current = tried;
   }, [begun, tried]);
@@ -149,6 +156,7 @@ export function CardView({
       after={<button className="button primary" onClick={onNext} autoFocus={!byFinger()}>{last ? 'Finish' : 'Next'} <ArrowRight aria-hidden /></button>}
       extra={
         <>
+          {stays && <p className="hint">{state?.outcome === 'shown' ? 'You have seen the answer' : 'Only the first try counts, without a hint'}, so this one stays in the deck.</p>}
           {wrong.length > 0 && card.from === 'game' && (
             <p className="went"><Say said={sentences(['You played ', { fen: card.mistake.fen, uci: card.mistake.played, kind: 'played' }, '.'], wrong)} /></p>
           )}

@@ -73,9 +73,11 @@ games from chess.com, tournaments and videos need it.
   could have done to you. *Ask the coach* knows all of it and makes a plan, with exercises to open and
   the moments it speaks of.
 - **Practice.** Those moments come back as exercises, spaced out as you get them right, next to
-  990 puzzles on eleven basic patterns. Any move that forces checkmate counts, and you are told
-  when there is a quicker one. Choose how long the checkmates may be (3 moves to start with).
-  *Done before* keeps every exercise you finished, to replay as often as you like.
+  990 puzzles on eleven basic patterns. One is solved once you have found the move, however many
+  tries it took. Switch on *Hardcore*, and only the first try counts, without a hint. Any move that
+  forces checkmate is right, and you are told when there is a quicker one. Choose how long the
+  checkmates may be (3 moves to start with). *Done before* keeps every exercise you finished, to
+  replay as often as you like.
 - **Openings by heart.** Fifty-three lines for both sides, with a reason for every move. See a line
   once, play it from memory, and it comes back a little before you would forget it. At the end of
   each line: how to go on from there, the typical mistake, played out on the board, where your own

@@ -8,15 +8,20 @@ import type { Card } from './cards.ts';
 import { leftovers } from './leftovers.ts';
 import type { Ended } from './useExercise.ts';
 
-/** How far a session has come: whether each exercise was solved at the first try, once it is done, and how it ended. */
+/** How far a session has come: whether each exercise was solved, once it is done, and how it ended. */
 export type Progress = { index: number; results: (boolean | null)[]; ended?: (Ended | null)[]; /** Something went wrong already with the one on the board. */ slipped?: boolean };
 export const START: Progress = { index: 0, results: [] };
+/** How many were solved at the first try. */
+export const firstTries = ({ results, ended = [] }: Progress) => results.filter((solved, i) => solved && ended[i]?.clean !== false).length;
 /** Which ten they are: the first of a day, or ten more after those. */
 type Ten = { day: string; round: number };
 export type Today = Progress & { cards: Card[] };
 type Kept = Today & Partial<Ten> & Pick<Ten, 'day'> & { /** When something was last done with them. */ at?: number };
-/** The cards of a deck, and how far the user has come with them. `again` counts how often the ones that were missed came up once more. */
-export type Dealt = { cards: Card[]; progress: Progress; again: number; ten?: Ten };
+/**
+ * The cards of a deck, and how far the user has come with them. `again` counts how often the ones that were
+ * missed came up once more, and `tried` has the keys of those that were not skipped then.
+ */
+export type Dealt = { cards: Card[]; progress: Progress; again: number; tried?: string[]; ten?: Ten };
 
 const KEY = 'tabiya-today';
 /** Such as 2026-12-26, where the user is. Whoever is still up after midnight finishes the same day. */

@@ -193,6 +193,13 @@ test('what is done with the ten of the day on one of them goes on on the other',
   await expect(phone.locator('.session-dots')).toHaveAttribute('aria-label', 'Exercise 4 of 10');
   await phone.getByRole('button', { name: 'Skip' }).tap();
   await expect(phone.locator('.session-dots')).toHaveAttribute('aria-label', 'Exercise 6 of 10');
+
+  // Hardcore is switched on for both, wherever that is done.
+  await practice.tap();
+  await phone.locator('.hardcore label').tap();
+  await sync(phone);
+  await page.getByRole('navigation').getByRole('link', { name: 'Practice' }).click();
+  await expect(page.getByRole('switch', { name: 'Hardcore' })).toBeChecked({ timeout: 15_000 });
 });
 
 /** An iPhone closes an app that is not looked at when it needs the room. */
@@ -232,7 +239,8 @@ test('whatever was left in the middle goes on after the phone has closed the app
   await tapMove(phone, 'h5f7');
   await expect(phone.locator('.exercise h3')).toHaveText('Found it.');
   await phone.getByRole('button', { name: 'Finish' }).tap();
-  await expect(phone.getByRole('heading', { level: 1 })).toHaveText('0 of 1 at the first try');
+  await expect(phone.getByRole('heading', { level: 1 })).toHaveText('1 of 1 solved');
+  await expect(phone.locator('.finished')).not.toContainText('at the first try');
 
   // The exercises that were done before, one after the other.
   await phone.getByRole('link', { name: 'All practice' }).tap();
@@ -352,7 +360,8 @@ test('with Look open in an exercise a tap only tells something, and what was ask
   await tapMove(phone, 'h5f7');
   await expect(phone.locator('.exercise h3')).toHaveText('Yes, that is it.');
   await phone.getByRole('button', { name: 'Finish' }).tap();
-  await expect(phone.getByRole('heading', { level: 1 })).toHaveText('1 of 1 at the first try');
+  await expect(phone.getByRole('heading', { level: 1 })).toHaveText('1 of 1 solved');
+  await expect(phone.locator('.finished')).toContainText('At the first try.');
 
   // On its side the panel moves up by itself, so that the way on is not behind the buttons at its foot.
   await phone.setViewportSize({ width: 844, height: 390 });

@@ -433,11 +433,11 @@ function Solve({ games, about, here }: { games: TournamentGame[]; about: string;
       }}
       title="Make it pay"
       back={here}
-      finish={(right) => (
+      finish={({ short, more }) => (
         <div className="page finished">
           <Trophy aria-hidden />
-          <h1>{cards.length ? `${right} of ${cards.length} at the first try` : 'Nothing to find in this round'}</h1>
-          {cards.length > 0 && <p>They are kept in Practice, under “Done before”, to play again whenever you like.</p>}
+          <h1>{cards.length ? short : 'Nothing to find in this round'}</h1>
+          {cards.length > 0 && <p>{more} They are kept in Practice, under “Done before”, to play again whenever you like.</p>}
           <div className="row">
             <Link to={here} className="button primary">Back to the round</Link>
             <Link to={HOME} className="button">All tournaments</Link>

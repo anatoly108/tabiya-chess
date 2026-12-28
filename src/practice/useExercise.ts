@@ -20,8 +20,8 @@ export type ExerciseState = {
   left: number | null;
   /** 0 none, 1 which piece, 2 the move. */
   hint: 0 | 1 | 2;
-  /** Solved without a wrong move, a hint or looking at the answer. */
-  clean: boolean;
+  /** How it ends if the right moves come from here on, or how it has ended. */
+  outcome: Outcome;
   /** The user is on, or finished on, another good way than the solution. */
   alternative: boolean;
   /** The move the solution wants now. */
@@ -36,7 +36,7 @@ export type ExerciseState = {
   settle: () => void;
 };
 
-/** How an exercise ended, for when the user comes back to it. */
+/** How an exercise ended, for when the user comes back to it. `clean` is whether it was solved at the first try. */
 export type Ended = { how: 'solved' | 'revealed'; /** The moves on the board. */ moves: string[]; clean: boolean; left: number | null };
 
 /** How long the reply waits after a right move, and after one that shows something worth looking at. */
@@ -58,7 +58,8 @@ export function useExercise(
   const [status, setStatus] = useState<ExerciseState['status']>(ended?.how ?? (exercise?.lead ? 'leading' : 'your-turn'));
   const [wrong, setWrong] = useState<ExerciseState['wrong']>(null);
   const [hint, setHint] = useState<0 | 1 | 2>(0);
-  const [clean, setClean] = useState(ended?.clean ?? !slipped);
+  const soFar: Outcome = ended?.how === 'revealed' ? 'shown' : (ended?.clean ?? !slipped) ? 'clean' : 'helped';
+  const [outcome, setOutcome] = useState(soFar);
   const [left, setLeft] = useState<number | null>(ended?.left ?? null);
   /** The moves expected from the start, which change when the user goes another way. */
   const [plan, setPlan] = useState<string[]>(exercise?.solution ?? []);
@@ -84,7 +85,7 @@ export function useExercise(
     setLine(opened);
     setLeft(ended?.left ?? null);
     setStatus(ended?.how ?? (exercise?.lead ? 'leading' : 'your-turn'));
-    setClean(ended?.clean ?? !slipped);
+    setOutcome(soFar);
   }
 
   useEffect(() => {
@@ -107,6 +108,8 @@ export function useExercise(
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [exercise]);
 
+  /** Whoever has seen the answer cannot find it any more. */
+  const spoil = (so: Outcome) => setOutcome((now) => (now === 'shown' ? now : so));
   const report = useCallback(
     (outcome: Outcome, other: boolean, ended: Ended) => {
       if (!exercise || reported.current === exercise.id) return;
@@ -144,7 +147,7 @@ export function useExercise(
           // A long way to checkmate is still a way, so it is taken back without counting as a slip.
           if (!verdict.slow) {
             play('wrong');
-            setClean(false);
+            spoil('helped');
           }
           setWrong({ uci: ply.uci, why: verdict });
           setStatus('wrong');
@@ -158,7 +161,7 @@ export function useExercise(
           play('right');
           setStatus('solved');
           const moves = [...played, ply.uci];
-          report(clean ? 'clean' : 'helped', !moves.every((move, i) => move === exercise.solution[i]), { how: 'solved', moves, clean, left: verdict.left });
+          report(outcome, !moves.every((move, i) => move === exercise.solution[i]), { how: 'solved', moves, clean: outcome === 'clean', left: verdict.left });
         };
         if (verdict.done) return void setTimeout(() => !signal.aborted && finish(), 200);
         setPlan([...played, ply.uci, ...verdict.rest]);
@@ -188,17 +191,18 @@ export function useExercise(
     wrong,
     left,
     hint,
-    clean,
+    outcome,
     alternative,
     next,
     seen,
     move,
     giveHint: () => {
-      setClean(false);
+      // The second one is the move itself.
+      spoil(hint === 0 ? 'helped' : 'shown');
       setHint(hint === 0 ? 1 : 2);
     },
     reveal: () => {
-      setClean(false);
+      spoil('shown');
       setWrong(null);
       setPlan(exercise.solution);
       setStatus('revealed');
