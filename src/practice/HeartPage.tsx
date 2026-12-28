@@ -420,7 +420,7 @@ const Note = ({ line, ply }: { line: GameLine; ply: number }) => (
 
 /** The moves so far. Each of them can be pointed at. */
 const Sofar = ({ line, step }: { line: GameLine; step: number }) => (
-  <p className="so-far">
+  <p className="so-far sequence">
     {line.plies.slice(0, step).map(({ uci }, i) => (
       <span key={i}>{(i % 2 === 0) && <i>{moveLabel(line, i)}</i>}<MoveName move={{ fen: fenAt(line, i), uci, kind: 'idea' }} /> </span>
     ))}

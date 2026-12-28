@@ -596,7 +596,7 @@ function RouteRound({ round, frame }: RoundProps<'route'>) {
           frame={frame}
           title={end === 'shown' ? `It takes ${shortest.length} moves.` : right ? `Right, in ${took} moves.` : took > shortest.length ? `There, but it can be done in ${shortest.length} moves.` : hint ? 'There, with a hint.' : `There, after ${slips === 1 ? 'a slip' : `${NUMBERS[slips] ?? slips} slips`}.`}
         >
-          <p>{stepsOf(start, path).map((ref, i) => <span key={i}><MoveName move={{ ...ref, kind: 'best' }} /> </span>)}</p>
+          <p className="sequence">{stepsOf(start, path).map((ref, i) => <span key={i}><MoveName move={{ ...ref, kind: 'best' }} /> </span>)}</p>
           <p>On the red squares something would take the knight.</p>
         </Ending>
       ) : null}

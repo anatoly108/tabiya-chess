@@ -118,7 +118,6 @@ function ReviewBoard({ game, line }: { game: StoredGame; line: GameLine }) {
   const moments = useMemo(() => momentsOf(line, review, side), [line, review, side]);
 
   // ---- Try it yourself -----------------------------------------------------------------------
-  const longest = useSettings((s) => s.settings.mateLimit);
   const moment = useMemo((): Mistake | null => {
     if (trying === null || !review) return null;
     const move = review.moves[trying]!;
@@ -145,10 +144,9 @@ function ReviewBoard({ game, line }: { game: StoredGame; line: GameLine }) {
       moment &&
       mistakeExercise(
         moment,
-        longest,
         moment.ply > 0 ? { fen: fenAt(line, moment.ply - 1), uci: line.plies[moment.ply - 1]!.uci } : undefined,
       ),
-    [moment, longest, line],
+    [moment, line],
   );
   const attempt = useExercise(exercise, (outcome) => {
     if (moment && turnOf(moment.fen) === side) void useLibrary.getState().finish({ from: 'game', mistake: moment }, outcome).catch(() => undefined);
@@ -424,7 +422,7 @@ function ReviewBoard({ game, line }: { game: StoredGame; line: GameLine }) {
         {attempt ? (
           <ExerciseCard
             state={attempt}
-            task={<TryTask review={review!} line={line} ply={trying!} longest={longest} mine={side === null || turnOf(fenAt(line, trying!)) === side} />}
+            task={<TryTask review={review!} line={line} ply={trying!} mine={side === null || turnOf(fenAt(line, trying!)) === side} />}
             onAsk={PHONE ? undefined : why}
             after={
               <button className="button primary" onClick={next}>
@@ -642,7 +640,7 @@ function momentsOf(line: GameLine, review: Review | null, side: Color | null): M
   });
 }
 
-function TryTask({ review, line, ply, longest, mine }: { review: Review; line: GameLine; ply: number; longest: number; mine: boolean }) {
+function TryTask({ review, line, ply, mine }: { review: Review; line: GameLine; ply: number; mine: boolean }) {
   const move = review.moves[ply]!;
   const { uci } = line.plies[ply]!;
   const fen = fenAt(line, ply);
@@ -651,7 +649,7 @@ function TryTask({ review, line, ply, longest, mine }: { review: Review; line: G
   return (
     <p>
       {move.missedMate !== null
-        ? <>{who} played {played}. But there was checkmate in {move.missedMate}. {move.missedMate > longest ? 'Find its first move.' : 'Find it.'}</>
+        ? <>{who} played {played}. But there was checkmate in {move.missedMate}. Find it{move.missedMate > 1 && ', and play it to the end'}.</>
         : move.label === 'missed-chance'
           ? <>The opponent just slipped, and {mine ? 'you' : 'the player'} answered {played}. How do you punish it?</>
           : <>{who} played {played}. Find something better.</>}

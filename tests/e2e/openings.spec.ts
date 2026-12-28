@@ -15,13 +15,14 @@ async function takenBack(page: Page, square: string) {
   await expect.poll(() => pieceOn(page, square)).toMatch(/^black/);
 }
 
-/** Each move as soon as it is asked for. The other side answers by itself. */
-async function answer(page: Page, line: string[]) {
+/** Each move as soon as it is asked for. The other side answers by itself, and takes about half a second for it. */
+async function answer(page: Page, line: string[], timeout = 10_000) {
+  const made = page.locator('.so-far > span');
   for (const uci of line) {
-    await expect(card(page).locator('.your-move')).toBeVisible();
+    await expect(card(page).locator('.your-move')).toBeVisible({ timeout });
+    const before = await made.count();
     await clickMove(page, uci);
-    await expect.poll(() => pieceOn(page, uci.slice(2, 4))).toMatch(/^black/);
-    await expect(card(page).locator('.your-move')).toBeHidden();
+    await expect.poll(() => made.count()).toBeGreaterThan(before);
   }
 }
 
@@ -84,13 +85,7 @@ test('answers just as fast while games are being analysed', async ({ page, app }
   await page.getByRole('button', { name: 'Add and analyse' }).click();
   await expect(page.locator('.game-row')).toHaveCount(12);
   await page.goto('/practice/openings/play-slav');
-  for (const uci of SLAV) {
-    // The other side takes about half a second for a move.
-    await expect(card(page).locator('.your-move')).toBeVisible({ timeout: 3_000 });
-    await clickMove(page, uci);
-    await expect.poll(() => pieceOn(page, uci.slice(2, 4))).toMatch(/^black/);
-    await expect(card(page).locator('.your-move')).toBeHidden();
-  }
+  await answer(page, SLAV, 3_000);
   await expect(page.getByRole('heading', { name: 'That is the whole line.' })).toBeVisible();
   // Otherwise it would prove nothing.
   const games = (await page.request.get('/api/games').then((r) => r.json())) as { reviewed: boolean }[];

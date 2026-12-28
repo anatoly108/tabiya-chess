@@ -18,10 +18,11 @@ export type Exercise = {
   solution: string[];
   /**
    * line: the moves of the solution, in order, or a move that is as good.
-   * mate: checkmate, the way the solution does it or any other way that is not much longer.
-   * best: any single move about as good as the best one. When that forces checkmate, only moves that do.
+   * mate: checkmate, played to the end, the way the solution does it or any other way that is not much longer.
+   * best: any single move about as good as the best one.
    */
   rule: 'line' | 'mate' | 'best';
+  /** In how many moves the solution is checkmate, when that is what is asked. */
   mateIn: number | null;
   /** What the user played in the game, which is never the answer. */
   played?: string;
@@ -70,7 +71,7 @@ const targets = new WeakMap<Exercise, Promise<Judged | null>>();
 
 /** Looks at the right move while the user is still thinking, so that the answer to another one comes sooner. */
 export function prepare(exercise: Exercise, engine: Pick<EnginePool, 'search'>) {
-  if (exercise.rule === 'mate' || exercise.mateIn !== null || targets.has(exercise)) return;
+  if (exercise.rule === 'mate' || targets.has(exercise)) return;
   targets.set(exercise, evaluate(engine, exercise.fen, exercise.solution[0]!).catch(() => null));
 }
 
@@ -94,12 +95,10 @@ export async function judgeMove(
   if (positionFromFen(after.fen).isCheckmate()) return YES;
   const options = signal ? { signal } : {};
 
-  if (rule === 'mate' || mateIn !== null) {
+  if (rule === 'mate') {
     const quickest = mateIn ?? Math.ceil(solution.length / 2);
     const moves = step / 2 + 1;
-    // Of a checkmate too long to be played out, only the first move is asked.
-    const goOn = rule === 'mate';
-    if (exact && (!goOn || step + 1 < solution.length)) return { ...YES, done: !goOn, rest: goOn ? solution.slice(step + 1) : [], left: quickest - moves };
+    if (exact && step + 1 < solution.length) return { ...YES, done: false, rest: solution.slice(step + 1), left: quickest - moves };
     const { lines } = await engine.search({ fen: after.fen, limit: { nodes: 1_000_000 }, ...options });
     if (!lines[0]) return NO;
     const tried = toWhite(lines[0].score, opposite(side));
@@ -108,7 +107,7 @@ export async function judgeMove(
       const best: Score = { mate: side === 'white' ? quickest : -quickest };
       return { ...NO, answer: lines[0].pv, mated: mateFor(tried, opposite(side)), scores: { tried, best } };
     }
-    return moves + left <= quickest + DETOUR && !again ? { ...YES, done: !goOn, rest: goOn ? lines[0].pv : [], left } : { ...NO, slow: moves + left };
+    return moves + left <= quickest + DETOUR && !again ? { ...YES, done: false, rest: lines[0].pv, left } : { ...NO, slow: moves + left };
   }
 
   if (exact) {
@@ -125,17 +124,13 @@ export async function judgeMove(
   return good && !again ? YES : { ...NO, answer: tried.line.slice(1), mated: tried.mated, scores: { tried: tried.score, best: target.score } };
 }
 
-/** `longest` is the longest checkmate the user wants to play out; of a longer one only the first move is asked. */
-export const mistakeExercise = (
-  mistake: Pick<Mistake, 'fen' | 'line' | 'kind' | 'mateIn' | 'played'> & { id: string },
-  longest: number,
-  lead?: Exercise['lead'],
-): Exercise => ({
+/** What would have been better. A checkmate that was missed is played to the end, however long it is. */
+export const mistakeExercise = (mistake: Pick<Mistake, 'fen' | 'line' | 'kind' | 'mateIn' | 'played'> & { id: string }, lead?: Exercise['lead']): Exercise => ({
   id: mistake.id,
   fen: mistake.fen,
   lead,
   solution: mistake.line,
-  rule: mistake.kind === 'missed-mate' && (mistake.mateIn ?? 1) <= longest ? 'mate' : 'best',
+  rule: mistake.kind === 'missed-mate' ? 'mate' : 'best',
   mateIn: mistake.mateIn,
   played: mistake.played,
 });

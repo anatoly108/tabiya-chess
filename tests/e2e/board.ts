@@ -34,6 +34,21 @@ export async function pieceOn(page: Page, square: string): Promise<string | null
   );
 }
 
+/** Follows what the board shows from now on. Gives back the moves marked on it so far, one after the other. */
+export async function watchBoard(page: Page): Promise<() => Promise<string[]>> {
+  const seen = await page.evaluateHandle(() => {
+    const all: string[] = [];
+    const look = () => {
+      const now = [...document.querySelectorAll<HTMLElement & { cgKey: string }>('.board square.last-move')].map(({ cgKey }) => cgKey).sort().join(' ');
+      if (now !== all.at(-1)) all.push(now);
+      requestAnimationFrame(look);
+    };
+    look();
+    return all;
+  });
+  return () => seen.jsonValue();
+}
+
 export async function clickSquare(page: Page, square: string) {
   const { x, y } = await squareAt(page, square);
   await page.mouse.click(x, y);

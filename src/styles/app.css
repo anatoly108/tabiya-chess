@@ -457,10 +457,10 @@ input[type='range']::-moz-range-thumb { width: 0.9rem; height: 0.9rem; border-ra
 .parallel-bar { display: grid; gap: 0.6rem; margin: 0.6rem 1.15rem 0; padding: 0.8rem 0.9rem; border-radius: var(--radius); border: 1.5px dashed var(--line); font-size: 0.875rem; }
 .parallel-bar > p { color: var(--muted); }
 .parallel-bar .row { justify-content: space-between; }
-.opening-name { display: flex; align-items: center; justify-content: space-between; gap: 0.75rem; padding: 1rem 1.15rem 0.75rem; font-weight: 640; font-stretch: 108%; }
-.opening-name small { font-weight: 500; font-stretch: 100%; }
-.opening-name .progress { flex: none; width: 4.5rem; height: 0.3125rem; border-radius: 1rem; background: var(--line); overflow: hidden; }
-.opening-name .progress i { display: block; height: 100%; background: var(--wood); transition: width 0.3s; }
+.opening-now { display: flex; align-items: center; justify-content: space-between; gap: 0.75rem; padding: 1rem 1.15rem 0.75rem; font-weight: 640; font-stretch: 108%; }
+.opening-now small { font-weight: 500; font-stretch: 100%; }
+.opening-now .progress { flex: none; width: 4.5rem; height: 0.3125rem; border-radius: 1rem; background: var(--line); overflow: hidden; }
+.opening-now .progress i { display: block; height: 100%; background: var(--wood); transition: width 0.3s; }
 .tool-view { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: 0.75rem; padding: 0 1.15rem 0.75rem; }
 .tool-view .coach { flex: 1; min-height: 0; }
 .back { display: inline-flex; align-items: center; gap: 0.4rem; color: var(--muted); font-size: 0.875rem; align-self: start; }
@@ -495,7 +495,7 @@ input[type='range']::-moz-range-thumb { width: 0.9rem; height: 0.9rem; border-ra
 .answer .bullet::before { content: '•'; position: absolute; left: 0.15rem; color: var(--wood); }
 .move-link, .spot-link { cursor: pointer; white-space: nowrap; border-radius: 0.25rem; }
 .move-link { font-weight: 680; color: var(--wood); padding: 0 0.15em; background: var(--wood-wash); }
-.move-link:hover { background: var(--wood); color: var(--on-wood); }
+.move-link:is(:hover, .on) { background: var(--wood); color: var(--on-wood); }
 .play-link { padding-inline: 0.4em; }
 .play-link svg { display: inline; width: 0.7em; height: 0.7em; fill: currentColor; vertical-align: -0.02em; }
 .spot-link, .term { text-decoration: underline dotted; text-decoration-color: var(--muted); text-underline-offset: 0.22em; }
@@ -636,7 +636,7 @@ input[type='range']::-moz-range-thumb { width: 0.9rem; height: 0.9rem; border-ra
 .done-how.clean svg { color: var(--good); }
 .exercise .task { display: grid; gap: 0.3rem; }
 .exercise .verdict { font-weight: 560; }
-.went { padding-top: 0.6rem; border-top: 1px solid var(--line); font-size: 0.875rem; }
+.own-slip { padding-top: 0.6rem; border-top: 1px solid var(--line); font-size: 0.875rem; }
 .countdown { display: flex; align-items: center; gap: 0.5rem; }
 .pattern-idea { display: flex; gap: 0.6rem; color: var(--muted); }
 .pattern-idea svg { color: var(--wood); margin-top: 0.15rem; }

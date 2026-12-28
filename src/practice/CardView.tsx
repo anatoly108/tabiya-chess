@@ -61,7 +61,7 @@ export function CardView({
   const { attempt, finish } = useGames();
   const known = useLibrary((s) => card.from === 'game' && s.games.some((g) => g.id === card.mistake.gameId));
   const recordPattern = useSettings((s) => s.recordPattern);
-  const { mateLimit: longest, hardcore } = useSettings((s) => s.settings);
+  const hardcore = useSettings((s) => s.settings.hardcore);
   /** It is over, but it was not solved, so it will be asked again. */
   const [stays, setStays] = useState(false);
   const [lead, setLead] = useState<Exercise['lead'] | null>(card.from === 'game' ? null : undefined);
@@ -92,8 +92,8 @@ export function CardView({
   }, [card]);
 
   const exercise = useMemo(
-    () => (lead === null ? null : card.from === 'game' ? mistakeExercise(card.mistake, longest, lead) : card.from === 'event' ? momentExercise(card.moment) : puzzleExercise(card.puzzle, card.pattern)),
-    [card, lead, longest],
+    () => (lead === null ? null : card.from === 'game' ? mistakeExercise(card.mistake, lead) : card.from === 'event' ? momentExercise(card.moment) : puzzleExercise(card.puzzle, card.pattern)),
+    [card, lead],
   );
   const state = useExercise(exercise, (outcome, _other, how) => {
     const solved = solves(outcome, hardcore);
@@ -149,7 +149,7 @@ export function CardView({
       title={title}
       back={back}
       place={place}
-      task={card.from === 'game' ? <OwnTask mistake={card.mistake} longest={longest} /> : moment ? (own ? <AnswerTask moment={moment} /> : <EventTask moment={moment} />) : <p>{pattern!.task}</p>}
+      task={card.from === 'game' ? <OwnTask mistake={card.mistake} /> : moment ? (own ? <AnswerTask moment={moment} /> : <EventTask moment={moment} />) : <p>{pattern!.task}</p>}
       by={moment && !own ? moverOf(moment) : undefined}
       context={context}
       onNext={onNext}
@@ -158,7 +158,7 @@ export function CardView({
         <>
           {stays && <p className="hint">{state?.outcome === 'shown' ? 'You have seen the answer' : 'Only the first try counts, without a hint'}, so this one stays in the deck.</p>}
           {wrong.length > 0 && card.from === 'game' && (
-            <p className="went"><Say said={sentences(['You played ', { fen: card.mistake.fen, uci: card.mistake.played, kind: 'played' }, '.'], wrong)} /></p>
+            <p className="own-slip"><Say said={sentences(['You played ', { fen: card.mistake.fen, uci: card.mistake.played, kind: 'played' }, '.'], wrong)} /></p>
           )}
           {card.from === 'game' && known && (
             <Link className="text-link" to={`/review/${card.mistake.gameId}?ply=${card.mistake.ply + 1}`}>See it in the game</Link>
@@ -216,11 +216,11 @@ function AnswerTask({ moment }: { moment: EventMoment }) {
   );
 }
 
-function OwnTask({ mistake, longest }: { mistake: Mistake; longest: number }) {
+function OwnTask({ mistake }: { mistake: Mistake }) {
   const played = <><MoveName move={{ fen: mistake.fen, uci: mistake.played, kind: 'played' }} />, {inWords(mistake.fen, mistake.played)}</>;
   const task =
     mistake.kind === 'missed-mate'
-      ? <>You had checkmate in {mistake.mateIn} and played {played}. {(mistake.mateIn ?? 1) > longest ? 'Find its first move.' : 'Find the mate.'}</>
+      ? <>You had checkmate in {mistake.mateIn} and played {played}. Find it{(mistake.mateIn ?? 1) > 1 && ', and play it to the end'}.</>
       : mistake.kind === 'blunder'
         ? <>You played {played}. It went wrong. What is better?</>
         : <>Your opponent just made a mistake, and you let it go: you played {played}. What punishes it?</>;

@@ -15,7 +15,7 @@ export function VariationCard({ walk, live, onBack, onPlayOn }: { walk: Walk; li
   if (!variation) return null;
   return (
     <div className="card variation">
-      <p>
+      <p className="sequence">
         {shown.plies.slice(variation.base).map((p, i) => {
           const at = variation.base + i;
           const before = fenAt(shown, at);

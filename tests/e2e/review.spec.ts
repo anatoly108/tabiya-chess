@@ -2,7 +2,7 @@ import type { CoachRequest } from '../../shared/types.ts';
 import type { Review } from '../../src/review/analyse.ts';
 import { MISTAKES, reviewedGame } from '../reviewed.ts';
 import { expect, test, type Page } from './app.ts';
-import { chessComGame, clickMove, dragMove, pieceOn } from './board.ts';
+import { chessComGame, clickMove, dragMove, fenOnBoard, pieceOn, watchBoard } from './board.ts';
 import { connect } from './chatgpt.ts';
 import { addReviewed } from './library.ts';
 
@@ -70,6 +70,56 @@ test('finds a missed checkmate in a pasted game, and brings it back in practice'
   await page.waitForTimeout(800);
   await dragMove(page, 'h5f7');
   await expect(page.getByText('Yes, that is it.')).toBeVisible();
+});
+
+/** The bishop had taken the queen, and White took the bishop instead of giving checkmate in two. */
+const LEGAL = () => reviewedGame('e4 e5 Nf3 d6 Bc4 Bg4 Nc3 g6 Nxe5 Bxd1 Kxd1 dxe5', 'white', { 10: { mate: 2, line: 'Bxf7+ Ke7 Nd5#' }, 11: { cp: -700, line: 'dxe5 Bxf7+' } });
+
+test('plays a missed checkmate to the end, also one that is too long for practice', async ({ page, app }) => {
+  const settings = { type: 'settings', values: { mateLimit: 1 }, at: Date.now() };
+  await fetch(`${app}/api/memory`, { method: 'PATCH', headers: { origin: app, 'content-type': 'application/json' }, body: JSON.stringify(settings) });
+  const [id] = await addReviewed(app, [LEGAL()]);
+  await page.goto(`/review/${id}`);
+  await page.locator('.moments button', { hasText: 'Kxd1' }).click();
+  const card = page.locator('.exercise');
+  await expect(card).toContainText('But there was checkmate in 2. Find it, and play it to the end.');
+  await expect(async () => {
+    await clickMove(page, 'c4f7');
+    await expect(card).toContainText('Right. Checkmate in 1 more move. Black answered Ke7. What now?', { timeout: 1500 });
+  }).toPass({ timeout: 10_000 });
+  await expect.poll(() => pieceOn(page, 'e7')).toBe('black king');
+  await clickMove(page, 'c3d5');
+  await expect(card.getByRole('heading', { name: 'Yes, that is it.' })).toBeVisible();
+  await expect(card).toContainText('Bxf7+ Ke7 Nd5#');
+});
+
+test('goes from move to move of a line without jumping back in between', async ({ page, app }) => {
+  const [id] = await addReviewed(app, [LEGAL()]);
+  await page.goto(`/review/${id}?ply=11`);
+  const line = page.locator('.sequence', { hasText: 'Ke7' });
+  const name = (san: string) => line.getByRole('button', { name: san, exact: true });
+  await expect(name('Nd5#')).toBeVisible();
+  const before = await fenOnBoard(page);
+  const shown = await watchBoard(page);
+  await name('Bxf7+').hover();
+  await expect.poll(() => pieceOn(page, 'f7')).toBe('white bishop');
+  // Between the two there is nothing to point at, and the mouse takes its time.
+  const [first, second] = [(await name('Bxf7+').boundingBox())!, (await name('Ke7').boundingBox())!];
+  expect(second.y).toBe(first.y);
+  await page.mouse.move((first.x + first.width + second.x) / 2, first.y + first.height / 2);
+  await page.waitForTimeout(600);
+  await expect(line.locator('.on')).toHaveText('Bxf7+');
+  await name('Ke7').hover();
+  await expect.poll(() => pieceOn(page, 'e7')).toBe('black king');
+  await name('Nd5#').hover();
+  await expect.poll(() => pieceOn(page, 'd5')).toBe('white knight');
+  expect(await shown()).toEqual(['d1 e1', 'c4 f7', 'e7 e8', 'c3 d5']);
+  // It has left them all.
+  await page.getByRole('heading', { level: 1 }).hover();
+  await expect.poll(() => fenOnBoard(page)).toBe(before);
+  // Played by itself, each move lights up when it comes.
+  await line.getByRole('button', { name: 'Play it' }).hover();
+  for (const san of ['Bxf7+', 'Ke7', 'Nd5#']) await expect(line.locator('.on')).toHaveText(san);
 });
 
 test('ends a review with pictures of its moments, and opens one again', async ({ page }) => {
@@ -191,6 +241,21 @@ test('counts what a line wins and loses for the side at the bottom', async ({ pa
 
 test.describe('on a phone', () => {
   test.use({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
+
+  test('taps from move to move of a line, and on the board to go back', async ({ page, app }) => {
+    const [id] = await addReviewed(app, [LEGAL()]);
+    await page.goto(`/review/${id}?ply=11`);
+    const line = page.locator('.sequence', { hasText: 'Ke7' });
+    await expect(line).toBeVisible();
+    const shown = await watchBoard(page);
+    for (const san of ['Bxf7+', 'Ke7', 'Nd5#']) {
+      await line.getByRole('button', { name: san, exact: true }).tap();
+      await expect(line.locator('.on')).toHaveText(san);
+    }
+    await page.locator('.board').tap();
+    await expect(line.locator('.on')).toHaveCount(0);
+    await expect.poll(shown).toEqual(['d1 e1', 'c4 f7', 'e7 e8', 'c3 d5', 'd1 e1']);
+  });
 
   test('shows the better move of a picture with one tap, and opens it with the next', async ({ page, app }) => {
     const [id] = await addReviewed(app, [PICTURES()]);

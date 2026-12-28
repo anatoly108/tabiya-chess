@@ -45,10 +45,14 @@ describe('exercises', { timeout: 30_000 }, () => {
     expect(await judgeMove(lost, [], 'c4e4', engine)).toMatchObject({ ok: true });
   });
 
-  it('plays the whole checkmate only as far as the user wants to go', () => {
-    const missed = { id: 'x', kind: 'missed-mate', mateIn: 4, fen: queen.fen, line: ['a2c4'] } as unknown as Mistake;
-    expect(mistakeExercise(missed, 4).rule).toBe('mate');
-    expect(mistakeExercise(missed, 3).rule).toBe('best');
+  it('plays a checkmate that was missed to the end, also when only its first moves are known', async () => {
+    const missed = { id: 'x', kind: 'missed-mate', mateIn: 4, fen: queen.fen, line: ['a2c4'], played: 'a2a3' } as unknown as Mistake;
+    const exercise = mistakeExercise(missed);
+    expect(exercise.rule).toBe('mate');
+    const first = await judgeMove(exercise, [], 'a2c4', engine);
+    expect(first).toMatchObject({ ok: true, done: false });
+    expect(first.rest.length).toBeGreaterThan(1);
+    expect(mistakeExercise({ ...missed, kind: 'blunder', mateIn: null }).rule).toBe('best');
   });
 
   it('takes any checkmate in a pattern about checkmate, and any move as good in the others', async () => {

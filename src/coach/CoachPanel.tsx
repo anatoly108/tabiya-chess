@@ -5,9 +5,9 @@ import { fenAfter, sanOf, type Color } from '../chess/core.ts';
 import { termsIn } from '../data/terms.ts';
 import { THREADS, liveEngine } from '../engine/browser.ts';
 import { Link } from '../ui/bits.tsx';
-import { MoveName, Say } from '../ui/MoveName.tsx';
+import { MoveName, Say, inSequences } from '../ui/MoveName.tsx';
 import { BEST_LINE, INSTRUCTIONS, gatherFacts, questionFor, type CoachContext } from './facts.ts';
-import { moveReader, paragraphsOf, readQuestion, type Before, type LinkedMove } from './links.ts';
+import { goesOn, moveReader, paragraphsOf, readQuestion, type Before, type LinkedMove, type Piece } from './links.ts';
 import { EMPTY_THREAD, useCoach, type Topic } from './store.ts';
 
 const ERRORS: Record<CoachErrorCode, { text: string; action: 'settings' | 'usage' | 'retry' }> = {
@@ -234,13 +234,9 @@ export function Answer({ text, starts, you = null, onPlay, ...before }: Read) {
     <Paragraphs text={text}>
       {(paragraph) => {
         const pieces = read(paragraph);
-        return pieces.map((piece, i) =>
-          typeof piece === 'string' ? (
-            <Say key={i} said={piece} seen={pieces.slice(0, i).flatMap((earlier) => (typeof earlier === 'string' ? termsIn(earlier) : []))} />
-          ) : (
-            <Linked key={i} move={piece} onPlay={onPlay} />
-          ),
-        );
+        return withMoves(pieces, onPlay, (words, i) => (
+          <Say key={i} said={words} seen={pieces.slice(0, i).flatMap((earlier) => (typeof earlier === 'string' ? termsIn(earlier) : []))} />
+        ));
       }}
     </Paragraphs>
   );
@@ -248,7 +244,14 @@ export function Answer({ text, starts, you = null, onPlay, ...before }: Read) {
 
 /** What was asked, in which the moves can be pointed at. */
 const Question = ({ text, starts, you = null, onPlay, ...before }: Read) =>
-  readQuestion(text, starts, you, before).map((piece, i) => (typeof piece === 'string' ? piece : <Linked key={i} move={piece} onPlay={onPlay} />));
+  withMoves(readQuestion(text, starts, you, before), onPlay, (words) => words);
+
+/** The words and the moves of a text. Those that follow one another belong together, whatever is said between them. */
+function withMoves(pieces: Piece[], onPlay: Read['onPlay'], write: (words: string, i: number) => ReactNode): ReactNode[] {
+  const parts = pieces.map((piece, i) => (typeof piece === 'string' ? write(piece, i) : <Linked key={i} move={piece} onPlay={onPlay} />));
+  const moves = pieces.flatMap((piece, i) => (typeof piece === 'string' ? [] : [i]));
+  return inSequences(parts, moves, (move, before) => goesOn(pieces[move] as LinkedMove, pieces[before] as LinkedMove));
+}
 
 /** A move in a text. One that is not allowed shows what would take the king, and cannot be played. */
 export function Linked({ move, onPlay }: { move: LinkedMove; onPlay?: ((move: LinkedMove) => void) | undefined }) {

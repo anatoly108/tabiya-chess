@@ -1,5 +1,5 @@
 import { ArrowLeft, Eye, Grid3x3 } from 'lucide-react';
-import { useState, type ReactNode } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import { walked, type FreeBoard } from '../board/lines.ts';
 import { TryOut } from '../board/TryOut.tsx';
 import type { Color } from '../chess/core.ts';
@@ -12,7 +12,7 @@ import { PHONE } from '../phone/here.ts';
 import { Board } from '../ui/Board.tsx';
 import { Link, useKeys } from '../ui/bits.tsx';
 import { usePointed } from '../ui/MoveName.tsx';
-import { TOUCH } from '../ui/touch.ts';
+import { TOUCH, showTask } from '../ui/touch.ts';
 import { drawExercise } from './drawExercise.ts';
 import { ExerciseCard } from './ExerciseCard.tsx';
 import type { ExerciseState } from './useExercise.ts';
@@ -75,6 +75,9 @@ export function ExerciseStage({
   useKeys((event) => {
     if (event.key === 'Enter' && over && !trying && !(event.target as HTMLElement).closest('button, a')) onNext();
   });
+  // On a phone the page is still where the one before was read to its end.
+  const id = state?.exercise.id;
+  useEffect(() => void (id && showTask()), [id]);
   const drawn = state ? drawExercise(state) : null;
   const asked = asking !== null && asking === state?.exercise.id;
   const tryOut = (uci?: string) => {

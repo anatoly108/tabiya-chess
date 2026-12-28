@@ -105,9 +105,8 @@ function Find({ classics, classic }: { classics: Classic[]; classic: Classic }) 
   const { id, name, hero, notes, key: label, from, mate = null } = classic;
   const lessons = useSettings((s) => s.lessons);
   const record = useSettings((s) => s.recordLesson);
-  const longest = useSettings((s) => s.settings.mateLimit);
   const { line, key, fen, lead, rest } = useMemo(() => momentOf(classic), [classic]);
-  const exercise = useMemo((): Exercise => ({ id: keyOf(id), fen, lead, solution: rest, rule: mate && mate <= longest ? 'mate' : 'best', mateIn: mate }), [id, fen, lead, rest, mate, longest]);
+  const exercise = useMemo((): Exercise => ({ id: keyOf(id), fen, lead, solution: rest, rule: mate ? 'mate' : 'best', mateIn: mate }), [id, fen, lead, rest, mate]);
   const state = useExercise(exercise, (outcome) => record(keyOf(id), outcome === 'shown' ? 0 : 1, 1));
   const context = useMemo(() => talkAbout(line, key + 1, { note: showClassic(classic).note, question: `Why did ${name} play ${line.plies[key]!.san}?` }), [line, key, classic, name]);
   const next = nextToFind(classics, (one) => lessons[keyOf(one.id)], id);

@@ -19,6 +19,10 @@ export type LinkedMove = {
 };
 export type Piece = string | LinkedMove;
 
+/** Whether a move is played from where the other one led, or later on. */
+export const goesOn = (move: LinkedMove, before: LinkedMove) =>
+  move.before === before.after || (move.from === before.from && before.line.every((uci, i) => move.line[i] === uci));
+
 const MOVE = /(\d+)(\.{1,3}|…)\s?(?=[KQRBNOa-h])|\b(O-O-O|O-O|0-0-0|0-0|[KQRBN][a-h]?[1-8]?x?[a-h][1-8]|[a-h](?:x[a-h])?[1-8](?:=[QRBN])?)([+#])?(?![A-Za-z0-9])/g;
 
 /** Who is said to make the next move. "Your knight" does not count: it may be the one that is attacked. */

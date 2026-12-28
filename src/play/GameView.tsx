@@ -197,7 +197,7 @@ export function GameView({ session }: { session: Session }) {
         </header>
         <GameTabs session={session} />
         {game.parent && <ParallelBar session={session} game={game} />}
-        <div className="opening-name">
+        <div className="opening-now">
           <span>{opening?.name ?? (line.startFen !== INITIAL_FEN ? 'From a set position' : ply ? <Term id="book">Out of the book</Term> : 'Starting position')}</span>
           {session.target && <TargetNote session={session} />}
         </div>

@@ -1,5 +1,7 @@
 // Names that show themselves: point at a move and the board plays it, point at a square or a piece
 // and it lights up, point at a line and it plays itself, point at a chess word and a card explains it.
+// Moves that follow one another are inside an element with the class `sequence`: there the board goes
+// from one to the next, and back only when the mouse has left them all.
 import { Play } from 'lucide-react';
 import { useCallback, useEffect, useRef, type ComponentProps, type FocusEvent, type KeyboardEvent, type MouseEvent, type PointerEvent, type ReactNode } from 'react';
 import { create } from 'zustand';
@@ -31,8 +33,10 @@ type Pointed = {
   spot: SpotRef | null;
   /** A chess word, and where it is written. */
   term: { id: string; word: HTMLElement } | null;
+  /** The moves among which it was pointed at. The one on the board is lit up there. */
+  sequence: Element | null;
 };
-const NOTHING: Pointed = { move: null, spot: null, term: null };
+const NOTHING: Pointed = { move: null, spot: null, term: null, sequence: null };
 
 /** What is being pointed at: a move or squares for the board on the page to show, or a word to explain. */
 export const usePointed = create<Pointed>(() => NOTHING);
@@ -45,12 +49,12 @@ const NEXT = 1000;
  * Shows one thing after the other, for as long as nothing else is pointed at. With `rest`, the last
  * one goes away by itself after that time.
  */
-function present(frames: Partial<Pointed>[], rest?: number) {
+function present(frames: Partial<Pointed>[], { sequence = null, rest }: { sequence?: Element | null; rest?: number } = {}) {
   let now: Pointed = NOTHING;
   let timer: number | undefined;
   const on = () => usePointed.getState() === now;
   const put = (i: number) => {
-    now = { ...NOTHING, ...frames[i] };
+    now = { ...NOTHING, sequence, ...frames[i] };
     usePointed.setState(now, true);
     const last = i + 1 === frames.length;
     if (!last || rest) timer = window.setTimeout(() => on() && (last ? stopPointing() : put(i + 1)), last ? rest : NEXT);
@@ -81,7 +85,7 @@ function framesOf({ fen, line, kind = 'idea', answers = 'quiet' }: LineRef): Par
 /** Plays a line by itself, unless the user is already looking at something, and then puts the pieces back. Gives back what ends it. */
 export function playOnce(line: LineRef): () => void {
   const { move, spot, term } = usePointed.getState();
-  return present(move ?? spot ?? term ? [] : framesOf(line), 2400).end;
+  return present(move ?? spot ?? term ? [] : framesOf(line), { rest: 2400 }).end;
 }
 
 /** Long enough that a pointer on its way to something else does not stir the board. */
@@ -89,13 +93,52 @@ const PAUSE = 80;
 /** A card lies over other things, so it waits until the pointer rests. */
 const REST = 220;
 
+/** The board waits this long before it goes back, as the mouse may be on its way to the next move. With a finger that takes longer. */
+const LINGER = 250;
+const TAP = 700;
+
+type Place = { clientX: number; clientY: number };
 /** Where the mouse is. A list that scrolls under a mouse lying still brings new names under it, but nobody pointed at them. */
 let mouse = '';
-const placeOf = ({ clientX, clientY }: { clientX: number; clientY: number }) => `${clientX} ${clientY}`;
-globalThis.addEventListener?.('pointermove', (event) => (mouse = placeOf(event)), true);
+const placeOf = ({ clientX, clientY }: Place) => `${clientX} ${clientY}`;
+
+/** What was pointed at last, and the time until it goes away. */
+let latest: ReturnType<typeof present> | null = null;
+let leaving: number | undefined;
+/** The moves between which the mouse is. The last one stays on the board until the mouse has left them all. */
+let among: Element | null = null;
+
+function stay() {
+  clearTimeout(leaving);
+  leaving = undefined;
+  among = null;
+}
+function goBack() {
+  stay();
+  latest?.end();
+}
+function leave(after = LINGER) {
+  stay();
+  leaving = window.setTimeout(goBack, after);
+}
+const isIn = (box: Element, { clientX: x, clientY: y }: Place) => {
+  const { left, right, top, bottom } = box.getBoundingClientRect();
+  return x >= left && x <= right && y >= top && y <= bottom;
+};
+globalThis.addEventListener?.(
+  'pointermove',
+  (event) => {
+    mouse = placeOf(event);
+    if (among && !isIn(among, event)) leave();
+    // Whoever wants to play a move needs the board as it is.
+    if (leaving && (event.target as Partial<Element>).closest?.('.board')) goBack();
+  },
+  true,
+);
+globalThis.document?.documentElement.addEventListener('pointerleave', () => among && leave());
 
 /** Makes an element show something, or a few things in a row, while the mouse or the keyboard focus is on it. */
-function useShowing(what: () => Partial<Pointed>[], key: string, pause = PAUSE) {
+function useShowing(what: () => Partial<Pointed>[], key: string, { pause = PAUSE, linger = LINGER } = {}) {
   const mine = useRef<ReturnType<typeof present> | null>(null);
   const timer = useRef<number>(undefined);
   /** Where the mouse was lying when this came under it. */
@@ -105,9 +148,15 @@ function useShowing(what: () => Partial<Pointed>[], key: string, pause = PAUSE) 
     mine.current?.end();
     mine.current = null;
   }, []);
-  const show = () => {
+  const show = (name: Element) => {
     hide();
-    mine.current = present(what());
+    stay();
+    mine.current = latest = present(what(), { sequence: name.closest('.sequence') });
+  };
+  const rest = ({ currentTarget }: PointerEvent) => {
+    // What was there before stays until this comes.
+    if (leaving || among) leave(pause + LINGER);
+    timer.current = window.setTimeout(() => show(currentTarget), pause);
   };
   // What disappears under the pointer never sees it leave.
   useEffect(() => hide, [hide, key]);
@@ -120,23 +169,29 @@ function useShowing(what: () => Partial<Pointed>[], key: string, pause = PAUSE) 
       onPointerEnter: (event: PointerEvent) => {
         if (event.pointerType === 'touch') return;
         slidUnder.current = mouse === placeOf(event) ? mouse : null;
-        if (!slidUnder.current) timer.current = window.setTimeout(show, pause);
+        if (!slidUnder.current) rest(event);
       },
       onPointerMove: (event: PointerEvent) => {
         if (!slidUnder.current || slidUnder.current === placeOf(event)) return;
         slidUnder.current = null;
-        timer.current = window.setTimeout(show, pause);
+        rest(event);
       },
       onPointerLeave: (event: PointerEvent) => {
         slidUnder.current = null;
-        if (event.pointerType !== 'touch') hide();
+        if (event.pointerType === 'touch') return;
+        clearTimeout(timer.current);
+        const { sequence } = usePointed.getState();
+        if (sequence?.contains(event.currentTarget) && isIn(sequence, event)) {
+          stay();
+          among = sequence;
+        } else leave(linger);
       },
       // A click means the thing itself, not the picture that was about to come.
       onPointerDown: () => clearTimeout(timer.current),
       onFocus: (event: FocusEvent) => {
-        if (event.currentTarget.matches(':focus-visible')) show();
+        if (event.currentTarget.matches(':focus-visible')) show(event.currentTarget);
       },
-      onBlur: hide,
+      onBlur: () => mine.current?.on() && leave(linger),
     },
   };
 }
@@ -145,11 +200,14 @@ type Showing = ReturnType<typeof useShowing>;
 
 /** A finger cannot rest on something: what it tapped stays shown until it taps something else. */
 function pin({ show, hide }: Showing, name: HTMLElement) {
-  show();
+  show(name);
   const away = ({ target }: Event) => {
     if (!name.contains(target as Node) && !(target as Element).closest('.board, button, a, [role=button]')) return;
     document.removeEventListener('pointerdown', away, true);
-    if (!name.contains(target as Node)) hide();
+    if (name.contains(target as Node)) return;
+    // Another move may be shown next, and until then the board stays as it is. To play on it, it has to go back at once.
+    if ((target as Element).closest('.board')) hide();
+    else leave(TAP);
   };
   document.addEventListener('pointerdown', away, true);
 }
@@ -159,7 +217,7 @@ function toggle(showing: Showing, event: MouseEvent<HTMLElement>) {
   if (!byFinger()) {
     // Enter goes on with what the page is about, instead of showing this once more.
     letGo(event);
-    return showing.show();
+    return showing.show(event.currentTarget);
   }
   if (showing.shown()) return showing.hide();
   pin(showing, event.currentTarget);
@@ -186,8 +244,11 @@ const Word = (props: ComponentProps<'span'>) => (
 /** `onPlay` is what a click does; without it a click shows the move as well. */
 export function MoveName({ move, onPlay, children }: { move: MoveRef; onPlay?: (() => void) | undefined; children?: ReactNode }) {
   const showing = usePointing(move);
+  const name = useRef<HTMLSpanElement>(null);
+  /** It is the one on the board, also while a line plays itself and between two moves of a sequence. */
+  const on = usePointed(({ sequence, move: now }) => now?.uci === move.uci && now.before === move.fen && !!sequence?.contains(name.current));
   return (
-    <Word className="move-link" {...showing.handlers} onClick={(event) => (onPlay ? onPlay() : toggle(showing, event))}>
+    <Word ref={name} className={`move-link${on ? ' on' : ''}`} {...showing.handlers} onClick={(event) => (onPlay ? onPlay() : toggle(showing, event))}>
       {children ?? sanOf(move.fen, move.uci)}
     </Word>
   );
@@ -216,7 +277,7 @@ export function LineName({ line }: { line: LineRef }) {
 /** A chess word, explained next to it. */
 export function Term({ id, children }: { id: string; children: ReactNode }) {
   const word = useRef<HTMLSpanElement>(null);
-  const showing = useShowing(() => [{ term: { id, word: word.current! } }], id, REST);
+  const showing = useShowing(() => [{ term: { id, word: word.current! } }], id, { pause: REST, linger: 0 });
   return (
     <Word ref={word} className="term" aria-describedby="term-card" {...showing.handlers} onClick={(event) => toggle(showing, event)}>
       {children}
@@ -252,19 +313,40 @@ export function MoveButton({ move, still = false, twice = false, onClick, ...but
 }
 
 /**
+ * Puts the moves of a text that follow one another into one element, with what is written between them. `moves` says where
+ * they are, and `goesOn` whether one of them goes on from the one before it.
+ */
+export function inSequences(parts: ReactNode[], moves: number[], goesOn: (move: number, before: number) => boolean): ReactNode[] {
+  const out: ReactNode[] = [];
+  let done = 0;
+  for (let i = 0; i < moves.length; i += 1) {
+    const from = moves[i]!;
+    while (i + 1 < moves.length && goesOn(moves[i + 1]!, moves[i]!)) i += 1;
+    const to = moves[i]! + 1;
+    if (to - from === 1) continue;
+    out.push(...parts.slice(done, from), <span key={`${from} to ${to}`} className="sequence">{parts.slice(from, to)}</span>);
+    done = to;
+  }
+  return [...out, ...parts.slice(done)];
+}
+
+/**
  * A sentence in which every move, piece and square can be pointed at, and the words of chess. `seen` are the ones explained
  * before. Without a board on the page there are no squares to show.
  */
 export function Say({ said, seen, board = true }: { said: Said | string; seen?: readonly string[] | undefined; board?: boolean }) {
   const marked = new Set(seen);
-  return (typeof said === 'string' ? [said] : said)
+  const parts = (typeof said === 'string' ? [said] : said)
     .flatMap<Said[number] | TermRef>((part) => (typeof part === 'string' ? withTerms(part, marked) : part))
-    .flatMap<Said[number] | TermRef>((part) => (typeof part === 'string' && board ? withSpots(part) : part))
-    .map((part, i) =>
-      typeof part === 'string' ? part
-      : 'uci' in part ? <MoveName key={i} move={part} />
-      : 'line' in part ? <LineName key={i} line={part} />
-      : 'term' in part ? <Term key={i} id={part.term}>{part.text}</Term>
-      : <Spot key={i} spot={part} />,
-    );
+    .flatMap<Said[number] | TermRef>((part) => (typeof part === 'string' && board ? withSpots(part) : part));
+  const written = parts.map((part, i) =>
+    typeof part === 'string' ? part
+    : 'uci' in part ? <MoveName key={i} move={part} />
+    : 'line' in part ? <LineName key={i} line={part} />
+    : 'term' in part ? <Term key={i} id={part.term}>{part.text}</Term>
+    : <Spot key={i} spot={part} />,
+  );
+  const moves = parts.flatMap((part, i) => (typeof part !== 'string' && ('uci' in part || 'line' in part) ? [i] : []));
+  // With words between them, they are about different things.
+  return inSequences(written, moves, (move, before) => parts.slice(before + 1, move).every((part) => typeof part === 'string' && !/\p{L}/u.test(part)));
 }

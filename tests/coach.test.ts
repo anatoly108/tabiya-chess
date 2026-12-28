@@ -1,6 +1,6 @@
 import { afterAll, describe, expect, it } from 'vitest';
 import { gatherFacts, questionFor, type CoachContext } from '../src/coach/facts.ts';
-import { moveReader, paragraphsOf, readQuestion, type Before, type LinkedMove, type Piece } from '../src/coach/links.ts';
+import { goesOn, moveReader, paragraphsOf, readQuestion, type Before, type LinkedMove, type Piece } from '../src/coach/links.ts';
 import { INITIAL_FEN, fenAfter, legalMoves, positionFromFen, sanOf, turnOf, type Color } from '../src/chess/core.ts';
 import { lastFen } from '../src/chess/game.ts';
 import { nodeEngine } from '../src/engine/node.ts';
@@ -58,6 +58,8 @@ describe('move links', () => {
     expect(linked.map((m) => m.text)).toEqual(['8.Nh3', '8...Bg4', '9.Qd2', 'Nd4', '10.Nb5', 'Nf3+', '11.gxf3', 'Bxh3', '8.Nf3']);
     expect(linked[7]!.line).toHaveLength(7);
     expect(linked[8]!.before).toBe(fen);
+    // They are one line, until the move that would have been better.
+    expect(linked.slice(1).map((move, i) => goesOn(move, linked[i]!))).toEqual([true, true, true, true, true, true, true, false]);
   });
 
   it('puts a reply after the move it answers', () => {

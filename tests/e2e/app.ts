@@ -45,8 +45,8 @@ export const test = base.extend<{ empty: void }, { app: string }>({
         const all = (await fetch(`${app}/api/${kind}`).then((r) => r.json())) as { id: string }[];
         for (const { id } of all) await fetch(`${app}/api/${kind}/${id}`, { method: 'DELETE', headers: { origin: app } });
       }
-      // Nobody has asked the next one whether only the first try counts.
-      const change = { type: 'settings', values: { hardcore: false }, at: Date.now() };
+      // Nobody has asked the next one whether only the first try counts, or for shorter checkmates.
+      const change = { type: 'settings', values: { hardcore: false, mateLimit: 3 }, at: Date.now() };
       await fetch(`${app}/api/memory`, { method: 'PATCH', headers: { origin: app, 'content-type': 'application/json' }, body: JSON.stringify(change) });
       await use();
     },

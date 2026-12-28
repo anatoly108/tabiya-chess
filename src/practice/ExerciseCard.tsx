@@ -16,10 +16,10 @@ const roleOn = (fen: string, square: string) =>
 const moves = (n: number, more = '') => `${n} ${more}${n === 1 ? 'move' : 'moves'}`;
 
 const Moves = ({ line }: { line: GameLine }) => (
-  <>
+  <span className="sequence">
     {line.plies.map((p, i) => <Fragment key={i}><MoveName move={{ fen: fenAt(line, i), uci: p.uci, kind: 'best' }} /> </Fragment>)}
     <Say said={playIt(line.startFen, line.plies.map(({ uci }) => uci), 'best')} />
-  </>
+  </span>
 );
 
 /** The task, what happened, and what to do next. */
@@ -41,7 +41,7 @@ export function ExerciseCard({
   /** What to say about the move, instead of what the app works out by itself. */
   about?: ReactNode;
 }) {
-  const { status, wrong, hint, next, exercise, line, side, alternative, left } = state;
+  const { status, wrong, hint, next, exercise, line, side, alternative } = state;
   const over = status === 'solved' || status === 'revealed';
   const ready = status === 'your-turn' || status === 'wrong';
   const first: MoveRef = { fen: exercise.fen, uci: exercise.solution[0]!, kind: 'best' };
@@ -53,7 +53,7 @@ export function ExerciseCard({
     // The notation already says as much.
     : said.length && said[0] !== 'Gives check.' && said[0] !== 'It is checkmate.' ? <Say said={exercise.rule === 'best' ? [...said, ...playedOut(exercise.fen, exercise.solution, 'best')] : said} />
     // One move that does nothing in particular: the moves after it show what it is for.
-    : exercise.mateIn === null && exercise.rule === 'best' ? <Say said={quietly(exercise.fen, exercise.solution)} />
+    : exercise.rule === 'best' ? <Say said={quietly(exercise.fen, exercise.solution)} />
     : null;
   const slow = status === 'wrong' && wrong!.why.slow;
   const mates = exercise.rule === 'mate' ? exercise.mateIn! : null;
@@ -79,10 +79,10 @@ export function ExerciseCard({
           </>
         ) : (
           <>
-            <h3>{alternative ? (left === null ? 'That works too.' : `That forces checkmate too, in ${moves(left + 1)}.`) : by ? `Yes, that is what ${by} played.` : state.outcome === 'clean' ? 'Yes, that is it.' : state.outcome === 'helped' ? 'Found it.' : 'That is the move.'}</h3>
+            <h3>{alternative ? 'That works too.' : by ? `Yes, that is what ${by} played.` : state.outcome === 'clean' ? 'Yes, that is it.' : state.outcome === 'helped' ? 'Found it.' : 'That is the move.'}</h3>
             <div>
               {alternative
-                ? <>{by ? `${by} played` : left !== null ? 'The quickest way is' : exercise.rule === 'line' ? 'The idea here was' : 'Stockfish slightly prefers'} <MoveName move={first} />. {what}</>
+                ? <>{by ? `${by} played` : exercise.rule === 'line' ? 'The idea here was' : 'Stockfish slightly prefers'} <MoveName move={first} />. {what}</>
                 : <><p><Moves line={line} /></p>{(about || mates === null) && what}</>}
             </div>
           </>
