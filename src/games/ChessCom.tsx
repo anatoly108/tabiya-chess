@@ -10,7 +10,7 @@ const clock = (time: number) => new Date(time).toLocaleTimeString([], { hour: '2
 export function ChessCom({ manage = false }: { manage?: boolean }) {
   const player = useSettings((s) => s.settings.chessCom);
   const change = useSettings((s) => s.change);
-  const { running, checked, error, check, connect } = useChessCom();
+  const { running, checked, error, behind, check, connect } = useChessCom();
   const [name, setName] = useState('');
   const field = useId();
   const [busy, setBusy] = useState(false);
@@ -24,14 +24,23 @@ export function ChessCom({ manage = false }: { manage?: boolean }) {
           <small role="status">
             {running !== null
               ? running > 0 ? `${running} games so far…` : 'Looking for new games…'
-              : error ?? `New games come in by themselves.${checked ? ` Last checked at ${clock(checked)}.` : ''}`}
+              : error ??
+                (behind
+                  ? `Nothing new in chess.com’s list from ${clock(behind.from)}. It makes a new one about every half hour, and Tabiya looks again at ${clock(behind.again)}.`
+                  : `New games come in by themselves.${checked ? ` Last checked at ${clock(checked)}.` : ''}`)}
           </small>
         </div>
         <button
           className="button"
           disabled={running !== null}
           onClick={() =>
-            void check().then((n) => toast(n ? newGames(n) : 'No new games'), (e: Error) => toast(e.message, true))
+            void check().then(
+              (n) => {
+                const { behind: old } = useChessCom.getState();
+                toast(n ? newGames(n) : old ? `Nothing new in chess.com’s list from ${clock(old.from)}` : 'No new games');
+              },
+              (e: Error) => toast(e.message, true),
+            )
           }
         >
           <RefreshCw aria-hidden /> Check now

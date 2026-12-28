@@ -9,6 +9,7 @@ import type {
   DoneExercise,
   EngineStatus,
   FinishedGame,
+  GameList,
   GameSummary,
   Mistake,
   NewGame,
@@ -29,7 +30,8 @@ import { ApiError } from './errors.ts';
 
 export { ApiError };
 
-async function call<T>(method: string, path: string, body?: unknown, keepalive = false): Promise<T> {
+/** What the local server says, with the headers of its answer. */
+async function ask(method: string, path: string, body?: unknown, keepalive = false): Promise<{ data: unknown; headers: Headers }> {
   let response: Response;
   try {
     response = await fetch(path, {
@@ -44,8 +46,10 @@ async function call<T>(method: string, path: string, body?: unknown, keepalive =
   }
   const data = (await response.json().catch(() => ({}))) as { error?: string };
   if (!response.ok) throw new ApiError(data.error ?? 'The request failed.', response.status);
-  return data as T;
+  return { data, headers: response.headers };
 }
+
+const call = async <T,>(...request: Parameters<typeof ask>) => (await ask(...request)).data as T;
 
 const onThisMac = {
   games: () => call<GameSummary[]>('GET', '/api/games'),
@@ -55,8 +59,11 @@ const onThisMac = {
   saveReview: (id: string, update: ReviewUpdate) => call('PUT', `/api/games/${id}/review`, update),
   deleteGame: (id: string) => call('DELETE', `/api/games/${id}`),
   chessComMonths: (name: string) => call<string[]>('GET', `/api/chesscom/${encodeURIComponent(name)}`),
-  chessComGames: (name: string, month: string) =>
-    call<FinishedGame[]>('GET', `/api/chesscom/${encodeURIComponent(name)}/${month}`),
+  /** The games of a month such as "2026/12", or of a time control such as "live/600/5". */
+  async chessComGames(name: string, which: string): Promise<GameList> {
+    const { data, headers } = await ask('GET', `/api/chesscom/${encodeURIComponent(name)}/${which}`);
+    return { games: data as FinishedGame[], made: Date.now() - Number(headers.get('age') ?? 0) * 1000 };
+  },
   players: () => call<StudiedPlayer[]>('GET', '/api/players'),
   savePlayer: (name: string, study: unknown) => call<StudiedPlayer>('PUT', `/api/players/${encodeURIComponent(name)}`, study),
   tournaments: () => call<TournamentLists>('GET', '/api/tournaments'),

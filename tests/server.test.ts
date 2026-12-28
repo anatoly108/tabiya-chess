@@ -572,6 +572,38 @@ describe('chess.com', () => {
     expect(asked).toEqual(['https://api.chess.com/pub/player/erik/games/2026/12']);
   });
 
+  it('gives the games with one time control', async () => {
+    const asked = answer(() => Response.json({ games: [{ end_time: 30, rules: 'chess', pgn: '1. e4 *' }] }));
+    expect(await json(call('GET', '/api/chesscom/Erik/live/600/5'))).toEqual([{ ended: 30, pgn: '1. e4 *' }]);
+    expect(asked).toEqual(['https://api.chess.com/pub/player/erik/games/live/600/5']);
+    expect((await call('GET', '/api/chesscom/erik/live/600/five')).status).toBe(400);
+    expect(asked).toHaveLength(1);
+  });
+
+  it('knows how old a list is, also from a copy that looks younger', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    try {
+      const start = Date.UTC(2026, 11, 28, 8);
+      /** The age that is passed on, so many seconds after the start, when chess.com says this about its answer. */
+      const age = async (seconds: number, said: number | null) => {
+        vi.setSystemTime(start + seconds * 1000);
+        answer(() => Response.json({ games: [] }, { headers: said === null ? {} : { Age: `${said}` } }));
+        return Number((await call('GET', '/api/chesscom/punctual/2026/12')).headers.get('age'));
+      };
+      expect(await age(0, null)).toBe(0);
+      expect(await age(120, 120)).toBe(120);
+      // Copied from the same list after five minutes, and only that counts for the copy.
+      expect(await age(310, 10)).toBe(310);
+      expect(await age(1500, 200)).toBe(1500);
+      // A new one.
+      expect(await age(1860, null)).toBe(0);
+      // Nobody has asked for so long that it cannot be the same one any more.
+      expect(await age(1860 + 3600, 40)).toBe(40);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('never leaves the games service, whatever the name', async () => {
     const asked = answer(() => Response.json({ archives: [] }));
     await call('GET', `/api/chesscom/${encodeURIComponent('../../x?y#z')}`);

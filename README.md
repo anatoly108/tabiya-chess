@@ -43,7 +43,9 @@ games from chess.com, tournaments and videos need it.
 - **Games that wait for you.** *New game* starts another one at any time. The game you leave is
   kept with its parallel games, moves and clocks; *Your games* takes you back to it.
 - **Your chess.com games.** Give your username once. Every finished game comes in, and new ones
-  follow whenever the app is open. No password: chess.com publishes finished games.
+  follow by themselves when you come back to the app. chess.com hands out the same list for up to
+  half an hour: when a game is not in it yet, Tabiya says from when the list is, and looks again.
+  No password: chess.com publishes finished games.
 - **Rematch.** Pick someone you played on chess.com. Tabiya goes through their recent games, tells
   you how they play and what they get wrong, and plays on as they do: their openings, their level,
   their habits. The moves come from [Maia-3](https://github.com/CSSLab/maia3), a network that

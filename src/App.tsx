@@ -13,8 +13,9 @@ import { GamesPage } from './games/GamesPage.tsx';
 import { useImportAnywhere } from './games/ImportBox.tsx';
 import { SettingsPage } from './settings/SettingsPage.tsx';
 import { api } from './state/api.ts';
-import { newGames, useChessCom } from './state/chesscom.ts';
+import { useChessCom } from './state/chesscom.ts';
 import { useLibrary } from './state/library.ts';
+import { whenBack } from './state/presence.ts';
 import { navigate, useRoute } from './state/router.ts';
 import { useSettings } from './state/settings.ts';
 import { Dialog, toast } from './ui/bits.tsx';
@@ -76,10 +77,7 @@ export function App() {
   // have played on chess.com.
   useEffect(() => {
     if (state !== 'ready') return;
-    const lookForGames = () => {
-      if (document.visibilityState === 'hidden') return;
-      useChessCom.getState().check().then((n) => n > 0 && toast(newGames(n)), () => undefined);
-    };
+    const lookForGames = () => void useChessCom.getState().look();
     const reload = () => {
       void useSettings.getState().load().catch(() => undefined);
       void useLibrary.getState().refresh().catch(() => undefined);
@@ -87,7 +85,6 @@ export function App() {
     const catchUp = () => {
       reload();
       void catchUpGames().catch(() => undefined);
-      lookForGames();
     };
     // The phone may bring its results while this window is in front.
     let known = performance.timeOrigin;
@@ -98,11 +95,13 @@ export function App() {
       known = Math.max(known, at);
     };
     lookForGames();
+    const stop = whenBack(lookForGames);
     addEventListener('focus', catchUp);
-    const timers = [setInterval(lookForGames, 5 * 60_000), setInterval(() => void lookAtPhone().catch(() => undefined), 5000)];
+    const timer = setInterval(() => void lookAtPhone().catch(() => undefined), 5000);
     return () => {
+      stop();
       removeEventListener('focus', catchUp);
-      timers.forEach(clearInterval);
+      clearInterval(timer);
     };
   }, [state]);
 

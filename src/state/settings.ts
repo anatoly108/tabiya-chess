@@ -48,8 +48,11 @@ export type Settings = {
   lens: Lens;
   /** The user's player names on chess.com and elsewhere. */
   names: string[];
-  /** Whose games to bring in, and when the newest one already here ended (in seconds). */
-  chessCom: { name: string; since: number } | null;
+  /**
+   * Whose games to bring in. Every one that ended by `since` is here (in seconds), and so are the
+   * later ones that ended in `early`, which came from another list.
+   */
+  chessCom: { name: string; since: number; early?: number[] } | null;
   setup: Setup;
 };
 
@@ -98,6 +101,8 @@ type Store = Memory & {
   removeName: (name: string) => void;
   /** Every chess.com game of this player that ended by then is here. */
   reached: (name: string, time: number) => void;
+  /** The games that ended at these times are here, but perhaps not all that came before them. */
+  cameEarly: (name: string, times: number[]) => void;
   /** `clean` is whether the line was played from memory without a slip, or null with help on. */
   recordOpening: (key: string, clean: boolean | null) => void;
   /** Takes an opening off the list of those being learned. */
@@ -214,12 +219,24 @@ export const useSettings = create<Store>((set, get) => {
     removeName: (name) =>
       make(({ settings }) => ({ settings: { ...settings, names: settings.names.filter((n) => n !== name) } })),
 
-    reached: (name, time) =>
+    reached: (name, time) => {
+      const { chessCom } = get().settings;
+      if (chessCom?.name !== name || chessCom.since >= time) return;
+      make(({ settings }) => {
+        if (settings.chessCom?.name !== name || settings.chessCom.since >= time) return {};
+        const early = settings.chessCom.early?.filter((ended) => ended > time);
+        return { settings: { ...settings, chessCom: { name, since: time, ...(early?.length ? { early } : {}) } } };
+      });
+    },
+
+    cameEarly(name, times) {
+      if (!times.length) return;
       make(({ settings }) =>
-        settings.chessCom?.name === name && settings.chessCom.since < time
-          ? { settings: { ...settings, chessCom: { name, since: time } } }
+        settings.chessCom?.name === name
+          ? { settings: { ...settings, chessCom: { ...settings.chessCom, early: [...new Set([...(settings.chessCom.early ?? []), ...times])] } } }
           : {},
-      ),
+      );
+    },
 
     recordOpening: (key, clean) =>
       make(({ openings }) => ({ openings: { ...openings, [key]: afterRun(openings[key], clean, Date.now()) } })),

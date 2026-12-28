@@ -1,14 +1,14 @@
-import { Hono } from 'hono';
+import { Hono, type Context } from 'hono';
 import { HTTPException } from 'hono/http-exception';
 import { streamSSE } from 'hono/streaming';
 import { z } from 'zod';
 import { PROGRESS, further, type DayOfTen } from '../shared/changes.ts';
-import type { CoachErrorCode, NewGame, ReviewUpdate, SavedGame } from '../shared/types.ts';
+import type { CoachErrorCode, GameList, NewGame, ReviewUpdate, SavedGame } from '../shared/types.ts';
 import { ask } from './chatgpt/ask.ts';
 import { CALLBACK_PATH, beginSignIn, finishSignIn } from './chatgpt/auth.ts';
 import { asCoachError } from './chatgpt/errors.ts';
 import { activeModel, chooseModel, disconnect, models, status } from './chatgpt/session.ts';
-import { gamesOf, monthsOf } from './chesscom.ts';
+import { gamesOf, gamesWith, monthsOf } from './chesscom.ts';
 import type { Database } from './db.ts';
 import { maia } from './engines.ts';
 import { findTournaments, roundPgn, tournament, tournaments } from './lichess.ts';
@@ -137,9 +137,15 @@ export function createApi(db: Database, port: number, phone?: PhoneAccess, afres
 
   // ---- chess.com ---------------------------------------------------------------------------
   api.get('/api/chesscom/:name', async (c) => c.json(await monthsOf(playerName.parse(c.req.param('name')))));
+  /** How old the list is goes along in the way the web has for it. */
+  const listed = (c: Context, { games, made }: GameList) => c.json(games, 200, { Age: `${Math.max(0, Math.round((Date.now() - made) / 1000))}` });
   api.get('/api/chesscom/:name/:year/:month', async (c) => {
     const { name, year, month } = c.req.param();
-    return c.json(await gamesOf(playerName.parse(name), `${year}/${month}`));
+    return listed(c, await gamesOf(playerName.parse(name), `${year}/${month}`));
+  });
+  api.get('/api/chesscom/:name/live/:time/:increment', async (c) => {
+    const { name, time, increment } = c.req.param();
+    return listed(c, await gamesWith(playerName.parse(name), `${time}/${increment}`));
   });
 
   api.get('/api/players', (c) => c.json(db.listPlayers()));

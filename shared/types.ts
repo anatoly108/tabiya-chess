@@ -83,6 +83,8 @@ export type NewGame = Omit<GameSummary, 'id' | 'addedAt' | 'reviewed' | 'strengt
 
 /** A game from chess.com. `ended` is in seconds; there is no PGN for variants. */
 export type FinishedGame = { ended: number; pgn: string | null };
+/** Finished games, the oldest first, and when chess.com made the list. It hands out the same one for half an hour. */
+export type GameList = { made: number; games: FinishedGame[] };
 
 export type ReviewUpdate = {
   review: unknown;

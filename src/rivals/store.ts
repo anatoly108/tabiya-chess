@@ -1,6 +1,6 @@
 // The people the user has played, and what their games say about how they play.
 import { create } from 'zustand';
-import type { FinishedGame, StudiedPlayer } from '../../shared/types.ts';
+import type { StudiedPlayer } from '../../shared/types.ts';
 import { importPgn, type ImportedGame } from '../chess/pgn.ts';
 import { api } from '../state/api.ts';
 import { useLibrary } from '../state/library.ts';
@@ -33,7 +33,7 @@ async function latestGames(name: string): Promise<ImportedGame[]> {
   const months = (await api.chessComMonths(name)).reverse();
   const bySpeed: Record<Speed, string[]> = { rapid: [], blitz: [], bullet: [], daily: [] };
   for (const month of months.slice(0, MONTHS)) {
-    const games: FinishedGame[] = await api.chessComGames(name, month);
+    const { games } = await api.chessComGames(name, month);
     for (const { pgn } of games.reverse()) if (pgn) bySpeed[speedIn(pgn)].push(pgn);
     const total = Object.values(bySpeed).flat().length;
     if (bySpeed.rapid.length >= WANTED || (total >= 4 * WANTED && month !== months[0])) break;
