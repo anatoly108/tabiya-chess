@@ -316,18 +316,6 @@ export function PieceIcon({ role, color, set }: { role: Role; color: Color; set?
   return <img className="piece-icon" alt="" draggable={false} src={`/pieces/${set ?? chosen}/${color[0]}${LETTER[role]}.svg`} />;
 }
 
-export const PIECE_SETS = [
-  { id: 'cburnett', name: 'Classic' },
-  { id: 'merida', name: 'Merida' },
-];
-
-export const BOARDS = [
-  { id: 'vinyl', name: 'Vinyl' },
-  { id: 'walnut', name: 'Walnut' },
-  { id: 'slate', name: 'Slate' },
-  { id: 'club', name: 'Club green' },
-];
-
 /** Piece images for the chosen set, as one small stylesheet. */
 export function PieceStyles() {
   const { pieces, board } = useSettings((s) => s.settings);

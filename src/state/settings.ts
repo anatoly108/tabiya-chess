@@ -6,6 +6,7 @@ import { PHONE } from '../phone/here.ts';
 import { catchUpToday } from '../practice/today.ts';
 import type { Depth } from '../review/analyse.ts';
 import { toast } from '../ui/bits.tsx';
+import { BOARDS, PIECE_SETS, oneOf } from '../ui/looks.ts';
 import { api } from './api.ts';
 import { wordsFor } from './errors.ts';
 import { afterRun, type OpeningProgress } from './recall.ts';
@@ -64,8 +65,8 @@ export type LessonResult = { right: number; of: number; last: number; /** Where 
 
 const DEFAULTS: Settings = {
   theme: 'auto',
-  board: 'vinyl',
-  pieces: 'cburnett',
+  board: BOARDS[0]!.id,
+  pieces: PIECE_SETS[0]!.id,
   sound: true,
   coordinates: true,
   showMoves: true,
@@ -130,7 +131,7 @@ async function stored(): Promise<Memory & { today: unknown }> {
   const memory = await api.memory();
   const saved = (memory['settings'] ?? {}) as Partial<Settings>;
   return {
-    settings: { ...DEFAULTS, ...saved, setup: { ...DEFAULTS.setup, ...saved.setup } },
+    settings: { ...DEFAULTS, ...saved, board: oneOf(BOARDS, saved.board), pieces: oneOf(PIECE_SETS, saved.pieces), setup: { ...DEFAULTS.setup, ...saved.setup } },
     openings: (memory['openings'] ?? {}) as Memory['openings'],
     patterns: (memory['patterns'] ?? {}) as Memory['patterns'],
     lessons: (memory['lessons'] ?? {}) as Memory['lessons'],
