@@ -2,6 +2,8 @@ import { Dumbbell, GraduationCap, Grid3x3, LibraryBig, Pause, Play, Settings2, S
 import { useEffect, useState } from 'react';
 import { BoardPage } from './board/BoardPage.tsx';
 import { useCoach } from './coach/store.ts';
+import { DEMO } from './demo/here.ts';
+import { Welcome } from './demo/Welcome.tsx';
 import { LearnPage } from './learn/LearnPage.tsx';
 import { startController } from './play/controller.ts';
 import { catchUp as catchUpGames } from './play/saved.ts';
@@ -18,7 +20,7 @@ import { useLibrary } from './state/library.ts';
 import { whenBack } from './state/presence.ts';
 import { navigate, useRoute } from './state/router.ts';
 import { useSettings } from './state/settings.ts';
-import { Dialog, toast } from './ui/bits.tsx';
+import { Dialog, Link, toast } from './ui/bits.tsx';
 import { Boot, Frame, type Place } from './ui/Frame.tsx';
 import { letGo } from './ui/letGo.ts';
 import { YouPage } from './you/YouPage.tsx';
@@ -31,6 +33,14 @@ const PAGES: Place[] = [
   { id: 'games', path: '/games', label: 'Games', Icon: LibraryBig },
   { id: 'settings', path: '/settings', label: 'Settings', Icon: Settings2 },
 ];
+
+const Nothing = () => (
+  <div className="page finished">
+    <h1>There is nothing here</h1>
+    <p>No page of Tabiya has this address.</p>
+    <Link to="/" className="button primary">Play</Link>
+  </div>
+);
 
 /** Pages that belong to another one. */
 const PARTS: Record<string, string> = { rivals: 'play', review: 'games', you: 'practice' };
@@ -109,7 +119,7 @@ export function App() {
 
   return (
     <>
-      <Frame places={PAGES} part={PARTS[page] ?? page} more={<AnalysisChip />}>
+      <Frame places={PAGES} part={PARTS[page] ?? page} more={<><AnalysisChip />{DEMO && <Welcome />}</>}>
         {page === 'review' && id ? (
           <ReviewPage key={id} id={id} />
         ) : page === 'practice' ? (
@@ -126,8 +136,10 @@ export function App() {
           <GamesPage />
         ) : page === 'settings' ? (
           <SettingsPage />
-        ) : (
+        ) : page === 'play' ? (
           <PlayPage />
+        ) : (
+          <Nothing />
         )}
       </Frame>
       {dropping && <div className="drop-here" aria-hidden><p>Drop your PGN files</p></div>}

@@ -1,8 +1,10 @@
 import { useEffect, useRef, useSyncExternalStore } from 'react';
+import { addressOf, pagePath } from '../base.ts';
 
 const listeners = new Set<() => void>();
 const notify = () => listeners.forEach((listener) => listener());
-const here = () => location.pathname + location.search;
+/** The page that is open, with what its address says about it. */
+export const here = () => pagePath() + location.search;
 
 /** The way to this page, with how far down each page on it was scrolled. */
 type Step = { url: string; y: number };
@@ -47,16 +49,16 @@ for (const touch of ['wheel', 'touchstart', 'pointerdown', 'keydown'])
 
 export function navigate(path: string, options: { replace?: boolean } = {}) {
   if (options.replace) {
-    history.replaceState(null, '', path);
+    history.replaceState(null, '', addressOf(path));
     current = here();
     return notify();
   }
-  if (path !== here()) history.pushState(null, '', path);
+  if (path !== here()) history.pushState(null, '', addressOf(path));
   arrive();
 }
 
 /** The page before this one, or null for whoever came straight here. */
-export const cameFrom = () => trail.findLast(({ url }) => new URL(url, location.origin).pathname !== location.pathname)?.url ?? null;
+export const cameFrom = () => trail.findLast(({ url }) => new URL(url, location.origin).pathname !== pagePath())?.url ?? null;
 
 /** A choice on a page. It is part of the address, so it is still there when the user comes back. */
 export function useChoice<T extends string>(name: string): [T | null, (value: T) => void] {
@@ -66,7 +68,7 @@ export function useChoice<T extends string>(name: string): [T | null, (value: T)
     (value) => {
       const next = new URLSearchParams(location.search);
       next.set(name, value);
-      navigate(`${location.pathname}?${next}`, { replace: true });
+      navigate(`${pagePath()}?${next}`, { replace: true });
     },
   ];
 }

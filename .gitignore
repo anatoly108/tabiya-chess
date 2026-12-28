@@ -1,11 +1,9 @@
 node_modules/
 dist/
+dist-demo/
 .local/
 test-results/
 playwright-report/
 *.log
 .DS_Store
 .env*
-
-test-results/
-playwright-report/

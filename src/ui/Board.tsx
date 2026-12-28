@@ -5,6 +5,7 @@ import type { Key } from '@lichess-org/chessground/types';
 import { chessgroundDests } from 'chessops/compat';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type MouseEvent, type PointerEvent, type ReactNode } from 'react';
 import '@lichess-org/chessground/assets/chessground.base.css';
+import { addressOf } from '../base.ts';
 import { positionFromFen, turnOf, type Color, type Role } from '../chess/core.ts';
 import { makePly } from '../chess/game.ts';
 import { useLook } from '../look/store.ts';
@@ -310,10 +311,11 @@ export function Board({
 }
 
 const LETTER: Record<Role, string> = { king: 'K', queen: 'Q', rook: 'R', bishop: 'B', knight: 'N', pawn: 'P' };
+const pictureOf = (set: string, color: Color, role: Role) => addressOf(`/pieces/${set}/${color[0]}${LETTER[role]}.svg`);
 
 export function PieceIcon({ role, color, set }: { role: Role; color: Color; set?: string }) {
   const chosen = useSettings((s) => s.settings.pieces);
-  return <img className="piece-icon" alt="" draggable={false} src={`/pieces/${set ?? chosen}/${color[0]}${LETTER[role]}.svg`} />;
+  return <img className="piece-icon" alt="" draggable={false} src={pictureOf(set ?? chosen, color, role)} />;
 }
 
 /** Piece images for the chosen set, as one small stylesheet. */
@@ -325,7 +327,7 @@ export function PieceStyles() {
   const rules = (['white', 'black'] as const).flatMap((color) =>
     (Object.keys(LETTER) as Role[]).map(
       (role) =>
-        `.cg-wrap piece.${role}.${color}{--piece:url(/pieces/${pieces}/${color[0]}${LETTER[role]}.svg)}`,
+        `.cg-wrap piece.${role}.${color}{--piece:url(${pictureOf(pieces, color, role)})}`,
     ),
   );
   return <style>{rules.join('')}</style>;

@@ -1,11 +1,13 @@
 import { useCallback, useEffect, useState } from 'react';
+import { DEMO } from '../demo/here.ts';
 import { prepareMaia, useMaia } from '../engine/people.ts';
 import { api } from '../state/api.ts';
 
 export type MaiaState = { ready: boolean; error: string | null; retry: () => void };
 
-/** Gets Maia onto this computer as soon as it is `wanted`. */
+/** Gets Maia onto this computer as soon as it is `wanted`. Whoever only looks at the demo is asked first. */
 export function useMaiaFor(wanted: boolean): MaiaState {
+  const here = useHasMaia();
   const ready = useMaia((s) => s.status?.state === 'ready');
   const [error, setError] = useState<string | null>(null);
   const get = useCallback(() => {
@@ -13,8 +15,8 @@ export function useMaiaFor(wanted: boolean): MaiaState {
     prepareMaia().catch((e: Error) => setError(e.message));
   }, []);
   useEffect(() => {
-    if (wanted) get();
-  }, [wanted, get]);
+    if (wanted && (here || !DEMO)) get();
+  }, [wanted, here, get]);
   return { ready, error, retry: get };
 }
 
@@ -42,6 +44,7 @@ export function MaiaProgress({ maia }: { maia: MaiaState }) {
         <button className="button" onClick={maia.retry}>Try again</button>
       </div>
     );
+  if (DEMO && status?.state === 'missing') return <button className="button" onClick={maia.retry}>Get Maia, once, {megabytes(status.total)} MB</button>;
   if (status?.state !== 'downloading') return null;
   return (
     <div className="maia-progress" role="status">

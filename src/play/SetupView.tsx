@@ -5,6 +5,7 @@ import { COLOR_NAME, INITIAL_FEN, opposite, parseSanLine, type Color } from '../
 import type { Book } from '../chess/book.ts';
 import { extend, newLine } from '../chess/game.ts';
 import { lessonById } from '../data/repertoire.ts';
+import { DEMO } from '../demo/here.ts';
 import { OpeningList, OpeningRow, OpeningSearch } from '../openings/OpeningList.tsx';
 import { useSettings, type Clock, type Guide, type Setup } from '../state/settings.ts';
 import { MaiaProgress, useMaiaFor } from '../rivals/MaiaProgress.tsx';
@@ -218,7 +219,7 @@ export function SetupView() {
                   <Swords aria-hidden />
                   <span>
                     <strong>Rematch someone from chess.com</strong>
-                    <small>{met ? `${met === 1 ? 'The person' : `One of the ${met} people`} you met there, or anybody else` : 'Their openings, their level, their habits'}</small>
+                    <small>{met ? `${met === 1 ? 'The person' : `One of the ${met} people`} you met there${DEMO ? '' : ', or anybody else'}` : 'Their openings, their level, their habits'}</small>
                   </span>
                   <ChevronRight aria-hidden />
                 </Link>

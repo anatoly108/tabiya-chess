@@ -4,11 +4,11 @@ import { walked, type FreeBoard } from '../board/lines.ts';
 import { TryOut } from '../board/TryOut.tsx';
 import type { Color } from '../chess/core.ts';
 import { extend, fenAt, newLine } from '../chess/game.ts';
+import { canAsk } from '../coach/canAsk.ts';
 import { CoachPanel } from '../coach/CoachPanel.tsx';
 import { contextKey, type CoachContext } from '../coach/facts.ts';
 import { LookCard } from '../look/LookCard.tsx';
 import { WhyMate } from '../look/WhyMate.tsx';
-import { PHONE } from '../phone/here.ts';
 import { Board } from '../ui/Board.tsx';
 import { Link, useKeys } from '../ui/bits.tsx';
 import { usePointed, type Said } from '../ui/MoveName.tsx';
@@ -120,7 +120,7 @@ export function ExerciseStage({
         {place}
         <div className="panel-scroll">
           {!state && waiting}
-          {state && <ExerciseCard state={state} task={task} by={by} about={about} onAsk={PHONE || asked || !context ? undefined : () => setAsking(state.exercise.id)} slip={slip} after={after} />}
+          {state && <ExerciseCard state={state} task={task} by={by} about={about} onAsk={asked || !context || !canAsk(context) ? undefined : () => setAsking(state.exercise.id)} slip={slip} after={after} />}
           {looking && state ? (
             <LookCard fen={state.fen} user={side} last={lastOf(state)} quiet={!over} onMove={reading ? () => setLooking(false) : undefined} />
           ) : (

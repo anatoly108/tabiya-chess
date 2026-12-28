@@ -1,7 +1,10 @@
 import { ExternalLink, Plus, X } from 'lucide-react';
 import { useState } from 'react';
+import { addressOf } from '../base.ts';
 import { ConnectButton } from '../coach/CoachPanel.tsx';
 import { useCoach } from '../coach/store.ts';
+import { DEMO, SOURCE } from '../demo/here.ts';
+import { TheCoach } from '../demo/InTheApp.tsx';
 import { ChessCom } from '../games/ChessCom.tsx';
 import { useLibrary } from '../state/library.ts';
 import { useSettings, type Settings } from '../state/settings.ts';
@@ -26,6 +29,7 @@ export function SettingsPage() {
       <Names />
       <Look />
       <Analysis />
+      <About />
     </div>
   );
 }
@@ -40,7 +44,7 @@ function CoachSettings() {
   return (
     <section>
       <h2>Coach</h2>
-      {!status ? null : status.state !== 'connected' ? (
+      {DEMO ? <TheCoach /> : !status ? null : status.state !== 'connected' ? (
         <div className="connect">
           <p>
             {status.state === 'consent_required'
@@ -221,6 +225,20 @@ function Analysis() {
         Every game gets a quick look first. Normal then takes a longer second look in the background, about a minute a
         game, and Deep takes three or four. Games you already have are looked at again too.
       </p>
+    </section>
+  );
+}
+
+function About() {
+  const links: [name: string, href: string][] = [['Source code', SOURCE], ['Credits', `${SOURCE}#credits`], ['Report a problem', `${SOURCE}/issues`]];
+  if (DEMO) links.push(['Licences', addressOf('/licences.txt')]);
+  return (
+    <section>
+      <h2>About Tabiya</h2>
+      <p>Tabiya is free and open. Anybody may use it, change it and pass it on, under the GNU General Public License.</p>
+      <div className="row">
+        {links.map(([name, href]) => <a key={href} className="button" href={href} target="_blank" rel="noreferrer">{name} <ExternalLink aria-hidden /></a>)}
+      </div>
     </section>
   );
 }

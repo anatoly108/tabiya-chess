@@ -24,6 +24,8 @@ import type {
   TournamentLists,
   TournamentPage,
 } from '../../shared/types.ts';
+import { demoApi } from '../demo/api.ts';
+import { DEMO } from '../demo/here.ts';
 import { phoneApi } from '../phone/api.ts';
 import { PHONE } from '../phone/here.ts';
 import { ApiError } from './errors.ts';
@@ -105,9 +107,9 @@ const onThisMac = {
   forgetPhone: (id: number) => call<PhoneStatus>('DELETE', `/api/phone/${id}`),
 };
 
-/** Everything the app asks for. On a phone the answers come from its own copy. */
+/** Everything the app asks for. On a phone the answers come from its own copy, and in the demo there is no server either. */
 export type Api = typeof onThisMac;
-export const api: Api = PHONE ? phoneApi : onThisMac;
+export const api: Api = PHONE ? phoneApi : DEMO ? demoApi : onThisMac;
 
 export class CoachFailure extends Error {
   readonly code: CoachErrorCode;

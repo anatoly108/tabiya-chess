@@ -3,13 +3,14 @@ import { useEffect, useRef, useState } from 'react';
 import { FULL_STRENGTH, levelFor } from '../bot/bot.ts';
 import { COLOR_NAME, type Color } from '../chess/core.ts';
 import type { GameLine } from '../chess/game.ts';
+import { DEMO } from '../demo/here.ts';
 import { prepareMaia } from '../engine/people.ts';
 import { leaveGame } from '../play/controller.ts';
 import { usePlay } from '../play/store.ts';
 import { navigate } from '../state/router.ts';
 import { useSettings, type Setup } from '../state/settings.ts';
 import { Dialog } from '../ui/bits.tsx';
-import { MaiaProgress, type MaiaState } from './MaiaProgress.tsx';
+import { MaiaProgress, useHasMaia, type MaiaState } from './MaiaProgress.tsx';
 import { myRating, studyOf, useRivals } from './store.ts';
 
 /** Asks who to play a position out against, and starts that game. */
@@ -19,6 +20,8 @@ export function PlayOn({ from, color, opponent, onClose }: { from: GameLine; col
   const [error, setError] = useState<string | null>(null);
   const progress = useRivals((s) => (opponent ? s.reading[opponent.toLowerCase()] : undefined));
   const rating = myRating();
+  /** Whoever only looks at the demo may be on the way, and pay for every megabyte. */
+  const size = !useHasMaia() && DEMO ? ', after a download of 46 MB' : '';
   /** Getting ready can take a while, and closing the window calls it off. */
   const open = useRef(true);
   useEffect(() => {
@@ -55,12 +58,12 @@ export function PlayOn({ from, color, opponent, onClose }: { from: GameLine; col
       <p>You have {COLOR_NAME[color]}. Who takes the other side?</p>
       <div className="play-on">
         {opponent &&
-          option('rival', opponent, 'With their habits, at their level', async () => {
+          option('rival', opponent, `With their habits, at their level${size}`, async () => {
             const [study] = await Promise.all([studyOf(opponent).then((known) => known ?? useRivals.getState().study(opponent)), prepareMaia()]);
             const theirs = study.rating ?? rating;
             return { bot: 'person', rating: theirs, rival: { name: study.name, rating: theirs } };
           })}
-        {option('person', 'Maia', `Plays like the people you meet, about ${rating}`, async () => {
+        {option('person', 'Maia', `Plays like the people you meet, about ${rating}${size}`, async () => {
           await prepareMaia();
           return { bot: 'person', rating };
         })}

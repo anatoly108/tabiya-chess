@@ -1,12 +1,13 @@
 import { Plus, Search, Swords, Target, Trash2 } from 'lucide-react';
 import { useEffect, useMemo, useState } from 'react';
 import type { GameSummary } from '../../shared/types.ts';
+import { DEMO } from '../demo/here.ts';
 import { PHONE } from '../phone/here.ts';
 import { SavedGames } from '../play/SavedGames.tsx';
 import { useSaved } from '../play/saved.ts';
 import { opponentsIn } from '../rivals/met.ts';
 import { useGames, useLibrary } from '../state/library.ts';
-import { navigate, useRoute } from '../state/router.ts';
+import { here, navigate, useRoute } from '../state/router.ts';
 import { Dialog, Link, Segmented, dayOf, toast } from '../ui/bits.tsx';
 import { LABELS } from '../ui/labels.tsx';
 import { count } from '../words.ts';
@@ -28,7 +29,7 @@ export function GamesPage() {
   useEffect(() => {
     const wanted = new URLSearchParams({ ...(query.trim() && { q: query.trim() }), ...(filter !== 'all' && { show: filter }) });
     const address = `/games${wanted.size ? `?${wanted}` : ''}`;
-    if (address !== location.pathname + location.search) navigate(address, { replace: true });
+    if (address !== here()) navigate(address, { replace: true });
   }, [query, filter]);
   const [adding, setAdding] = useState(false);
   const unfinished = useSaved((s) => s.games).filter(({ about }) => !about.end).length;
@@ -48,7 +49,7 @@ export function GamesPage() {
       <header className="page-head">
         <div>
           <h1>Games</h1>
-          {games.length > 0 && <p>{count(games.length, 'game')}{PHONE ? '' : ', kept on this computer'}</p>}
+          {games.length > 0 && <p>{count(games.length, 'game')}{PHONE ? '' : `, kept ${DEMO ? 'in this browser' : 'on this computer'}`}</p>}
         </div>
         <div className="row">
           {!PHONE && games.length > 0 && <button className="button" aria-expanded={adding} onClick={() => setAdding(!adding)}><Plus aria-hidden /> Add a game</button>}

@@ -1,0 +1,101 @@
+{
+  "model": "GPT-6.2-Sol",
+  "answers": [
+    {
+      "about": "r2qkb1r/ppp2ppp/3p1n2/4p3/2BnP3/2NP1Q2/PPP2PPP/R1B2RK1 w kq -|f3e3",
+      "question": "Why is Qd1 the best move, and what is wrong with Qe3?",
+      "answer": "Qd1 saves your queen and protects the c2 pawn; Qe3 saves your queen but leaves c2 open to a fork.\n\nFrom d1, your queen can take the knight if it captures on c2. After 8.Qe3 Nxc2, the knight attacks two pieces at once: your queen on e3 and your rook on a1. After 9.Qe2 Nxa1, Black has taken your rook, and even if you win the knight back, you’ve lost a rook and a pawn for it.\n\nRemember: When you move a piece out of danger, check what the attacker can go after next.",
+      "on": "2026-12-28",
+      "to": "/review/game-03?ply=15",
+      "name": "A queen move that costs a rook"
+    },
+    {
+      "about": "r2qkb1r/ppp2ppp/3p1n2/4p3/2BnP3/2NP1Q2/PPP2PPP/R1B2RK1 w kq -|f3e3",
+      "question": "How could I have spotted this?",
+      "answer": "Look for a queen retreat that also protects your c2 pawn.\n\nThe knight on d4 attacks both your queen on f3 and your pawn on c2. After 8.Qe3 Nxc2, the knight attacks your queen on e3 and your rook on a1 at the same time. With 8.Qd1, your queen gets to safety and can take the knight if it captures on c2.\n\nRemember: Before moving an attacked piece, ask, “What else can that attacker take?”",
+      "on": "2026-12-28",
+      "to": "/review/game-03?ply=15",
+      "name": "A queen move that costs a rook"
+    },
+    {
+      "about": "3r1k2/pp4pp/1bpNR3/8/4P3/8/PPP3PP/7K w - -|d6f5",
+      "question": "Why is h3 the best move, and what is wrong with Nf5?",
+      "answer": "24.h3 gives your king an escape square before you move the knight that blocks Black’s rook.\n\nYour knight on d6 stands between Black’s rook on d8 and d1. After 24.Nf5 Rd1#, the rook checks along the first rank, and your own pawns on g2 and h2 leave your king nowhere to go. With 24.h3, you keep the knight in place and free h2 for your king.\n\nRemember: Before moving a piece, check what it’s blocking.",
+      "on": "2026-12-28",
+      "to": "/review/game-08?ply=47",
+      "name": "Checkmate on the back rank"
+    },
+    {
+      "about": "3r1k2/pp4pp/1bpNR3/8/4P3/8/PPP3PP/7K w - -|d6f5",
+      "question": "How could I have spotted this?",
+      "answer": "Before moving your knight, ask what it’s blocking.\n\nYour knight on d6 is the only piece between Black’s rook on d8 and d1. After 24.Nf5 Rd1#, the rook attacks your king along the bottom row, and your own pawns on g2 and h2 block its escape. With 24.h3, you clear h2 so your king has a way out.\n\nRemember: Picture your move, then ask, “What checks can Black give now?”",
+      "on": "2026-12-28",
+      "to": "/review/game-08?ply=47",
+      "name": "Checkmate on the back rank"
+    },
+    {
+      "about": "r2qkbn1/ppp2p2/2np4/4p1Nb/2B1P3/1PNP3r/P1P2P2/R1BQR1K1 w q -|g5h3",
+      "question": "Why is Bxf7+ the best move, and what is wrong with Nxh3?",
+      "answer": "13.Bxf7+ lets you save your queen and still take the rook.\n\nThe bishop on h5 is attacking your queen on d1, but Black has to answer the check first. After 13.Bxf7+ Bxf7 14.Nxh3, that bishop has left the diagonal to your queen, and you’ve won a rook and a pawn for a bishop. If you play 13.Nxh3 first, Black plays 13...Bxd1 and takes your queen—a bad trade even if you take the bishop back.\n\nRemember: Before grabbing a free piece, look for a check that can also get you out of trouble.",
+      "on": "2026-12-28",
+      "to": "/review/game-04?ply=25",
+      "name": "A bishop that was not free"
+    },
+    {
+      "about": "r1bk3r/ppp2Q1p/6pb/2nNp3/4P3/8/PPP2PPP/R1B1K2R w KQ -|f7f6",
+      "question": "Why is Qe7# the best move, and what is wrong with Qf6+?",
+      "answer": "16.Qe7# wins immediately, while 16.Qf6+ lets the black king escape.\n\nOn e7, your queen covers d7 and e8, and your knight on d5 protects her so the king can’t capture her. Black’s own bishop on c8 and pawn on c7 block the other exits. 16.Qf6+ attacks the rook on h8 as well as the king, but it leaves d7 open: after 16...Kd7, you still have a forced mate, but it takes six more moves.\n\nRemember: Before going after a rook with check, look for a check that leaves the king nowhere to go.",
+      "on": "2026-12-28",
+      "to": "/review/game-09?ply=31",
+      "name": "A check instead of checkmate"
+    },
+    {
+      "about": "r4rk1/pp2npbp/1q1pb1p1/2p3B1/2PpP1P1/P2P3P/1P2NPB1/R2QK2R w KQ -|a1b1",
+      "question": "Why is Bxe7 the best move, and what is wrong with Rb1?",
+      "answer": "Winning a knight is worth more than saving the b2-pawn.\n\nWith 13.Bxe7, your bishop takes the knight on e7 and attacks the rook on f8. After 13...Rfe8 14.Bg5 Qxb2, Black gets the pawn, but you’ve traded a pawn for a knight. 13.Rb1 does protect b2, but it gives Black time to move the knight to c6, leaving the position about equal.\n\nRemember: Before defending a pawn, check whether you can win a more valuable piece.",
+      "on": "2026-12-28",
+      "to": "/review/game-25?ply=25",
+      "name": "A chance in the last game"
+    },
+    {
+      "about": "r3qrk1/6b1/5p2/pRp1pRpQ/2PpP3/P2P3P/6B1/6K1 w - -|h3h4",
+      "question": "Why is Qd1 the best move, and what is wrong with h4?",
+      "answer": "Move your queen to safety before going after a pawn.\n\nBlack’s queen on e8 attacks your queen on h5 along the e8–f7–g6–h5 diagonal. **29.Qd1** gets your queen off that diagonal and keeps it useful: it protects a4 and can capture the g-pawn if it advances to g4. **29.h4** attacks the pawn on g5 but leaves your queen hanging: **29.h4 Qxh5** wins it, and Black can pick up the h4-pawn next.\n\nRemember: Before attacking a pawn, check what your opponent can take.",
+      "on": "2026-12-28",
+      "to": "/review/game-25?ply=57",
+      "name": "The move that lost it"
+    },
+    {
+      "about": "rnbqkbnr/ppp2ppp/3p4/4p3/4P3/5N2/PPPP1PPP/RNBQKB1R w KQkq -||How do I play against the Philidor Defense?",
+      "question": "How do I play against the Philidor Defense?",
+      "answer": "Play 3.d4 to challenge Black’s e5-pawn and open a path for your bishop on c1.\n\nBlack’s idea is to use the d6-pawn to hold e5 while developing pieces and preparing to castle. If Black trades with 3...exd4, play 4.Nxd4 Nf6 5.Nc3: your first knight takes up a central square, and your second knight protects e4. Next, look to develop your bishops and castle. Don’t grab e5 with 3.Nxe5: 3...dxe5 wins your knight.\n\nRemember: Challenge a defended pawn with a pawn before trying to take it with a piece.",
+      "on": "2026-12-28",
+      "to": "/review/game-25",
+      "name": "What to do against the Philidor"
+    },
+    {
+      "about": "you",
+      "question": "What should I work on this week?",
+      "answer": "This week, work on spotting what your opponent can take before you move.\n\nLeaving pieces to be taken cost you 29% of the winning chances you gave away. It happens whether you move the piece or leave it where it is:\n\n- On [move 29 on 26 December](game:game-25-56), h4 pushed a pawn but left your queen on h5 open to Qxh5.\n- On [move 7 on 17 December](game:game-19-13), Nxd5 took a pawn but let Bxd5 take your knight in return.\n\nPractise 15 minutes a day: spend 10 on [Find their answer: pieces left to be taken](/practice/answer-hang) and 5 on [Is it safe there?](/practice/see/safe). In games, use a few seconds before every move for the check below. You usually finish with about seven minutes left.\n\nTrack “Pieces left to be taken”: you had 8 in your last 10 games, down from 9. Aim for 6 or fewer in your next 10.\n\nRemember: What did their last move attack, and what could they take after mine?",
+      "on": "2026-12-28",
+      "to": "/you",
+      "name": "What to work on this week"
+    },
+    {
+      "about": "you",
+      "question": "What do I do well already?",
+      "answer": "You’re already good at taking free pieces, and you’re spotting more tactical chances than you were ten games ago.\n\n- You took free material on 79 out of 100 chances, compared with 61 for players rated 1000. The [26 December game](game:game-25-24) shows the one recorded miss: Bxe7 would have won a knight and attacked the rook.\n- You missed 3 tactical chances in your last 10 games, down from 7 in the previous 10. For an example of what you’re spotting more often, look at [23 November](game:game-04-24): Bxf7+ would have taken a pawn with check, starting a sequence in your favor.\n- Your quieter mistakes dropped from 21 to 9 across those same sets of games. Your average accuracy rose from 66% to 74%, and your rapid rating climbed from 640 to 750 over the full 25 games.",
+      "on": "2026-12-28",
+      "to": "/you",
+      "name": "What to work on this week"
+    },
+    {
+      "about": "4kb1r/p2n1ppp/4q3/4p1B1/4P3/1Q6/PPP2PPP/2KR4 w k -|b3b8|Why did Morphy play Qb8+?",
+      "question": "Why did Morphy play Qb8+?",
+      "answer": "Morphy played 16.Qb8+ to force Black’s knight off d7 and clear the way for his rook to deliver checkmate.\n\nThe queen checks the king from b8, and Black’s only reply is 16...Nxb8. With the knight out of the way, the rook can go straight up the d-file: 17.Rd8#. The bishop on g5 protects the rook on d8, so the king can’t capture it.\n\nRemember: A queen sacrifice can be worth it if it forces a defender out of the way.",
+      "on": "2026-12-28",
+      "to": "/learn/games/opera?ply=31",
+      "name": "Morphy gives up the queen"
+    }
+  ]
+}

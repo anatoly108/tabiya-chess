@@ -1,10 +1,13 @@
 import * as ort from 'onnxruntime-web/wasm';
+import { addressOf } from '../base.ts';
+import { DEMO } from '../demo/here.ts';
+import { keptMaia } from '../demo/maia.ts';
 import { PLANES, SQUARES, type MaiaInput, type MaiaOutput } from './maia.ts';
 
 ort.env.wasm.numThreads = crossOriginIsolated ? Math.max(1, Math.min(4, Math.floor(navigator.hardwareConcurrency / 2))) : 1;
-ort.env.wasm.wasmPaths = { mjs: '/engine/onnx/ort-wasm-simd-threaded.mjs', wasm: '/engine/onnx/ort-wasm-simd-threaded.wasm' };
+ort.env.wasm.wasmPaths = { mjs: addressOf('/engine/onnx/ort-wasm-simd-threaded.mjs'), wasm: addressOf('/engine/onnx/ort-wasm-simd-threaded.wasm') };
 
-const session = fetch('/engine/maia3.onnx')
+const session = (DEMO ? keptMaia() : fetch('/engine/maia3.onnx'))
   .then((response) => {
     if (!response.ok) throw new Error('Maia is not on this computer yet.');
     return response.arrayBuffer();

@@ -3,7 +3,11 @@ import { Fragment, useEffect, useMemo, useRef, useState, type ReactNode } from '
 import type { CoachErrorCode } from '../../shared/types.ts';
 import { fenAfter, sanOf, type Color } from '../chess/core.ts';
 import { termsIn } from '../data/terms.ts';
+import { answersOn } from '../demo/coach.ts';
+import { DEMO } from '../demo/here.ts';
+import { CoachNote } from '../demo/InTheApp.tsx';
 import { THREADS, liveEngine } from '../engine/browser.ts';
+import { here } from '../state/router.ts';
 import { Link } from '../ui/bits.tsx';
 import { MoveName, Say, inSequences } from '../ui/MoveName.tsx';
 import { pageInSight, scrollerOf } from '../ui/touch.ts';
@@ -118,7 +122,9 @@ export function Conversation({
   const thread = useCoach((s) => s.threads[threadKey]) ?? EMPTY_THREAD;
   const [text, setText] = useState('');
   const end = useRef<HTMLDivElement>(null);
-  const main = questions[0]!;
+  const recorded = useMemo(() => (DEMO ? answersOn(threadKey) : null), [threadKey]);
+  /** The demo only knows what was asked before. */
+  const main = recorded ? recorded[0]?.question : questions[0]!;
   const connected = status?.state === 'connected';
 
   const send = (question: string) => {
@@ -129,7 +135,7 @@ export function Conversation({
 
   const asked = useRef<string | null>(null);
   useEffect(() => {
-    if (!autoAsk || !connected || asked.current === threadKey) return;
+    if (!autoAsk || !connected || !main || asked.current === threadKey) return;
     asked.current = threadKey;
     if (!thread.turns.length && !thread.pending) void ask(threadKey, topic, main);
   }, [autoAsk, connected, threadKey, thread, ask, topic, main]);
@@ -165,7 +171,7 @@ export function Conversation({
     );
 
   const error = thread.error ? ERRORS[thread.error] : null;
-  const first = !turns.length && !pending;
+  const offered = pending || error ? [] : recorded ? recorded.map(({ question }) => question).filter((question) => !said.includes(question)) : turns.length ? [] : questions;
   return (
     <div className={`coach${onPage ? ' on-page' : ''}`}>
       <div className="coach-thread" aria-live="polite">
@@ -185,42 +191,48 @@ export function Conversation({
             ) : error.action === 'settings' ? (
               <Link className="button" to="/settings">Open settings</Link>
             ) : (
-              <button className="button" onClick={() => send(thread.failed ?? main)}>Try again</button>
+              <button className="button" onClick={() => send(thread.failed ?? main ?? '')}>Try again</button>
             )}
           </div>
         )}
-        {first && !error && (
+        {offered.length > 0 && (
           <div className="suggestions">
-            {questions.map((question) => (
+            {offered.map((question) => (
               <button key={question} onClick={() => send(question)}>{question}</button>
             ))}
           </div>
         )}
         <div ref={end} />
       </div>
-      <form
-        className="coach-input"
-        onSubmit={(event) => {
-          event.preventDefault();
-          send(text);
-        }}
-      >
-        <input
-          value={text}
-          onChange={(event) => setText(event.target.value)}
-          placeholder={turns.length ? 'Ask a follow-up' : placeholder}
-          aria-label="Your question"
-        />
-        {pending ? (
-          <button type="button" aria-label="Stop" onClick={() => stop(threadKey)}><Square /></button>
-        ) : (
-          <button aria-label="Send question" disabled={!text.trim()}><ArrowUp /></button>
-        )}
-      </form>
-      <p className="model-note">
-        <ModelNote />
-        {onPage && turns.length > 0 && !writing && <> <button className="text-link" onClick={() => forget(threadKey)}>Start over</button></>}
-      </p>
+      {DEMO && recorded ? (
+        <CoachNote list={recorded} />
+      ) : (
+        <>
+          <form
+            className="coach-input"
+            onSubmit={(event) => {
+              event.preventDefault();
+              send(text);
+            }}
+          >
+            <input
+              value={text}
+              onChange={(event) => setText(event.target.value)}
+              placeholder={turns.length ? 'Ask a follow-up' : placeholder}
+              aria-label="Your question"
+            />
+            {pending ? (
+              <button type="button" aria-label="Stop" onClick={() => stop(threadKey)}><Square /></button>
+            ) : (
+              <button aria-label="Send question" disabled={!text.trim()}><ArrowUp /></button>
+            )}
+          </form>
+          <p className="model-note">
+            <ModelNote />
+            {onPage && turns.length > 0 && !writing && <> <button className="text-link" onClick={() => forget(threadKey)}>Start over</button></>}
+          </p>
+        </>
+      )}
     </div>
   );
 }
@@ -303,7 +315,7 @@ export function ConnectButton({ consent = false, switchAccount = false }: { cons
         disabled={state === 'busy'}
         onClick={() => {
           setState('busy');
-          signIn(location.pathname + location.search, switchAccount).catch(() => setState('failed'));
+          signIn(here(), switchAccount).catch(() => setState('failed'));
         }}
       >
         {switchAccount ? 'Use another account' : consent ? 'Allow plan usage' : 'Continue with ChatGPT'}

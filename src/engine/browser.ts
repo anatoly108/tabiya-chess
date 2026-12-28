@@ -1,3 +1,5 @@
+import { addressOf } from '../base.ts';
+import { DEMO } from '../demo/here.ts';
 import { PHONE } from '../phone/here.ts';
 import { EnginePool } from './pool.ts';
 import { UciEngine } from './uci.ts';
@@ -18,7 +20,7 @@ const failed = new Set<Build>();
 
 /** `lite` has a small network that loads at once, the others the large one, which judges far better. */
 function workerEngine(build: Build): UciEngine {
-  const worker = new Worker(`/engine/stockfish-19${build === 'threads' ? '' : `-${build}`}.js?${failed.has(build) ? Date.now() : ADDRESS}`);
+  const worker = new Worker(addressOf(`/engine/stockfish-19${build === 'threads' ? '' : `-${build}`}.js?${failed.has(build) ? Date.now() : ADDRESS}`));
   worker.addEventListener('error', () => failed.add(build));
   return new UciEngine(
     {
@@ -37,7 +39,9 @@ function workerEngine(build: Build): UciEngine {
 
 /** The opponent. Kept apart so analysis never slows its replies. Its levels are measured with this network. */
 export const botEngine = new EnginePool(() => workerEngine('lite-single'), 1);
-/** Whatever the user is looking at right now: hints, the blunder alarm, exercises, the analysis board. A phone only has the small one. */
-export const liveEngine = new EnginePool(() => workerEngine(PHONE ? 'lite-single' : THREADS > 1 ? 'threads' : 'single'), 1);
+/** A phone and the demo only have the small one. */
+const large = PHONE || DEMO ? 'lite-single' : 'single';
+/** Whatever the user is looking at right now: hints, the blunder alarm, exercises, the analysis board. */
+export const liveEngine = new EnginePool(() => workerEngine(large === 'single' && THREADS > 1 ? 'threads' : large), 1);
 /** Whole-game reviews, leaving some of the computer free. */
-export const reviewEngines = new EnginePool(() => workerEngine('single'), Math.max(1, Math.min(3, Math.floor(cores / 2))));
+export const reviewEngines = new EnginePool(() => workerEngine(large), Math.max(1, Math.min(3, Math.floor(cores / 2))));

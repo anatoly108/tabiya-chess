@@ -1,5 +1,6 @@
 import { existsSync } from 'node:fs';
-import { EngineFile, MAIA } from '../../server/engines.ts';
+import { EngineFile } from '../../server/engines.ts';
+import { MAIA } from '../../shared/maia.ts';
 import { expect, test, type Page } from './app.ts';
 import { chessComGame, clickMove, dragMove, pieceOn } from './board.ts';
 

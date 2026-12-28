@@ -117,7 +117,8 @@ export function botName(setup: Setup): string {
   return detail === 'full strength' ? name : `${name} (${detail})`;
 }
 
-const today = () => {
+/** The day a game begins, as PGN writes it. */
+export const today = () => {
   const now = new Date();
   return [now.getFullYear(), now.getMonth() + 1, now.getDate()].map((n) => String(n).padStart(2, '0')).join('.');
 };

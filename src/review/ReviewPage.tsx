@@ -6,6 +6,7 @@ import type { Color, Mistake, StoredGame } from '../../shared/types.ts';
 import { COLOR_NAME, inWords, opposite, turnOf } from '../chess/core.ts';
 import { clockAt, epds, fenAt, lastMoveAt, moveLabel, type GameLine } from '../chess/game.ts';
 import { importPgn } from '../chess/pgn.ts';
+import { canAsk } from '../coach/canAsk.ts';
 import { CoachPanel } from '../coach/CoachPanel.tsx';
 import { contextKey, type CoachContext } from '../coach/facts.ts';
 import type { LinkedMove } from '../coach/links.ts';
@@ -104,8 +105,8 @@ function ReviewBoard({ game, line }: { game: StoredGame; line: GameLine }) {
     const timer = setTimeout(() => navigate(addressOf(game.id, place, closing), { replace: true }), 250);
     return () => clearTimeout(timer);
   }, [place, closing, address.ply, address.end, game.id]);
-  const [tab, setTab] = useState<Tab>('moments');
-  const [autoAsk, setAutoAsk] = useState(false);
+  const [tab, setTab] = useState<Tab>(() => (search.has('ask') && !PHONE ? 'ask' : 'moments'));
+  const [autoAsk, setAutoAsk] = useState(() => search.has('ask'));
   const [flipped, setFlipped] = useState(false);
   const [showBest, setShowBest] = useState(false);
   const [playingOn, setPlayingOn] = useState(() => search.has('play'));
@@ -437,7 +438,7 @@ function ReviewBoard({ game, line }: { game: StoredGame; line: GameLine }) {
           <ExerciseCard
             state={attempt}
             task={<TryTask review={review!} line={line} ply={trying!} mine={side === null || turnOf(fenAt(line, trying!)) === side} />}
-            onAsk={PHONE ? undefined : why}
+            onAsk={canAsk(talk) ? why : undefined}
             slip={slip}
             after={
               <button className="button primary" onClick={next}>
@@ -458,7 +459,7 @@ function ReviewBoard({ game, line }: { game: StoredGame; line: GameLine }) {
                   <button className="button" aria-pressed={showBest} onClick={() => setShowBest(!showBest)}>{showBest ? 'Hide' : 'Show best'}</button>
                 </>
               )}
-              {!PHONE && <button className="button" onClick={why}><MessageCircleQuestion aria-hidden /> Why?</button>}
+              {canAsk(talk) && <button className="button" onClick={why}><MessageCircleQuestion aria-hidden /> Why?</button>}
               {tab !== 'look' && <WhyMate key={fen} fen={fen} user={side} />}
             </div>
           </div>
@@ -502,7 +503,7 @@ function ReviewBoard({ game, line }: { game: StoredGame; line: GameLine }) {
               opening={named}
               line={shownLine}
               review={variation ? null : review}
-              onAsk={PHONE ? undefined : askOpening}
+              onAsk={canAsk(aboutOpening(named)) ? askOpening : undefined}
               onPlay={() => {
                 go(named.ply);
                 setPlayingOn(true);

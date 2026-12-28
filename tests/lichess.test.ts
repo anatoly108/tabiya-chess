@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { roundPgn } from './round.ts';
 
-type Lichess = typeof import('../server/lichess.ts');
+type Lichess = typeof import('../shared/lichess.ts');
 let lichess: Lichess;
 let asked: string[];
 let busy: number;
@@ -34,7 +34,7 @@ beforeEach(async () => {
   });
   // The memory of what was asked before belongs to the module.
   vi.resetModules();
-  lichess = await import('../server/lichess.ts');
+  lichess = await import('../shared/lichess.ts');
 });
 afterEach(() => {
   vi.unstubAllGlobals();

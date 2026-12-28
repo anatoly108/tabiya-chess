@@ -1,5 +1,6 @@
 import { ClipboardPaste, FileUp } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
+import { pagePath } from '../base.ts';
 import { boardLink } from '../board/lines.ts';
 import { importPgn, kindOfText } from '../chess/pgn.ts';
 import { useLibrary, type ImportReport } from '../state/library.ts';
@@ -17,7 +18,7 @@ export async function importAndOpen(text: string): Promise<string | null> {
     return null;
   }
   // Whoever has the free board open wants to see the moves there.
-  if (kind === 'moves' && location.pathname === '/board') {
+  if (kind === 'moves' && pagePath() === '/board') {
     const { games: [game], skipped } = importPgn(text);
     if (!game) return skipped[0]!;
     if (game.problem) toast(game.problem, true);

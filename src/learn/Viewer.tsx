@@ -2,6 +2,7 @@ import { ArrowLeft, ArrowLeftRight, Lightbulb, MessageCircleQuestion, Pause, Pla
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { opposite, turnOf, type Color } from '../chess/core.ts';
 import { clockAt, fenAt, lastMoveAt, moveLabel, sideAt } from '../chess/game.ts';
+import { canAsk } from '../coach/canAsk.ts';
 import { Answer, CoachPanel } from '../coach/CoachPanel.tsx';
 import { contextKey, type CoachContext } from '../coach/facts.ts';
 import type { LinkedMove } from '../coach/links.ts';
@@ -120,10 +121,10 @@ export function Viewer({ show, start, back, onFind, end }: { show: Show; start: 
   };
 
   /** The players stopped before it was over, which is the hardest part to understand. */
+  const atTheEnd: CoachContext | null = show.ask ? { ...talkAbout(line, 0), fen: fenAt(line, last), history: line.plies.map((p) => p.san), previous: lastMoveAt(line, last), note: show.note, question: show.ask } : null;
   const whyStop = () => {
-    const end = fenAt(line, last);
     setPlaying(false);
-    setPinned({ ...talkAbout(line, 0), fen: end, history: line.plies.map((p) => p.san), previous: lastMoveAt(line, last), note: show.note, question: show.ask! });
+    setPinned(atTheEnd);
     setAutoAsk(true);
     setTab('ask');
   };
@@ -183,13 +184,13 @@ export function Viewer({ show, start, back, onFind, end }: { show: Show; start: 
             <MoveCard show={show} ply={ply} onPlay={follow(context)}>
               {ply === last && <p className="remember"><Lightbulb aria-hidden /><span><Say said={show.lesson} /></span></p>}
               <div className="row">
-                {ply === last && show.ask && !PHONE && (
+                {ply === last && atTheEnd && !PHONE && (
                   <>
-                    <button className="button" onClick={whyStop}><MessageCircleQuestion aria-hidden /> Why give up here?</button>
+                    {canAsk(atTheEnd) && <button className="button" onClick={whyStop}><MessageCircleQuestion aria-hidden /> Why give up here?</button>}
                     <button className="button" onClick={() => setPlayingOn(true)}><Swords aria-hidden /> Win it yourself</button>
                   </>
                 )}
-                {ply === last ? end : tab !== 'ask' && !PHONE && <button className="button" onClick={() => { setPlaying(false); setAutoAsk(true); setTab('ask'); }}><MessageCircleQuestion aria-hidden /> Why?</button>}
+                {ply === last ? end : tab !== 'ask' && canAsk(context) && <button className="button" onClick={() => { setPlaying(false); setAutoAsk(true); setTab('ask'); }}><MessageCircleQuestion aria-hidden /> Why?</button>}
                 {tab !== 'look' && <WhyMate key={fen} fen={fen} user={null} />}
               </div>
             </MoveCard>

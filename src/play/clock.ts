@@ -1,6 +1,7 @@
 // Clocks tick many times a second, so they live outside the saved session and are written back
 // whenever something happens in the game.
 import { create } from 'zustand';
+import { pagePath } from '../base.ts';
 import { opposite, positionFromFen, turnOf, type Color } from '../chess/core.ts';
 import { lastFen } from '../chess/game.ts';
 import { activeGame, usePlay } from './store.ts';
@@ -27,7 +28,7 @@ function tick(onFlag: (winner: Color | null) => void) {
   // A longer gap means the computer was asleep, and that is nobody's thinking time.
   const passed = Math.min(1000, now - before);
   before = now;
-  const onScreen = document.visibilityState === 'visible' && /^\/(play)?$/.test(location.pathname);
+  const onScreen = document.visibilityState === 'visible' && /^\/(play)?$/.test(pagePath());
   const counts = onScreen && wasOnScreen;
   wasOnScreen = onScreen;
   const { session, engineError } = usePlay.getState();

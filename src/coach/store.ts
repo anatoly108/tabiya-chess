@@ -1,5 +1,7 @@
 import { create } from 'zustand';
 import type { CoachErrorCode, CoachMessage, CoachModel, CoachStatus } from '../../shared/types.ts';
+import { recite } from '../demo/coach.ts';
+import { DEMO } from '../demo/here.ts';
 import { ApiError, CoachFailure, api, askCoach } from '../state/api.ts';
 
 export type Turn = { question: string; answer: string };
@@ -124,7 +126,11 @@ export const useCoach = create<CoachStore>((set, get) => {
       patch(key, { pending, error: null, failed: null });
       const turns = get().threads[key]?.turns ?? [];
       let latest = '';
-      try {
+      const write = (text: string) => {
+        latest = text;
+        patch(key, { pending: { ...pending, text, stage: 'writing' } });
+      };
+      const answerFrom = async (): Promise<string> => {
         const facts = await topic.facts(abort.signal);
         patch(key, { pending: { ...pending, stage: 'thinking' } });
         // The facts lead the conversation once; later questions build on them.
@@ -136,14 +142,10 @@ export const useCoach = create<CoachStore>((set, get) => {
           { role: 'user', text: question },
         ];
         messages[0] = { role: 'user', text: `Facts about ${topic.about}:\n${facts}\n\nMy question: ${messages[0]!.text}` };
-        const answer = await askCoach(
-          { instructions: topic.instructions, messages },
-          (text) => {
-            latest = text;
-            patch(key, { pending: { ...pending, text, stage: 'writing' } });
-          },
-          abort.signal,
-        );
+        return askCoach({ instructions: topic.instructions, messages }, write, abort.signal);
+      };
+      try {
+        const answer = await (DEMO ? recite(key, question, write, abort.signal) : answerFrom());
         patch(key, { turns: [...turns, { question, answer }], pending: null });
         saveThreads(get().threads);
       } catch (error) {

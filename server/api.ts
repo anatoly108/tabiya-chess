@@ -3,6 +3,7 @@ import { HTTPException } from 'hono/http-exception';
 import { streamSSE } from 'hono/streaming';
 import { z } from 'zod';
 import { PROGRESS, further, type DayOfTen } from '../shared/changes.ts';
+import { findTournaments, roundPgn, tournament, tournaments } from '../shared/lichess.ts';
 import type { CoachErrorCode, GameList, NewGame, ReviewUpdate, SavedGame } from '../shared/types.ts';
 import { ask } from './chatgpt/ask.ts';
 import { CALLBACK_PATH, beginSignIn, finishSignIn } from './chatgpt/auth.ts';
@@ -12,7 +13,6 @@ import { gamesOf, gamesWith, monthsOf } from './chesscom.ts';
 import type { Database } from './db.ts';
 import { maia } from './engines.ts';
 import { root } from './files.ts';
-import { findTournaments, roundPgn, tournament, tournaments } from './lichess.ts';
 import { isKept, keep } from './login.ts';
 import type { PhoneAccess } from './phone/access.ts';
 

@@ -3,12 +3,13 @@ import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { COLOR_NAME, INITIAL_FEN, opposite, positionFromFen, turnOf, type Color } from '../chess/core.ts';
 import { epds, fenAt, lastMoveAt, moveLabel, sideAt, type Ply } from '../chess/game.ts';
 import type { Previous } from '../chess/tactics.ts';
+import { canAsk } from '../coach/canAsk.ts';
 import { CoachPanel } from '../coach/CoachPanel.tsx';
 import { contextKey, type CoachContext } from '../coach/facts.ts';
 import { noteFor } from '../data/repertoire.ts';
 import { LookCard } from '../look/LookCard.tsx';
 import { WhyMate } from '../look/WhyMate.tsx';
-import { PHONE, viewsHere } from '../phone/here.ts';
+import { viewsHere } from '../phone/here.ts';
 import { useBook } from '../play/SetupView.tsx';
 import { Choices } from '../review/Choices.tsx';
 import type { Label } from '../review/analyse.ts';
@@ -180,7 +181,7 @@ export function FreeStage({
               {begin}
             </div>
           ) : (
-            <LastMove board={board} live={live} onAsk={PHONE || tab === 'ask' ? undefined : () => { setAutoAsk(true); setTab('ask'); }} looking={tab === 'look'} />
+            <LastMove board={board} live={live} onAsk={tab === 'ask' || !canAsk(context) ? undefined : () => { setAutoAsk(true); setTab('ask'); }} looking={tab === 'look'} />
           )}
         </div>
 

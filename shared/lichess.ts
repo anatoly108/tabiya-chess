@@ -1,13 +1,15 @@
 // Tournaments as they are played, from Lichess's open broadcasts: https://lichess.org/api#tag/broadcasts
 // The games are shared under CC BY-SA 4.0. Lichess asks for one request at a time, and for a
-// minute of silence after an answer of 429.
+// minute of silence after an answer of 429. The server asks for the app, and the demo asks by itself.
 import { HTTPException } from 'hono/http-exception';
 import { z } from 'zod';
-import type { RoundState, Tournament, TournamentLists, TournamentPage, TournamentRound } from '../shared/types.ts';
+import type { RoundState, Tournament, TournamentLists, TournamentPage, TournamentRound } from './types.ts';
 
 const BROADCASTS = 'https://lichess.org/api/broadcast';
 const MINUTE = 60_000;
 const KEEP = 80;
+/** A browser says by itself what it is, and asks for permission first when a page says it too. */
+const headers: Record<string, string> = typeof window === 'undefined' ? { 'User-Agent': 'Tabiya (local chess trainer)' } : {};
 
 const round = z.object({
   id: z.string(),
@@ -53,10 +55,7 @@ async function fetchOne(path: string): Promise<string> {
     throw new HTTPException(503, { message: 'Lichess asks for a short break. Try again in a minute.' });
   let response: Response;
   try {
-    response = await fetch(`${BROADCASTS}${path}`, {
-      headers: { 'User-Agent': 'Tabiya (local chess trainer)' },
-      signal: AbortSignal.timeout(20_000),
-    });
+    response = await fetch(`${BROADCASTS}${path}`, { headers, signal: AbortSignal.timeout(20_000) });
     if (response.ok) return await response.text();
   } catch {
     throw new HTTPException(502, { message: 'Lichess could not be reached. Check your internet connection.' });

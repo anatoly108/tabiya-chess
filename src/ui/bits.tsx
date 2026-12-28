@@ -1,8 +1,10 @@
 import { Check, X } from 'lucide-react';
 import { useEffect, useId, useReducer, useRef, type ReactNode } from 'react';
 import { create } from 'zustand';
+import { addressOf } from '../base.ts';
 import { navigate } from '../state/router.ts';
 import { letGo } from './letGo.ts';
+import { TOUCH } from './touch.ts';
 
 /** The keys that paste, as they are called on this computer. */
 export const PASTE = /Mac|iP/.test(navigator.platform) ? 'Cmd+V' : 'Ctrl+V';
@@ -25,7 +27,7 @@ export function Link({
 }) {
   return (
     <a
-      href={to}
+      href={addressOf(to)}
       className={className}
       title={title}
       aria-current={current ? 'page' : undefined}
@@ -106,22 +108,28 @@ export function Dialog({
   title,
   children,
   onClose,
+  open = false,
 }: {
   title: string;
   children: ReactNode;
   onClose: () => void;
+  /** There is a lot to choose from, and nothing is marked as the usual answer. */
+  open?: boolean;
 }) {
   const ref = useRef<HTMLDialogElement>(null);
   const heading = useId();
   useEffect(() => {
     const dialog = ref.current!;
     dialog.showModal();
+    // The browser marks the first button, which only a keyboard has a use for.
+    if (open || TOUCH) dialog.focus();
     return () => dialog.close();
-  }, []);
+  }, [open]);
   return (
     <dialog
       ref={ref}
       className="dialog"
+      tabIndex={-1}
       aria-labelledby={heading}
       onCancel={(event) => {
         event.preventDefault();

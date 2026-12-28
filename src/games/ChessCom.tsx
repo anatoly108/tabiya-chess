@@ -1,5 +1,7 @@
 import { RefreshCw } from 'lucide-react';
 import { useId, useState } from 'react';
+import { DEMO } from '../demo/here.ts';
+import { OwnGames } from '../demo/InTheApp.tsx';
 import { newGames, useChessCom } from '../state/chesscom.ts';
 import { useSettings } from '../state/settings.ts';
 import { toast } from '../ui/bits.tsx';
@@ -7,7 +9,9 @@ import { toast } from '../ui/bits.tsx';
 const clock = (time: number) => new Date(time).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
 
 /** Connects a chess.com player, then shows that their games come in by themselves. */
-export function ChessCom({ manage = false }: { manage?: boolean }) {
+export const ChessCom = (props: { manage?: boolean }) => (DEMO ? <OwnGames /> : <Player {...props} />);
+
+function Player({ manage = false }: { manage?: boolean }) {
   const player = useSettings((s) => s.settings.chessCom);
   const change = useSettings((s) => s.change);
   const { running, checked, error, behind, check, connect } = useChessCom();

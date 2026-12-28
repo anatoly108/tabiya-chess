@@ -3,6 +3,7 @@ import { useEffect, useMemo, useState } from 'react';
 import type { Color, GameSummary } from '../../shared/types.ts';
 import { COLOR_NAME, opposite } from '../chess/core.ts';
 import { epds, extend, newLine } from '../chess/game.ts';
+import { DEMO } from '../demo/here.ts';
 import { ChessCom } from '../games/ChessCom.tsx';
 import { OUTCOME, outcome } from '../games/outcome.ts';
 import { OpeningRow } from '../openings/OpeningList.tsx';
@@ -40,9 +41,9 @@ function RivalList() {
     <div className="page">
       <header className="page-head">
         <h1>Rematch</h1>
-        <p>Pick someone from chess.com. Tabiya reads their games, then plays their openings at their level, with their habits.</p>
+        <p>Pick someone{DEMO ? '' : ' from chess.com'}. Tabiya reads their games, then plays their openings at their level, with their habits.</p>
       </header>
-      <form
+      {!DEMO && <form
         className="rival-search"
         onSubmit={(event) => {
           event.preventDefault();
@@ -54,7 +55,7 @@ function RivalList() {
           <input type="search" value={name} onChange={(event) => setName(event.target.value)} placeholder="Any chess.com player" aria-label="Player on chess.com" autoCapitalize="none" spellCheck={false} />
         </label>
         <button className="button primary" disabled={!words}>Look at their games</button>
-      </form>
+      </form>}
       {!opponents.length && <ChessCom />}
       {shown.length > 0 && (
         <section>
@@ -67,13 +68,13 @@ function RivalList() {
           </ul>
         </section>
       )}
-      <section>
+      {DEMO ? <p className="hint">In the app this works with anybody on chess.com: whoever beat you yesterday, or somebody you watch, at a level that can be survived.</p> : <section>
         <h2>Someone you watch</h2>
         <div className="row">
           {WATCHED.map((player) => <Link key={player} to={`/rivals/${player}`} className="button">{player}</Link>)}
         </div>
         <p className="hint">You choose how strong they are here, so a grandmaster’s openings can come at your own level.</p>
-      </section>
+      </section>}
     </div>
   );
 }
@@ -128,13 +129,13 @@ function RivalPage({ name }: { name: string }) {
         <>
           <p>{error}</p>
           <div className="row">
-            <button className="button primary" onClick={read}>Try again</button>
-            <Link to="/rivals" className="button">Someone else</Link>
+            {!DEMO && <button className="button primary" onClick={read}>Try again</button>}
+            <Link to="/rivals" className={`button${DEMO ? ' primary' : ''}`}>Someone else</Link>
           </div>
         </>
       ) : (
         <div className="rival-reading" role="status">
-          <p>{progress?.done == null ? 'Getting their latest games from chess.com' : `Looking at how they play, game ${progress.done} of ${progress.total}`}</p>
+          <p>{progress?.done == null ? `Getting their latest games${DEMO ? '' : ' from chess.com'}` : `Looking at how they play, game ${progress.done} of ${progress.total}`}</p>
           <span className="meter"><i style={{ width: `${progress?.done ? 10 + (progress.done / progress.total) * 90 : 6}%` }} /></span>
         </div>
       )}
@@ -283,6 +284,7 @@ function Report({
               options={[{ value: 'theirs', label: `Their level, ${said(theirs)}` }, { value: 'mine', label: `Your level, ${said(mine)}` }]}
             />
           )}
+          {!maia.ready && <p className="hint">Maia plays in their place. It learned from millions of games between people, and plays like one of them.</p>}
           <MaiaProgress maia={maia} />
           <button className="button primary big" onClick={() => void start()} disabled={!maia.ready}>Start the rematch</button>
         </div>

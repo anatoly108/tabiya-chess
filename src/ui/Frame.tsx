@@ -1,5 +1,6 @@
 import type { LucideIcon } from 'lucide-react';
 import type { ReactNode } from 'react';
+import { addressOf } from '../base.ts';
 import { navigate, useRoute } from '../state/router.ts';
 import { PieceStyles } from './Board.tsx';
 import { Link, Questions, Toasts } from './bits.tsx';
@@ -17,13 +18,13 @@ export function Frame({ places, part, more, children }: { places: Place[]; /** T
       <nav className="rail" aria-label="Main">
         <a
           className="brand"
-          href="/"
+          href={addressOf('/')}
           onClick={(event) => {
             event.preventDefault();
             navigate('/');
           }}
         >
-          <img src="/icon.svg" alt="" />
+          <img src={addressOf('/icon.svg')} alt="" />
           <span>Tabiya</span>
         </a>
         {places.map(({ id: key, path, label, Icon }) => (

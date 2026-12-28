@@ -3,6 +3,7 @@ import {
   MoreHorizontal, Plus, RotateCcw, Trash2, Undo2,
 } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { canAsk } from '../coach/canAsk.ts';
 import { CoachPanel } from '../coach/CoachPanel.tsx';
 import { contextKey, type CoachContext } from '../coach/facts.ts';
 import { COLOR_NAME, INITIAL_FEN, opposite, parseSanLine, positionFromFen, turnOf, type Color } from '../chess/core.ts';
@@ -252,7 +253,7 @@ export function GameView({ session }: { session: Session }) {
                   </p>
                   <div className="row">
                     {hint.step === 1 && <button className="button" onClick={() => void askHint()}>Show the move</button>}
-                    <button className="button" onClick={() => setTool('ask')}>Why?</button>
+                    {canAsk(context) && <button className="button" onClick={() => setTool('ask')}>Why?</button>}
                   </div>
                 </div>
               )}
