@@ -212,6 +212,7 @@ export function phoneSite(db: Database, pairing: Pairing, on: (step: Step) => vo
     response.writeHead(200, { 'Content-Type': type, 'Cache-Control': 'no-cache', 'Content-Length': Buffer.byteLength(body) }).end(body);
   };
   return (request: IncomingMessage, response: ServerResponse) => {
+    response.setHeader('Content-Security-Policy', "frame-ancestors 'none'");
     const path = pathOf(request);
     if (path === null) return void response.writeHead(400).end();
     if (path.startsWith('/api/')) return void api(request, response);

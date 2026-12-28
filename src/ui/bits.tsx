@@ -4,6 +4,9 @@ import { create } from 'zustand';
 import { navigate } from '../state/router.ts';
 import { letGo } from './letGo.ts';
 
+/** The keys that paste, as they are called on this computer. */
+export const PASTE = /Mac|iP/.test(navigator.platform) ? 'Cmd+V' : 'Ctrl+V';
+
 export function Link({
   to,
   className,

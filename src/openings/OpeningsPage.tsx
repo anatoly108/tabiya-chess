@@ -1,7 +1,7 @@
 // Every opening there is: the ones from the user's own games first, then those with a lesson, then the whole book.
 // The one being looked at plays itself on the board and stays there as it ends.
 import { ArrowLeft, GraduationCap } from 'lucide-react';
-import { useLayoutEffect, useMemo, useState, type ReactNode } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useState, type ReactNode } from 'react';
 import { COLOR_NAME, opposite, type Color } from '../chess/core.ts';
 import { newLine, type GameLine } from '../chess/game.ts';
 import { lessonById } from '../data/repertoire.ts';
@@ -10,7 +10,7 @@ import { useBook } from '../play/SetupView.tsx';
 import { sideOf } from '../practice/heart.ts';
 import { useGames } from '../state/library.ts';
 import { cameFrom, navigate, useRoute } from '../state/router.ts';
-import { Link, Segmented, useKeys } from '../ui/bits.tsx';
+import { Link, Segmented, toast, useKeys } from '../ui/bits.tsx';
 import { LineBoard, usePlayer } from '../ui/LinePreview.tsx';
 import { TOUCH } from '../ui/touch.ts';
 import { count } from '../words.ts';
@@ -58,6 +58,12 @@ export function OpeningsPage({ item }: { item: string | null }) {
   const line = (ready && shown && lineFor(shown, all)) || START;
   const title = !ready || !shown ? '' : row && !lessonById(row) ? nameIn(row) : openingLabel(shown);
   const player = usePlayer(line, look);
+
+  useEffect(() => {
+    if (!ready || !item || about) return;
+    toast('There is no opening with this address.', true);
+    navigate('/learn/openings', { replace: true });
+  }, [ready, item, about]);
 
   // Whoever comes back to the list finds the row that they left it from.
   const left = search.get('on') !== null;

@@ -107,7 +107,7 @@ const WORDING: Record<HabitId, Wording> = {
     tip: more
       ? 'Before every move ask: which of their pieces has no protection? There is often one to take.'
       : yes / of * LONG >= 1.5
-        ? `In a long game that still happens about ${times(Math.round((yes / of) * LONG))}, so look after every move. And look for two threats at once, such as a fork.`
+        ? `Even they leave a piece to be won about ${times(Math.round((yes / of) * LONG))} in a long game, so look after every move. And look for two threats at once, such as a fork.`
         : 'You will not get a piece for nothing. Look for two threats at once, such as a fork.',
   }),
   mate: ({ yes, of }, more) =>

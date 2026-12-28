@@ -120,7 +120,7 @@ export const CLASSICS: Classic[] = [
       '13.': 'A rook for a knight, because the other rook comes next and pins again.',
       '14.': 'The last white piece is in the game. In Black’s corner the rook on h8 and the bishop on f8 have not moved.',
       '15.': 'White could also win the queen here. Morphy sees something better.',
-      '16.': 'The famous move. The knight on d7 has to take the queen, and that opens the d-file.',
+      '16.': 'The queen gives herself up. The knight on d7 has to take her, and that opens the d-file.',
       '17.': 'Checkmate with the last two pieces, the rook and the bishop on g5. All the others did their work on the way.',
     },
   },

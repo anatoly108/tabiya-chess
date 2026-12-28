@@ -55,6 +55,9 @@ export function engineFile(name: string): string | null {
   return name.startsWith('onnx/') ? fileWithin(onnx, name.slice('onnx/'.length)) : fileWithin(stockfish, name);
 }
 
+/** Whether an address is a page of the app, and not a file that is missing. The name of an opponent can have a dot in it. */
+export const isPage = ({ headers }: Pick<IncomingMessage, 'headers'>, path: string) => !extname(path) || (headers.accept ?? '').includes('text/html');
+
 /** What was built keeps its name for as long as it stays the same. Everything else is asked for every time. */
 export const cacheFor = (path: string) => (path.startsWith('/assets/') ? 'public, max-age=31536000, immutable' : 'no-cache');
 

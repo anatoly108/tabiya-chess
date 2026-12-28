@@ -32,7 +32,10 @@ export function OnThisMac() {
         <strong>Keep Tabiya running</strong>
         <small>It starts by itself when you log in, and again if it ever stops. Then {location.host} always opens, in any network and without one.</small>
       </Switch>
-      <p className="hint">Without the internet everything works except the coach, new games from chess.com, tournaments and videos.</p>
+      <p className="hint">
+        Without the internet everything works except the coach, new games from chess.com, tournaments and videos. The bot that plays like a person needs it once, the first
+        time.
+      </p>
       {installed ? null : offer ? (
         <div className="row"><button className="button" onClick={() => void install()}><AppWindowMac aria-hidden /> Give it a window of its own</button></div>
       ) : (

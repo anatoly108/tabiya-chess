@@ -4,7 +4,7 @@ import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
-import { sendFile } from '../server/files.ts';
+import { isPage, sendFile } from '../server/files.ts';
 
 let directory: string;
 let server: Server;
@@ -28,6 +28,12 @@ it('sends a file once, and then only says that it is still the same', async () =
   expect((await fetch(url('small.html'), { headers: { 'If-None-Match': first.headers.get('etag')! } })).status).toBe(304);
   const only = await fetch(url('big.wasm'), { method: 'HEAD' });
   expect([only.status, only.headers.get('content-length')]).toEqual([200, '4000000']);
+});
+
+it('knows a page from a file that is missing', () => {
+  const [browser, script] = [{ headers: { accept: 'text/html,application/xhtml+xml,*/*;q=0.8' } }, { headers: { accept: '*/*' } }];
+  expect([isPage(browser, '/rivals/Jonas W.'), isPage(browser, '/practice'), isPage(script, '/practice')]).toEqual([true, true, true]);
+  expect(isPage(script, '/assets/index-12345678.js')).toBe(false);
 });
 
 it('goes on after a file that is missing for a moment, as while the app is being built', async () => {

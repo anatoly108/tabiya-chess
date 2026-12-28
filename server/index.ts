@@ -1,10 +1,10 @@
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
 import { existsSync } from 'node:fs';
-import { extname, join } from 'node:path';
+import { join } from 'node:path';
 import { getRequestListener } from '@hono/node-server';
 import { createApi } from './api.ts';
 import { Database } from './db.ts';
-import { AFRESH, TAKEN, cacheFor, dist, engineFile, fileWithin, pathOf, root, sendFile } from './files.ts';
+import { AFRESH, TAKEN, cacheFor, dist, engineFile, fileWithin, isPage, pathOf, root, sendFile } from './files.ts';
 import { dataDirectory } from './paths.ts';
 import { PhoneAccess } from './phone/access.ts';
 
@@ -28,6 +28,8 @@ const server = createServer((request, response) => {
   // Cut off from other websites, the page may use several cores for one position.
   response.setHeader('Cross-Origin-Opener-Policy', 'same-origin');
   response.setHeader('Cross-Origin-Embedder-Policy', 'require-corp');
+  // No other page shows this one inside itself, where somebody might click on it without knowing.
+  response.setHeader('Content-Security-Policy', "frame-ancestors 'none'");
   const path = pathOf(request);
   if (path === null) return void response.writeHead(400).end();
   if (path.startsWith('/api/')) return void api(request, response);
@@ -54,7 +56,7 @@ if (dev) {
     const path = pathOf(request)!;
     const file = fileWithin(dist, path);
     if (file) return sendFile(request, response, file, cacheFor(path));
-    if (extname(path)) return void response.writeHead(404).end();
+    if (!isPage(request, path)) return void response.writeHead(404).end();
     sendFile(request, response, join(dist, 'index.html'), 'no-cache');
   };
 }

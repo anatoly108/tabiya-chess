@@ -70,6 +70,25 @@ export function CoachPanel({
   );
 }
 
+/** Goes along with an answer while it is written. Its question stays in sight, as the answer is read from there. */
+function follow(end: Element) {
+  const panel = ['.coach-thread', '.panel-scroll', '.panel'].map((part) => end.closest(part)).find((part) => part && getComputedStyle(part).overflowY === 'auto');
+  const question = [...end.parentElement!.querySelectorAll('.asked')].at(-1);
+  // Whoever points at a move in this answer is reading there, and it must not slide away.
+  if (question?.nextElementSibling?.querySelector(':is(.move-link, .spot-link):hover')) return;
+  const { top, bottom } = panel?.getBoundingClientRect() ?? pageInSight();
+  const room = question ? question.getBoundingClientRect().top - top - MARGIN : Infinity;
+  const hidden = end.getBoundingClientRect().bottom + (parseFloat(getComputedStyle(end).scrollMarginBottom) || 0) - bottom;
+  if (hidden > 0) (panel ?? window).scrollBy(0, Math.min(hidden, room));
+}
+/** What can be seen of a page that scrolls as a whole, between the board at its top and the way to the other pages. */
+function pageInSight() {
+  const board = document.querySelector('.stage .table')?.getBoundingClientRect().bottom ?? 0;
+  return { top: Math.max(0, board), bottom: innerHeight - (parseFloat(getComputedStyle(document.documentElement).scrollPaddingBottom) || 0) };
+}
+/** Above the question. */
+const MARGIN = 8;
+
 type Show = (text: string, /** Everything before it, a question and its answer in turn. */ said: string[]) => ReactNode;
 const asItIs: Show = (text) => text;
 
@@ -118,20 +137,19 @@ export function Conversation({
 
   const { turns, pending } = thread;
   const said = useMemo(() => turns.flatMap(({ question, answer }) => [question, answer]), [turns]);
+  const part = (all: string[], i: number) => {
+    const [text, before] = [all[i]!, all.slice(0, i)];
+    return i % 2 ? <Fragment key={i}>{show(text, before)}</Fragment> : <p key={i} className="asked">{showQuestion(text, before)}</p>;
+  };
   // It stays as it is while the next answer is being written.
-  const soFar = useMemo(
-    () =>
-      said.map((text, i) => {
-        const before = said.slice(0, i);
-        return i % 2 ? <Fragment key={i}>{show(text, before)}</Fragment> : <p key={i} className="asked">{showQuestion(text, before)}</p>;
-      }),
-    [said, show, showQuestion],
-  );
+  const soFar = useMemo(() => said.map((_, i) => part(said, i)), [said, show, showQuestion]);
+  // The next one is written where it will stay. A move that is pointed at would be gone if another text took its place in the end.
+  const all = pending ? [...said, pending.question, ...(pending.text ? [pending.text] : [])] : said;
 
   const writing = pending !== null;
   useEffect(() => {
-    // A page stays where it is until there is something new to read.
-    if (!onPage || writing) end.current?.scrollIntoView({ block: 'nearest' });
+    // A page stays where it is until there is something new to read. Without an account there is no answer to follow.
+    if (end.current && (!onPage || writing)) follow(end.current);
   }, [pending?.text, turns.length, onPage, writing]);
 
   if (status && !connected)
@@ -150,19 +168,12 @@ export function Conversation({
   return (
     <div className={`coach${onPage ? ' on-page' : ''}`}>
       <div className="coach-thread" aria-live="polite">
-        {soFar}
-        {pending && (
-          <>
-            <p className="asked">{showQuestion(pending.question, said)}</p>
-            {pending.text ? (
-              show(pending.text, [...said, pending.question])
-            ) : (
-              <p className="coach-stage">
-                <span className="dots"><i /><i /><i /></span>
-                {pending.stage === 'engine' ? 'Checking every move with Stockfish' : 'Thinking it through'}
-              </p>
-            )}
-          </>
+        {all.map((_, i) => soFar[i] ?? part(all, i))}
+        {pending && !pending.text && (
+          <p className="coach-stage">
+            <span className="dots"><i /><i /><i /></span>
+            {pending.stage === 'engine' ? 'Checking every move with Stockfish' : 'Thinking it through'}
+          </p>
         )}
         {error && thread.failed && <p className="asked">{showQuestion(thread.failed, said)}</p>}
         {error && (

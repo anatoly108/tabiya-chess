@@ -7,9 +7,10 @@ import { PHONE } from '../phone/here.ts';
 import { finished } from '../review/analyse.ts';
 import { PlayOn } from '../rivals/PlayOn.tsx';
 import { navigate, useRoute } from '../state/router.ts';
-import { copyText } from '../ui/bits.tsx';
+import { PASTE, copyText } from '../ui/bits.tsx';
 import { MiniBoard } from '../ui/MiniBoard.tsx';
 import { Term } from '../ui/MoveName.tsx';
+import { TOUCH } from '../ui/touch.ts';
 import { FreeStage } from './FreeStage.tsx';
 import { freeBoard, fromLink, restored, type FreeBoard } from './lines.ts';
 import { SetUp } from './SetUp.tsx';
@@ -96,7 +97,7 @@ function Free({ orientation, onTurn, onSetUp }: { orientation: Color; onTurn: ()
                   : 'Try any idea here. Go back and play something else, and every line you tried is kept.'}
               </p>
             )}
-            {!last && !PHONE && <p className="hint">You can also paste a position (<Term id="fen">FEN</Term>) or a few moves, such as 1. e4 e5 2. Nf3, with Cmd+V.</p>}
+            {!last && !PHONE && !TOUCH && <p className="hint">You can also paste a position (<Term id="fen">FEN</Term>) or a few moves, such as 1. e4 e5 2. Nf3, with {PASTE}.</p>}
             <div className="row">
               <button className="button" onClick={() => onSetUp(line.startFen)}><SquarePen aria-hidden /> Set up a position</button>
             </div>

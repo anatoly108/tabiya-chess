@@ -589,7 +589,12 @@ function kingPart(pos: Position, color: Color, user: Eyes, alone: boolean): Pick
   }
   const free = covered.filter((s) => !checkers.includes(s));
   if (free.length) rows.push({ tone: 'covered', said: [...start([spot(free.length === 1 ? `the square ${makeSquare(free[0]!)}` : `${free.length} squares next to the king`, free)]), ` ${free.length === 1 ? 'is' : 'are'} covered.`] });
-  if (blocked.length) rows.push({ tone: 'blocked', said: ['Its own ', ...all(blocked.map((s) => spot(`${pos.board.getRole(s)} on ${makeSquare(s)}`, [s]))), blocked.length === 1 ? ' is in its way.' : ' are in its way.'] });
+  if (blocked.length) {
+    // Pieces of a kind are named once: "pawns on f2 and g2".
+    const kinds = [...Map.groupBy(blocked, (s) => pos.board.getRole(s)!)];
+    const named = kinds.flatMap(([role, on]) => on.map((s, i) => spot(i ? makeSquare(s) : `${role}${on.length > 1 ? 's' : ''} on ${makeSquare(s)}`, [s])));
+    rows.push({ tone: 'blocked', said: ['Its own ', ...all(named), blocked.length === 1 ? ' is in its way.' : ' are in its way.'] });
+  }
   const others = stuck ? [...pos.board[color].without(king)] : [];
   if (others.length) rows.push({ tone: 'blocked', said: [...start(all(others.map((s) => piece(pos, s)))), ' cannot move either.'] });
   return { rows, squares, shapes };

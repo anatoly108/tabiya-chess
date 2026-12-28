@@ -4,7 +4,7 @@ import { boardLink } from '../board/lines.ts';
 import { importPgn, kindOfText } from '../chess/pgn.ts';
 import { useLibrary, type ImportReport } from '../state/library.ts';
 import { navigate } from '../state/router.ts';
-import { toast } from '../ui/bits.tsx';
+import { PASTE, toast } from '../ui/bits.tsx';
 
 const HOW = 'On chess.com, open the game, choose Share, then copy the PGN.';
 const WHAT = 'A PGN is a game written down as text.';
@@ -110,7 +110,7 @@ export function ImportBox({ autoFocus = false, onAdded }: { autoFocus?: boolean;
     try {
       clip = await navigator.clipboard.readText();
     } catch {
-      setError('The browser did not allow reading the clipboard. Click into the box and press Cmd+V.');
+      setError(`The browser did not allow reading the clipboard. Click into the box and press ${PASTE}.`);
       return;
     }
     if (!clip.trim()) return setError(`Nothing is copied yet. ${HOW}`);

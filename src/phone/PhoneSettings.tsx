@@ -55,7 +55,7 @@ function WithMac() {
             <p>Your Mac was not found just now. To sync,</p>
             <ul className="needs">
               <li>your Mac has to be awake, with its lid open</li>
-              <li>both have to be in the same Wi-Fi, or your Mac on the hotspot of this iPhone</li>
+              <li>both have to be in the same Wi-Fi, or your Mac on the hotspot of this iPhone, and not on one of another phone or iPad</li>
             </ul>
             <p>Until then everything here works, and nothing gets lost.</p>
           </div>

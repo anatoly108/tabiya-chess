@@ -72,15 +72,14 @@ export function LineBoard({
   const pointed = usePointed((s) => s.move);
   const moves = useRef<HTMLParagraphElement>(null);
   const last = line.plies.length;
-  // There is not always room for all of the moves. The one on the board stays in sight.
+  // There is not always room for all of the moves. The one on the board stays in sight, and no line of them is cut in two.
   useEffect(() => {
     const row = moves.current!;
     const now = row.querySelector<HTMLElement>('[aria-current]');
     const [box, at] = [row, now].map((part) => part?.getBoundingClientRect());
-    const middle = (from: number, size: number, start: number, length: number) => from + size / 2 - start - length / 2;
     row.scrollTo({
-      left: box && at ? row.scrollLeft + middle(at.left, at.width, box.left, box.width) : 0,
-      top: box && at ? row.scrollTop + middle(at.top, at.height, box.top, box.height) : 0,
+      left: box && at ? row.scrollLeft + at.left + at.width / 2 - box.left - box.width / 2 : 0,
+      top: box && at ? row.scrollTop + at.top - box.top : 0,
       behavior: 'smooth',
     });
   }, [line, ply]);

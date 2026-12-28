@@ -1,7 +1,7 @@
 // Keeps Tabiya running: macOS starts it when the user logs in, and again whenever it has stopped, so that
 // the page can always be opened and a phone finds it whenever the Mac is awake.
 import { spawnSync } from 'node:child_process';
-import { existsSync, mkdirSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { delimiter, dirname, join } from 'node:path';
 import { root } from './files.ts';
@@ -39,7 +39,11 @@ export const agent = (program = node()) => `<?xml version="1.0" encoding="UTF-8"
 `;
 
 /** Null when this copy runs with folders or a port of its own, which is only for trying something out. */
-export const isKept = () => (process.platform !== 'darwin' || process.env['TABIYA_DATA_DIR'] || process.env['PORT'] ? null : existsSync(agentPath()));
+export const isKept = () =>
+  process.platform !== 'darwin' || process.env['TABIYA_DATA_DIR'] || process.env['PORT']
+    ? null
+    : // It may be another copy, or this one before it was moved.
+      existsSync(agentPath()) && readFileSync(agentPath(), 'utf8').includes(line('WorkingDirectory', root));
 
 const launchctl = (...options: string[]) => spawnSync('/bin/launchctl', options, { stdio: 'ignore' }).status === 0;
 
