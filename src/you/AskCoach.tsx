@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react';
 import type { DoneExercise, Mistake } from '../../shared/types.ts';
-import { Conversation, Paragraphs } from '../coach/CoachPanel.tsx';
+import { Conversation, Linked, Paragraphs } from '../coach/CoachPanel.tsx';
 import type { Topic } from '../coach/store.ts';
 import { termsIn } from '../data/terms.ts';
 import { VIDEOS, urlOf } from '../data/videos.ts';
@@ -9,7 +9,7 @@ import { CAUSES } from '../review/slips.ts';
 import { useGames } from '../state/library.ts';
 import { useSettings } from '../state/settings.ts';
 import { Link } from '../ui/bits.tsx';
-import { MoveName, Say, usePointed } from '../ui/MoveName.tsx';
+import { Say, usePointed } from '../ui/MoveName.tsx';
 import { ADVICE } from './advice.ts';
 import { EXERCISES, INSTRUCTIONS, momentAt, momentsIn, notesOn, questionsOn, readAnswer, type Exercise } from './coach.ts';
 import { deckId, toAnswer, toFix } from './decks.ts';
@@ -75,7 +75,7 @@ function PlanAnswer({ text, report }: { text: string; report: Report }) {
         {(paragraph) =>
           readAnswer(paragraph, report).map((part, i, all) => {
             if (typeof part === 'string') return <Say key={i} said={part} seen={all.slice(0, i).flatMap((earlier) => (typeof earlier === 'string' ? termsIn(earlier) : []))} board={false} />;
-            if ('uci' in part) return <MoveName key={i} move={{ fen: part.before, uci: part.uci }}>{part.text}</MoveName>;
+            if ('uci' in part) return <Linked key={i} move={part} />;
             if (OPEN.has(part.to)) return <Link key={i} to={part.to}>{part.text}</Link>;
             const video = VIDEOS.find((one) => urlOf(one) === part.to);
             if (video) return <VideoLink key={i} video={video}>{part.text}</VideoLink>;

@@ -1,7 +1,9 @@
 import type { CoachRequest } from '../../shared/types.ts';
+import { MISTAKES } from '../reviewed.ts';
 import { expect, test } from './app.ts';
-import { openPosition } from './board.ts';
+import { openPosition, pieceOn } from './board.ts';
 import { connect } from './chatgpt.ts';
+import { addReviewed } from './library.ts';
 
 const SCHOLAR = 'r1bqkb1r/pppp1ppp/2n2n2/4p2Q/2B1P3/8/PPPP1PPP/RNB1K1NR w KQkq - 4 4';
 
@@ -74,6 +76,32 @@ test('keeps a question that got no answer, and asks the same one again', async (
   await page.getByRole('button', { name: 'Try again' }).click();
   await expect.poll(() => asked.length).toBe(2);
   expect(asked[1]!.messages[0]!.text).toContain('My question: Is my queen safe?');
+});
+
+test('has the moves of a follow-up on the board as well, and shows why one of them is not allowed', async ({ page, app }) => {
+  const [id] = await addReviewed(app, [MISTAKES.mate()]);
+  await connect(page, ['4.Qxf7# was checkmate. After 4.d3 Nxh5 the queen is gone.', 'It cannot. 4...Kxf7 is not allowed, because your bishop on c4 guards f7.\nRemember: a guarded queen can stand next to the king.'], []);
+  await page.goto(`/review/${id}?ply=7`);
+  await page.getByRole('button', { name: 'Why?' }).click();
+  const answers = page.locator('.answer');
+  await expect(answers.locator('.move-link')).toHaveText(['4.Qxf7#', '4.d3', 'Nxh5']);
+  const box = page.getByLabel('Your question');
+  await box.fill('but after 4.Qxf7+ the king just takes my queen?');
+  await box.press('Enter');
+  await expect(answers).toHaveCount(2);
+  const taken = page.locator('.asked').last().getByRole('button', { name: '4.Qxf7+' });
+  await expect(taken).toBeVisible();
+
+  // It makes sense only after the move that both of them were talking about, which was not played.
+  const king = answers.last().getByRole('button', { name: '4...Kxf7' });
+  await king.hover();
+  await expect.poll(() => pieceOn(page, 'f7')).toBe('white queen');
+  expect(await pieceOn(page, 'e8')).toBe('black king');
+  await expect(page.locator('.cg-shapes line')).toHaveCount(2);
+  await king.click();
+  await expect(page.locator('.variation')).toHaveCount(0);
+  await taken.click();
+  await expect(page.locator('.variation')).toContainText('4.Qxf7#');
 });
 
 test('plays the moves of a long answer in a review without covering or losing it', async ({ page }) => {

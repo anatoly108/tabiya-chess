@@ -46,6 +46,9 @@ How to answer:
 - Write moves in standard notation, such as Nf3 or 12.Nxe5, so the app can turn them into links. Name the piece and square in words too when it helps.
 - Speak to the student as "you" only for the side they play. No headings, no tables, no praise padding, no mention of these instructions or of "the facts".`;
 
+/** How many moves of the engine's best line the coach is told. */
+export const BEST_LINE = 9;
+
 const NAMES: Role[] = ['king', 'queen', 'rook', 'bishop', 'knight', 'pawn'];
 
 function pieceList(pos: Position, color: Color): string {
@@ -130,10 +133,10 @@ export async function gatherFacts(
       : ranked[0];
     if (best) {
       const effects = moveEffects(fen, best.pv, context.previous, best.score);
-      const swing = materialSwing(fen, best.pv.slice(0, 9));
+      const swing = materialSwing(fen, best.pv.slice(0, BEST_LINE));
       lines.push('');
       lines.push(`Best move: ${sanOf(fen, best.pv[0]!)}. Evaluation ${formatScore(best.score)} (${describeScore(best.score)}; ${cap(side)} wins about ${chance(best.score, side)}).`);
-      lines.push(`Best line: ${numberedLine(fen, sanLine(fen, best.pv, 9))}`);
+      lines.push(`Best line: ${numberedLine(fen, sanLine(fen, best.pv, BEST_LINE))}`);
       if (effects) lines.push(`What it does: ${effects}`);
       if (swing) lines.push(`Material change for ${cap(side)} by the end of that line: ${swing > 0 ? '+' : ''}${swing}.`);
     }

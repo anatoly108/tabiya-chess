@@ -1,6 +1,6 @@
 import { afterAll, describe, expect, it } from 'vitest';
 import { gatherFacts, questionFor, type CoachContext } from '../src/coach/facts.ts';
-import { moveReader, type LinkedMove } from '../src/coach/links.ts';
+import { moveReader, paragraphsOf, readQuestion, type Before, type LinkedMove, type Piece } from '../src/coach/links.ts';
 import { INITIAL_FEN, fenAfter, legalMoves, positionFromFen, sanOf, turnOf, type Color } from '../src/chess/core.ts';
 import { lastFen } from '../src/chess/game.ts';
 import { nodeEngine } from '../src/engine/node.ts';
@@ -86,6 +86,10 @@ describe('move links', () => {
     const fen = lastFen(lineFromSan('e4 e5 Nf3 Nc6 Bc4 Nf6'));
     expect(placed('After Ng5 comes Bc5#.', [fen])).toEqual(['white 1 Ng5']);
     expect(placed('Nxe5 takes a pawn, Bxf7+ gives check.', [fen])).toEqual(['white 1 Nxe5', 'white 1 Bxf7+']);
+    // Somebody may not have seen that the check is checkmate. The other way round it would be wrong.
+    const mate = lastFen(lineFromSan('e4 e5 Qh5 Nc6 Bc4 Nf6'));
+    expect(placed('After 4.Qxf7+ it is over.', [mate])).toEqual(['white 1 Qxf7#']);
+    expect(placed('Then 4.Bxf7# wins.', [mate])).toEqual([]);
     expect(placed('Nxg5 is not there. Bf7 leaves out what it takes.', [fen])).toEqual(['white 1 Bxf7+']);
   });
 
@@ -108,5 +112,67 @@ describe('move links', () => {
     expect(moves('Black answers 1...e5 here.', [INITIAL_FEN, after]).map((m) => m.uci)).toEqual(['e7e5']);
     expect(moves('The pawn on e5 looks at d4.', [INITIAL_FEN])).toEqual([]);
     expect(moves('Qxf7# is not possible yet.', [INITIAL_FEN])).toEqual([]);
+  });
+});
+
+describe('move links in a conversation', () => {
+  // Black is to move, and could have taken on f2.
+  const fen = '3rr1k1/pb3ppp/1b2p3/8/1Bn3n1/5NPB/P3PP1P/RN3RK1 b - - 3 16';
+  const known = ['g4f2', 'f1f2', 'd8d1', 'h3f1', 'e8c8', 'b4c3', 'c4e3', 'c3d4', 'd1d4'];
+  const starts = [fen, fenAfter(fen, ['f7f5']), fenAfter(fen, ['g4f2'])];
+  const MAIN = 'Why is Nxf2 the best move, and what is wrong with f5?';
+  const FIRST = 'The knight gives itself up.\nAfter 16...Nxf2 17.Rxf2 Rd1+ 18.Bf1 White cannot move the bishop.\nRemember: look for checks.';
+  const POINT = 'How does Black win the rook after 17...Rd1+ and what is the idea?';
+  /** Each move with its number, and what stands in its way when it is not allowed. */
+  const seen = (pieces: Piece[]) =>
+    pieces.flatMap((p) => {
+      if (typeof p === 'string') return [];
+      const number = `${p.before.split(' ')[5]}${turnOf(p.before) === 'white' ? '.' : '...'}`;
+      return [p.forbidden ? `${number}${p.uci} not because of ${p.forbidden.map((way) => way.from + way.to)}` : number + sanOf(p.before, p.uci)];
+    });
+  const answer = (text: string, before: Before) => seen(paragraphsOf(text).map((p) => p.text).flatMap(moveReader(starts, 'black', before)));
+  const question = (text: string, before: Before) => seen(readQuestion(text, starts, 'black', before));
+
+  it('goes on from what was said before', () => {
+    const text = 'You’re right: right after **18.Bf1**, the king can take back. Instead, play 18...Ne3 19.Bc3 Ng4 20.Nbd2 Bxf2+.';
+    const line = ['18.Bf1', '18...Ne3', '19.Bc3', '19...Ng4', '20.Nbd2', '20...Bxf2+'];
+    expect(answer(text, {})).toEqual([]);
+    expect(answer(text, { said: [MAIN, FIRST, POINT] })).toEqual(line);
+    // Or from the line the engine gave the coach, when nobody has mentioned the way there.
+    expect(answer(text, { known, said: [POINT] })).toEqual(line);
+    const [first] = paragraphsOf(text).map((p) => p.text).flatMap(moveReader(starts, 'black', { known })).filter((p): p is LinkedMove => typeof p !== 'string');
+    expect(first).toMatchObject({ from: fen, line: known.slice(0, 4) });
+  });
+
+  it('finds the moves in a question, and leaves one alone that has more than one place', () => {
+    expect(question(MAIN, { known })).toEqual(['16...Nxf2', '16...f5']);
+    expect(question(POINT, { said: [MAIN, FIRST] })).toEqual(['17...Rd1+']);
+    expect(question(POINT, { known })).toEqual(['17...Rd1+']);
+    expect(question('why not h5 or Bxf2+ instead?', {})).toEqual(['16...h5', '16...Bxf2+']);
+    expect(question('what if they take back with Rxf2?', { said: [MAIN, FIRST] })).toEqual(['17.Rxf2']);
+    // White could play it now, in two places.
+    expect(question('what about Nc3?', { said: [MAIN, FIRST] })).toEqual([]);
+    expect(question('what about 17.Nc3?', { said: ['Why is Nxf2 the best move here?', 'It takes a pawn.'] })).toEqual(['17.Nc3']);
+  });
+
+  it('answers a question about a line where that line ends', () => {
+    const said = (asked: string) => ({ said: [MAIN, FIRST, asked] });
+    // Black could play both of these at once, too.
+    expect(answer('Then you have Bxf2+.', said('what if they play 17.Rxf2 Rd1+ 18.Bf1?'))).toEqual(['18...Bxf2+']);
+    expect(answer('Rc8 is good.', said('and after 18.Bf1?'))).toEqual(['18...Rc8']);
+    expect(answer('Rc8 is good.', said('what else is there?'))).toEqual(['16...Rc8']);
+    // The move in question is named again, and something better goes back to the start.
+    expect(answer('h5 is slow, because of Bg2. Better was Nxf2.', said('why not h5?'))).toEqual(['16...h5', '17.Bg2', '16...Nxf2']);
+    expect(answer('f5 is not bad. Better was Nxf2.', said(MAIN))).toEqual(['16...f5', '16...Nxf2']);
+  });
+
+  it('shows what keeps a move from being played', () => {
+    const before = { known, said: [MAIN, FIRST, POINT] };
+    expect(answer('Go 18.Bf1 Ne3 19.Bc3 Ng4 20.Nbd2 Bxf2+. Your knight guards f2, so 21.Kxf2 would move the king into check.', before).at(-1)).toBe('21.g1f2 not because of g4f2');
+    expect(answer('17.Kh1 is illegal because your knight attacks h1.', before)).toEqual(['17.g1h1 not because of f2h1']);
+    // After the other move it would be one.
+    expect(answer('After 16...f5 they have 17.Kh1.', before)).toEqual(['16...f5', '17.Kh1']);
+    // A bishop that stands before its king, without a number.
+    expect(answer('After 17...Rd1+ 18.Bf1 Rc8 the bishop is pinned: Bg2 is not possible.', before).at(-1)).toBe('19.f1g2 not because of d1g1');
   });
 });

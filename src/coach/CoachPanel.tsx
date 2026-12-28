@@ -6,8 +6,8 @@ import { termsIn } from '../data/terms.ts';
 import { THREADS, liveEngine } from '../engine/browser.ts';
 import { Link } from '../ui/bits.tsx';
 import { MoveName, Say } from '../ui/MoveName.tsx';
-import { INSTRUCTIONS, gatherFacts, questionFor, type CoachContext } from './facts.ts';
-import { moveReader, type LinkedMove } from './links.ts';
+import { BEST_LINE, INSTRUCTIONS, gatherFacts, questionFor, type CoachContext } from './facts.ts';
+import { moveReader, paragraphsOf, readQuestion, type Before, type LinkedMove } from './links.ts';
 import { EMPTY_THREAD, useCoach, type Topic } from './store.ts';
 
 const ERRORS: Record<CoachErrorCode, { text: string; action: 'settings' | 'usage' | 'retry' }> = {
@@ -43,10 +43,15 @@ export function CoachPanel({
   /** Ask the main question right away, because the user pressed "Why?". */
   autoAsk?: boolean;
 }) {
-  const starts = useMemo(() => {
-    const { fen, played, best } = context;
-    return [fen, ...(played ? [fenAfter(fen, [played])] : []), ...(best?.line[0] ? [fenAfter(fen, [best.line[0]])] : [])];
-  }, [context]);
+  const { fen, played, best, user } = context;
+  const reading = useMemo(
+    () => ({
+      starts: [fen, ...(played ? [fenAfter(fen, [played])] : []), ...(best?.line[0] ? [fenAfter(fen, [best.line[0]])] : [])],
+      you: user,
+      known: best?.line.slice(0, BEST_LINE),
+    }),
+    [fen, played, best, user],
+  );
   const topic: Topic = {
     instructions: INSTRUCTIONS,
     about: 'the position',
@@ -57,12 +62,16 @@ export function CoachPanel({
       threadKey={threadKey}
       topic={topic}
       questions={[questionFor(context), ...suggestions]}
-      placeholder={`Why not ${context.played && context.played !== context.best?.line[0] ? sanOf(context.fen, context.played) : 'another move'}?`}
-      show={(answer) => <Answer text={answer} starts={starts} you={context.user} onPlay={onPlay} />}
+      placeholder={`Why not ${played && played !== best?.line[0] ? sanOf(fen, played) : 'another move'}?`}
+      showQuestion={(question, said) => <Question text={question} said={said} {...reading} onPlay={onPlay} />}
+      show={(answer, said) => <Answer text={answer} said={said} {...reading} onPlay={onPlay} />}
       autoAsk={autoAsk}
     />
   );
 }
+
+type Show = (text: string, /** Everything before it, a question and its answer in turn. */ said: string[]) => ReactNode;
+const asItIs: Show = (text) => text;
 
 /** Asking the coach about something, with everything asked about it before. */
 export function Conversation({
@@ -71,6 +80,7 @@ export function Conversation({
   questions,
   placeholder,
   show,
+  showQuestion = asItIs,
   autoAsk = false,
   onPage = false,
 }: {
@@ -79,7 +89,9 @@ export function Conversation({
   /** Questions to start with. The first one is the main one. */
   questions: string[];
   placeholder: string;
-  show: (answer: string) => ReactNode;
+  /** Draws an answer. */
+  show: Show;
+  showQuestion?: Show;
   autoAsk?: boolean;
   /** Part of a page instead of the panel beside the board: it grows with every answer, and can be started over. */
   onPage?: boolean;
@@ -104,11 +116,23 @@ export function Conversation({
     if (!thread.turns.length && !thread.pending) void ask(threadKey, topic, main);
   }, [autoAsk, connected, threadKey, thread, ask, topic, main]);
 
-  const writing = thread.pending !== null;
+  const { turns, pending } = thread;
+  const said = useMemo(() => turns.flatMap(({ question, answer }) => [question, answer]), [turns]);
+  // It stays as it is while the next answer is being written.
+  const soFar = useMemo(
+    () =>
+      said.map((text, i) => {
+        const before = said.slice(0, i);
+        return i % 2 ? <Fragment key={i}>{show(text, before)}</Fragment> : <p key={i} className="asked">{showQuestion(text, before)}</p>;
+      }),
+    [said, show, showQuestion],
+  );
+
+  const writing = pending !== null;
   useEffect(() => {
     // A page stays where it is until there is something new to read.
     if (!onPage || writing) end.current?.scrollIntoView({ block: 'nearest' });
-  }, [thread.pending?.text, thread.turns.length, onPage, writing]);
+  }, [pending?.text, turns.length, onPage, writing]);
 
   if (status && !connected)
     return (
@@ -122,30 +146,25 @@ export function Conversation({
     );
 
   const error = thread.error ? ERRORS[thread.error] : null;
-  const first = !thread.turns.length && !thread.pending;
+  const first = !turns.length && !pending;
   return (
     <div className={`coach${onPage ? ' on-page' : ''}`}>
       <div className="coach-thread" aria-live="polite">
-        {thread.turns.map((turn, i) => (
-          <Fragment key={i}>
-            <p className="asked">{turn.question}</p>
-            {show(turn.answer)}
-          </Fragment>
-        ))}
-        {thread.pending && (
+        {soFar}
+        {pending && (
           <>
-            <p className="asked">{thread.pending.question}</p>
-            {thread.pending.text ? (
-              show(thread.pending.text)
+            <p className="asked">{showQuestion(pending.question, said)}</p>
+            {pending.text ? (
+              show(pending.text, [...said, pending.question])
             ) : (
               <p className="coach-stage">
                 <span className="dots"><i /><i /><i /></span>
-                {thread.pending.stage === 'engine' ? 'Checking every move with Stockfish' : 'Thinking it through'}
+                {pending.stage === 'engine' ? 'Checking every move with Stockfish' : 'Thinking it through'}
               </p>
             )}
           </>
         )}
-        {error && thread.failed && <p className="asked">{thread.failed}</p>}
+        {error && thread.failed && <p className="asked">{showQuestion(thread.failed, said)}</p>}
         {error && (
           <div className="coach-error" role="alert">
             <p>{error.text}</p>
@@ -177,10 +196,10 @@ export function Conversation({
         <input
           value={text}
           onChange={(event) => setText(event.target.value)}
-          placeholder={thread.turns.length ? 'Ask a follow-up' : placeholder}
+          placeholder={turns.length ? 'Ask a follow-up' : placeholder}
           aria-label="Your question"
         />
-        {thread.pending ? (
+        {pending ? (
           <button type="button" aria-label="Stop" onClick={() => stop(threadKey)}><Square /></button>
         ) : (
           <button aria-label="Send question" disabled={!text.trim()}><ArrowUp /></button>
@@ -188,7 +207,7 @@ export function Conversation({
       </form>
       <p className="model-note">
         <ModelNote />
-        {onPage && thread.turns.length > 0 && !writing && <> <button className="text-link" onClick={() => forget(threadKey)}>Start over</button></>}
+        {onPage && turns.length > 0 && !writing && <> <button className="text-link" onClick={() => forget(threadKey)}>Start over</button></>}
       </p>
     </div>
   );
@@ -200,20 +219,17 @@ function ModelNote() {
   return <>Using ChatGPT plan{name ? `, ${name}, ${models!.effort} effort` : ''}. <Link to="/settings">Change</Link></>;
 }
 
-/** Text about a position, in which every move, piece and square can be pointed at. */
-export function Answer({
-  text,
-  starts,
-  you = null,
-  onPlay,
-}: {
+type Read = Before & {
   text: string;
   starts: string[];
   /** The side of the reader, when the text speaks to one. */
   you?: Color | null;
   onPlay?: ((move: LinkedMove) => void) | undefined;
-}) {
-  const read = moveReader(starts, you);
+};
+
+/** Text about a position, in which every move, piece and square can be pointed at. */
+export function Answer({ text, starts, you = null, onPlay, ...before }: Read) {
+  const read = moveReader(starts, you, before);
   return (
     <Paragraphs text={text}>
       {(paragraph) => {
@@ -222,9 +238,7 @@ export function Answer({
           typeof piece === 'string' ? (
             <Say key={i} said={piece} seen={pieces.slice(0, i).flatMap((earlier) => (typeof earlier === 'string' ? termsIn(earlier) : []))} />
           ) : (
-            <MoveName key={i} move={{ fen: piece.before, uci: piece.uci }} onPlay={onPlay && (() => onPlay(piece))}>
-              {piece.text}
-            </MoveName>
+            <Linked key={i} move={piece} onPlay={onPlay} />
           ),
         );
       }}
@@ -232,22 +246,34 @@ export function Answer({
   );
 }
 
+/** What was asked, in which the moves can be pointed at. */
+const Question = ({ text, starts, you = null, onPlay, ...before }: Read) =>
+  readQuestion(text, starts, you, before).map((piece, i) => (typeof piece === 'string' ? piece : <Linked key={i} move={piece} onPlay={onPlay} />));
+
+/** A move in a text. One that is not allowed shows what would take the king, and cannot be played. */
+export function Linked({ move, onPlay }: { move: LinkedMove; onPlay?: ((move: LinkedMove) => void) | undefined }) {
+  const { before, uci, text, forbidden } = move;
+  return (
+    <MoveName
+      move={{ fen: before, uci, ...(forbidden && { kind: 'slip', shapes: forbidden.map((way) => ({ ...way, kind: 'threat' })) }) }}
+      onPlay={onPlay && !forbidden ? () => onPlay(move) : undefined}
+    >
+      {text}
+    </MoveName>
+  );
+}
+
 /** An answer paragraph by paragraph, with its list items and the line to remember. */
 export function Paragraphs({ text, children }: { text: string; children: (paragraph: string) => ReactNode }) {
   return (
     <div className="answer">
-      {text.split(/\n+/).filter((p) => p.trim()).map((paragraph, i) => {
-        const remember = /^\**Remember:?\**:?\s*/i.exec(paragraph);
-        const bullet = /^\s*(?:[-*•]|\d+[.)])\s+(?=\S)/.exec(paragraph);
-        const body = paragraph.slice(remember?.[0].length ?? bullet?.[0].length ?? 0).replaceAll('**', '').replaceAll('`', '');
-        // What follows "Remember:" stands on its own here. A square such as f7 keeps its small letter.
-        const content = children(remember ? body.replace(/^[a-z]+(?=[\s,])/, (word) => word[0]!.toUpperCase() + word.slice(1)) : body);
-        return remember ? (
-          <p key={i} className="remember"><Lightbulb aria-hidden /><span>{content}</span></p>
+      {paragraphsOf(text).map((paragraph, i) =>
+        paragraph.kind === 'remember' ? (
+          <p key={i} className="remember"><Lightbulb aria-hidden /><span>{children(paragraph.text)}</span></p>
         ) : (
-          <p key={i} className={bullet ? 'bullet' : ''}>{content}</p>
-        );
-      })}
+          <p key={i} className={paragraph.kind ?? ''}>{children(paragraph.text)}</p>
+        ),
+      )}
     </div>
   );
 }

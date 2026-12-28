@@ -10,8 +10,9 @@ const MODELS = {
   effort: 'low',
 };
 
-/** Stands in for the ChatGPT side of the local server. */
-export async function connect(page: Page, answer: string, asked: CoachRequest[], error?: string) {
+/** Stands in for the ChatGPT side of the local server. With several answers, every question gets the next one. */
+export async function connect(page: Page, answer: string | string[], asked: CoachRequest[], error?: string) {
+  const answers = [answer].flat();
   const chosen: unknown[] = [];
   await page.route('**/api/coach', (r) =>
     r.fulfill({ json: { state: 'connected', email: 'player@example.com', model: null, effort: null } }),
@@ -23,9 +24,10 @@ export async function connect(page: Page, answer: string, asked: CoachRequest[],
   });
   await page.route('**/api/coach/ask', (r) => {
     asked.push(r.request().postDataJSON() as CoachRequest);
+    const text = answers[Math.min(asked.length, answers.length) - 1]!;
     const events = error
       ? [{ type: 'error', code: error }]
-      : [{ type: 'thinking' }, ...answer.match(/.{1,12}/gs)!.map((text) => ({ type: 'delta', text })), { type: 'done' }];
+      : [{ type: 'thinking' }, ...text.match(/.{1,12}/gs)!.map((text) => ({ type: 'delta', text })), { type: 'done' }];
     return r.fulfill({
       contentType: 'text/event-stream',
       body: events.map((e) => `data: ${JSON.stringify(e)}\n\n`).join(''),
