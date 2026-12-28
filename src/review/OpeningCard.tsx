@@ -5,7 +5,7 @@ import { PHONE } from '../phone/here.ts';
 import { Plans } from '../practice/Plans.tsx';
 import { Link } from '../ui/bits.tsx';
 import { Say } from '../ui/MoveName.tsx';
-import { showBoard, showInPanel } from '../ui/touch.ts';
+import { showTask } from '../ui/touch.ts';
 import type { Review } from './analyse.ts';
 import { answerTo, type Opening } from './opening.ts';
 
@@ -26,15 +26,12 @@ export function OpeningName({ opening, open, onToggle }: { opening: Opening; ope
 }
 
 /** What to do in it: the ideas of a lesson, the best answer in this game, and where to go on. */
-export function OpeningCard({ opening, line, review, onAsk, onPlay }: { opening: Opening; line: GameLine; review: Review | null; onAsk: () => void; onPlay: () => void }) {
+export function OpeningCard({ opening, line, review, onAsk, onPlay }: { opening: Opening; line: GameLine; review: Review | null; onAsk: (() => void) | undefined; onPlay: () => void }) {
   const { lesson, turn } = opening;
   const answer = review ? answerTo(line, review, turn) : [];
   const card = useRef<HTMLDivElement>(null);
   // On a phone it comes up next to the board, wherever the name was tapped.
-  useEffect(() => {
-    showBoard();
-    showInPanel(card.current);
-  }, []);
+  useEffect(() => void showTask(card.current), []);
   return (
     <div className="card opening-card" ref={card}>
       <h3>{howTo(opening)}</h3>
@@ -46,7 +43,7 @@ export function OpeningCard({ opening, line, review, onAsk, onPlay }: { opening:
         </dl>
       )}
       <div className="row">
-        {!PHONE && <button className={`button${lesson ? '' : ' primary'}`} onClick={onAsk}><MessageCircleQuestion aria-hidden /> Ask the coach</button>}
+        {onAsk && <button className={`button${lesson ? '' : ' primary'}`} onClick={onAsk}><MessageCircleQuestion aria-hidden /> Ask the coach</button>}
         {lesson && <Link to={`/practice/openings/${lesson.id}`} className="button"><GraduationCap aria-hidden /> Learn it by heart</Link>}
         {!PHONE && <button className="button" onClick={onPlay}><Swords aria-hidden /> Play it from here</button>}
         <Link to={opening.page} className="button"><BookOpen aria-hidden /> More about it</Link>

@@ -4,7 +4,7 @@ import { lessonById } from '../../src/data/repertoire.ts';
 import { lineOf } from '../../src/practice/heart.ts';
 import { MISTAKES } from '../reviewed.ts';
 import { expect, test, type Page } from './app.ts';
-import { fenOnBoard, squareAt } from './board.ts';
+import { expectReadable, fenOnBoard, squareAt } from './board.ts';
 import { addReviewed } from './library.ts';
 
 // The app and the page to begin with are at the two ports after the Mac's own. Nobody trusts the certificate here.
@@ -346,17 +346,18 @@ test('with Look open in an exercise a tap only tells something, and what was ask
   expect(await fenOnBoard(phone)).toBe(before);
   await tapSquare(phone, 'f7');
   await expect(text).not.toContainText('f7');
-  // Another view is about the whole board again, which comes back into sight.
+  // Another view is about the whole board again, and what it says comes back into sight.
   await tapSquare(phone, 'h5');
   await phone.evaluate(() => scrollTo(0, document.body.scrollHeight));
-  await expect(board).not.toBeInViewport({ ratio: 0.9 });
+  await expectReadable(text, false);
   await phone.locator('.lenses label', { hasText: 'Control' }).tap();
-  await expect(board).toBeInViewport({ ratio: 0.99 });
+  await expectReadable(text);
   await expect.poll(() => marks('mine1').count()).toBeGreaterThan(3);
   await phone.evaluate(() => scrollTo(0, 150));
   await phone.getByRole('button', { name: 'Make my move' }).tap();
   await expect(text).toBeHidden();
-  await expect(board).toBeInViewport({ ratio: 0.99 });
+  await expectReadable(phone.locator('.exercise .task'));
+  await expectReadable(board);
   await tapMove(phone, 'h5f7');
   await expect(phone.locator('.exercise h3')).toHaveText('Yes, that is it.');
   await phone.getByRole('button', { name: 'Finish' }).tap();
@@ -419,17 +420,19 @@ test('a tap shows what it is about, and the way back leads there', async ({ app,
   await tapLikeSafari('.verdict .move-link');
   await expect.poll(() => fenOnBoard(phone)).toBe(before);
 
-  // Wherever the page has been scrolled to, the board comes back.
+  // Wherever the page has been scrolled to, the board stays in sight, and what is said about it comes back.
   await go(`/review/${id}`);
   const list = phone.locator('.panel .segmented');
   await list.getByText('Moves', { exact: true }).tap();
   await phone.evaluate(() => scrollTo(0, document.body.scrollHeight));
-  await expect(board).not.toBeInViewport({ ratio: 0.9 });
+  await expectReadable(board);
   await phone.locator('.moves button').nth(3).tap();
-  await expect(board).toBeInViewport({ ratio: 0.99 });
+  await expectReadable(phone.locator('.verdict-card'));
   await phone.evaluate(() => scrollTo(0, document.body.scrollHeight));
+  await expectReadable(phone.locator('.verdict-card'), false);
   await list.getByText('Look', { exact: true }).tap();
-  await expect(board).toBeInViewport({ ratio: 0.99 });
+  await expectReadable(phone.locator('.look-text'));
+  await expectReadable(board);
 
   // From one of the pictures at the end the arrow leads back to all of them.
   await list.getByText('Moments', { exact: true }).tap();
@@ -477,7 +480,10 @@ test('only a phone with the right code gets in, and one that was removed gets no
   await expect(phone.getByRole('alert')).toHaveText('Something went wrong. Close Tabiya, open it again and try once more.');
   await phone.getByRole('button', { name: 'Try again' }).tap();
   await phone.getByRole('button', { name: 'Start' }).tap({ timeout: 30_000 });
-  await expect(phone.locator('.deck', { hasText: 'Missed checkmates' })).toHaveCount(0);
+  // Without games there is nothing in the deck, so it leads nowhere.
+  const deck = phone.getByRole('link', { name: 'Missed checkmates' });
+  await expect(phone.locator('.deck.empty', { hasText: 'Missed checkmates' })).toBeVisible();
+  await expect(deck).toHaveCount(0);
 
   // It is one phone still.
   await page.goto('/settings');
@@ -497,7 +503,7 @@ test('only a phone with the right code gets in, and one that was removed gets no
   await expect(phone.locator('.sync-state').first()).toContainText('Everything is synced', { timeout: 30_000 });
   // What is new on the Mac is there at once.
   await phone.getByRole('navigation').getByRole('link', { name: 'Practice' }).tap();
-  await expect(phone.locator('.deck', { hasText: 'Missed checkmates' })).toBeVisible();
+  await expect(deck).toBeVisible();
   await expect(page.locator('.learned li')).toContainText('Synced today at', { timeout: 20_000 });
 });
 

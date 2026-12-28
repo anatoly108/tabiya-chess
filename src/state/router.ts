@@ -11,6 +11,9 @@ const trail: Step[] = [];
 export const wayHere = (): Step[] => trail.slice(-20);
 export const takeWay = (way: Step[]) => void trail.splice(0, trail.length, ...way);
 let current = here();
+/** Whether the page that is open has been left before, and is shown again where the user was on it. */
+let returned = false;
+export const isReturn = () => returned;
 history.scrollRestoration = 'manual';
 addEventListener('popstate', () => arrive());
 
@@ -22,6 +25,7 @@ function arrive() {
   if (back >= 0) trail.length = back;
   else if (url !== current) trail.push({ url: current, y: scrollY });
   current = url;
+  returned = y > 0;
   notify();
   reach(y);
 }

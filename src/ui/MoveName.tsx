@@ -10,7 +10,7 @@ import { balance } from '../chess/trades.ts';
 import { withTerms, type TermRef } from '../data/terms.ts';
 import type { ArrowKind, Shape } from './Board.tsx';
 import { letGo } from './letGo.ts';
-import { byFinger, showBoard } from './touch.ts';
+import { byFinger, inPlace, showBoard } from './touch.ts';
 
 /** A move and the position it is played in. `shapes` are more lines to draw once it has been played. */
 export type MoveRef = { fen: string; uci: string; kind?: ArrowKind | undefined; shapes?: Shape[] };
@@ -248,7 +248,7 @@ export function MoveName({ move, onPlay, children }: { move: MoveRef; onPlay?: (
   /** It is the one on the board, also while a line plays itself and between two moves of a sequence. */
   const on = usePointed(({ sequence, move: now }) => now?.uci === move.uci && now.before === move.fen && !!sequence?.contains(name.current));
   return (
-    <Word ref={name} className={`move-link${on ? ' on' : ''}`} {...showing.handlers} onClick={(event) => (onPlay ? onPlay() : toggle(showing, event))}>
+    <Word ref={name} className={`move-link${on ? ' on' : ''}`} {...showing.handlers} onClick={(event) => (onPlay ? inPlace(event.currentTarget, onPlay) : toggle(showing, event))}>
       {children ?? sanOf(move.fen, move.uci)}
     </Word>
   );

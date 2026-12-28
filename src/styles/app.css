@@ -158,6 +158,8 @@ input[type='range']::-moz-range-thumb { width: 0.9rem; height: 0.9rem; border-ra
 .dialog p { color: var(--muted); }
 .dialog .row { margin-top: 0.5rem; }
 .dialog[open] { animation: rise 0.18s ease-out; }
+/* A finger next to it would move the page behind it. */
+@media (hover: none) { :root:has(.dialog[open]) { overflow: hidden; } }
 
 .toasts { position: fixed; z-index: 50; bottom: 1.25rem; left: 50%; translate: -50% 0; display: grid; gap: 0.5rem; justify-items: center; pointer-events: none; width: max-content; max-width: calc(100vw - 2rem); }
 .toasts p { display: flex; align-items: center; gap: 0.55rem; padding: 0.6rem 1rem; border-radius: 2rem; background: var(--ink); color: var(--bg); font-weight: 580; font-size: 0.875rem; box-shadow: var(--shadow); animation: rise 0.2s ease-out; }
@@ -422,8 +424,7 @@ input[type='range']::-moz-range-thumb { width: 0.9rem; height: 0.9rem; border-ra
 .rival-reading { display: grid; gap: 0.75rem; width: min(24rem, 100%); }
 .rival { gap: 1.35rem; }
 .rival h2 { margin-bottom: 0.1rem; }
-.rival .hint { margin-top: -0.6rem; }
-.rival section .hint { margin-top: 0; }
+.rival > .hint { margin-top: -0.6rem; }
 .rival-facts { display: flex; align-items: baseline; justify-content: space-between; gap: 1rem; }
 .rival-facts p { display: flex; align-items: baseline; gap: 0.7rem; }
 .rival-facts p:first-child { gap: 0.5rem; }
@@ -538,6 +539,18 @@ input[type='range']::-moz-range-thumb { width: 0.9rem; height: 0.9rem; border-ra
 /* ---- Review ------------------------------------------------------------------------------------------ */
 .review .panel > .segmented { margin: 0.75rem 1.15rem 0; }
 .review .panel > .card { margin: 0.75rem 1.15rem 0; }
+/* On a small laptop, or a phone on its side, there is no room for a list that scrolls on its own. The panel does so as a whole, and its buttons stay in view. */
+@media (min-width: 40.01rem) and (max-height: 50rem) {
+  .review .panel { overflow-y: auto; scrollbar-width: thin; scrollbar-color: var(--line) transparent; scroll-padding-bottom: 5rem; }
+  .review .panel > * { flex-shrink: 0; }
+  .review .panel-scroll { flex: 1 0 auto; overflow: visible; }
+  .review .moves { flex-basis: 11rem; }
+  .review .panel-scroll > .coach > .coach-input { position: static; }
+  .review .panel-scroll > .coach > .coach-thread > :last-child { scroll-margin-bottom: 6.5rem; }
+  /* One pixel lower, as its height is seldom a whole number of them, and the words would show below it. */
+  .review .panel-foot { position: sticky; bottom: -1px; z-index: 10; grid-template-columns: 5fr 3fr; align-items: center; padding-block: 0.5rem calc(0.5rem + 1px); background: var(--panel); }
+  .review .tool-row button { display: grid; gap: 0.1rem; padding-block: 0.2rem; }
+}
 .review-head { display: flex; align-items: center; gap: 0.25rem; padding: 0.75rem 0.65rem 0.6rem; }
 .review-head > div { flex: 1; min-width: 0; display: grid; }
 .review-head h1 { font-size: 1rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -551,7 +564,7 @@ input[type='range']::-moz-range-thumb { width: 0.9rem; height: 0.9rem; border-ra
 .opening-name[aria-expanded='true'] svg:last-child { rotate: 180deg; }
 .opening-card { gap: 0.75rem; }
 .graph { position: relative; margin: 0 1.15rem; flex: none; }
-.graph svg { width: 100%; height: 4.75rem; border-radius: 0.5rem; background: #1b2423; cursor: pointer; touch-action: none; }
+.graph svg { width: 100%; height: 4.75rem; border-radius: 0.5rem; background: #1b2423; cursor: pointer; touch-action: pan-y; }
 .graph-white { fill: #efe7d4; }
 .graph-line { fill: none; stroke: #a08a63; stroke-width: 1.5; vector-effect: non-scaling-stroke; }
 .graph-middle { stroke: #7f8a86; stroke-width: 1; stroke-dasharray: 3 3; vector-effect: non-scaling-stroke; opacity: 0.6; }
@@ -1026,20 +1039,27 @@ a.deck:hover { box-shadow: inset 0 0 0 1px var(--wood); }
   .browse h1 { font-size: 1.1rem; }
   .browse .panel-foot { order: 1; position: static; z-index: auto; border: 0; background: none; padding-block: 0.6rem 0; }
   .browse .panel-scroll { order: 2; }
+  /* With more than two buttons under a task the words have to do, so that they fit in one row. */
+  :is(.exercise, .lesson) > .row:last-child:has(> :nth-child(3)) svg { display: none; }
 }
 
 /* ---- Phones ------------------------------------------------------------------------------------------------------ */
 @media (max-width: 40rem) {
   .stage { display: block; height: auto; padding: 0; }
   .table { container-type: inline-size; padding: 0; }
-  .table-in, .table-in.alone { --side: round(down, min(100cqw, 68dvh), 8px); gap: 0; }
-  .table-in.with-bar { --side: round(down, min(100cqw, 68dvh), 8px); grid-template-columns: var(--side); }
+  /* As wide as the screen, unless that would leave no room for the words. */
+  .table-in, .table-in.alone { --side: round(down, min(100cqw, 54svh), 8px); gap: 0; }
+  .table-in.with-bar { --side: round(down, min(100cqw, 54svh), 8px); grid-template-columns: var(--side); }
+  /* The board stays in sight while the words go by under it, and what they speak of can be seen there. The name above it makes way. */
+  .table:has(> .table-in) { --strip: 2.1rem; position: sticky; top: env(safe-area-inset-top); z-index: 10; background: var(--bg); border-bottom: 1px solid var(--line); }
+  .table:has(> .table-in > .player) { top: calc(env(safe-area-inset-top) - var(--strip)); }
   .with-bar > .player { grid-column: 1; }
   .with-bar > .eval-bar { height: 0.4rem; border-radius: 0; }
   .eval-bar i, .eval-bar.black i { inset: 0 auto 0 0; height: 100% !important; width: var(--white); }
   .eval-bar b { display: none; }
-  .stage { --line-board: round(down, min(100vw - 4.75rem, 40dvh), 8px); }
+  .stage { --line-board: round(down, min(100vw - 4.75rem, 40svh), 8px); }
   .preview { --side: var(--line-board); width: 100%; padding-left: 0.5rem; }
+  .preview:not(:has(.preview-buttons)) { grid-template-columns: var(--side); justify-content: center; padding-left: 0; }
   /* The board stays where it is, and the list of openings goes by under it. */
   .browse { display: flex; flex-flow: row wrap; align-content: start; }
   .browse > .panel { display: contents; }
@@ -1054,7 +1074,8 @@ a.deck:hover { box-shadow: inset 0 0 0 1px var(--wood); }
   .browse :is(.opening-row, .reasons li) { scroll-margin-top: calc(var(--line-board) + 5.25rem); }
   /* The keyboard takes half of the screen. What is left is for what was found. */
   .searching .table { display: none; }
-  .player { padding: 0 0.75rem; min-height: 2.5rem; }
+  .player { padding: 0 0.75rem; height: var(--strip); min-height: 0; }
+  .clock { font-size: 1.15rem; padding-block: 0.1rem; }
   /* The copy cannot peek out from behind a board that fills the screen. */
   .parallel .board::before { display: none; }
   .table-in.parallel { border-block: 3px dashed var(--muted); }
@@ -1062,34 +1083,54 @@ a.deck:hover { box-shadow: inset 0 0 0 1px var(--wood); }
   .board, .board .cg-wrap { border-radius: 0; }
   .panel { border-radius: 0; background: none; overflow: visible; }
   .panel-scroll { overflow: visible; }
-  /* What needs an answer comes right under the board, above the buttons that stay in view. */
-  .game-tabs { order: -3; }
-  .cards, .tool-view, .panel > .card { order: -2; }
-  .game-bar { order: -1; }
+  /* The buttons for the board are in one row right under it, and then comes what is said about it. */
+  .tools { order: -5; grid-auto-flow: column; gap: 0.4rem; align-items: center; padding-block: 0.5rem 0.25rem; }
+  .tools:has(> .tool-row) { grid-template-columns: 5fr 3fr; }
+  .tools:has(> .tool-row > :nth-child(3)) { grid-template-columns: 1fr 2fr; }
+  .tools:has(> .tool-row > :nth-child(3)) .steps { grid-template-columns: 1fr 1fr; }
+  .tools:has(> .tool-row > :nth-child(3)) .steps > :is(:first-child, :last-child) { display: none; }
+  .tools .tool-row { grid-auto-columns: auto; }
+  .tool-view, .told, .panel > .card { order: -2; }
+  /* In a game what needs an answer comes first, then what can be asked for, and under that the answer to it. */
+  .at-play :is(.cards, .tools) { display: contents; }
+  .at-play .game-tabs { order: -7; }
+  .at-play .cards > * { order: -6; margin: 0.6rem 0.75rem 0; }
+  .at-play .tool-row { order: -5; grid-auto-columns: 1fr; margin: 0.4rem 0.4rem 0; }
+  .at-play :is(.tool-view, .cards > .hinted, .cards > .look) { order: -4; }
+  .at-play .parallel-bar { order: -3; margin-inline: 0.75rem; }
+  .at-play .steps { order: -2; margin: 0.6rem 0.75rem 0; }
+  .at-play .cards > .past { order: -1; }
+  .at-play .game-bar { order: 1; padding-bottom: 0.75rem; }
   .panel > .card { margin-top: 0.6rem; }
   .tool-view { padding-top: 0.75rem; }
-  .cards { overflow: visible; }
-  .cards:not(:empty) { padding-top: 0.75rem; }
   /* Looking is about the board, so it comes right under it, with the words first. */
-  .cards:not(:has(.bad)) > .look, .look.reading, .look > .look-text, .look > .button { order: -1; }
+  .look.reading, .look > .look-text, .look > .button { order: -1; }
   .panel:has(> .panel-scroll > .look) > .segmented { order: -4; margin-top: 0.6rem; }
   .panel:has(> .segmented) > .panel-scroll:has(> .look), .panel-scroll:has(> .opening-card) { order: -3; }
   .game-tabs .add { background: var(--bg); }
   .steps button { height: 2rem; }
-  .panel-foot { position: sticky; bottom: calc(var(--bar) - 0.4rem); background: var(--bg); z-index: 10; padding-bottom: 1rem; }
+  .panel-foot:not(.tools) { position: sticky; bottom: calc(var(--bar) - 0.4rem); background: var(--bg); z-index: 5; padding-bottom: 1rem; }
+  .panel-foot.tools, .panel:has(.exercise) > .panel-foot { position: static; border: 0; background: none; }
+  /* Of a rematch only its button stays in sight. */
+  .rival-start { display: contents; }
+  .rival-start > * { margin: 0 1.15rem 0.6rem; }
+  .rival-start > .big { width: auto; }
+  .rival-start > .big:not(:disabled) { position: sticky; bottom: calc(var(--bar) + 0.6rem); z-index: 5; box-shadow: 0 0 0 0.6rem var(--bg); }
   /* The way on stays in sight as well, however much there is to read above it. */
   .card { --face: var(--panel); }
   .card.good { --face: var(--good-wash); }
   .card.bad { --face: var(--bad-wash); }
-  .panel:not(:has(> .panel-foot)) :is(.exercise, .lesson) > .row:last-child {
+  :is(.exercise, .lesson) > .row:last-child {
     position: sticky; bottom: var(--bar); z-index: 5; margin: -0.3rem -1rem -0.9rem; padding: 0.6rem 1rem 0.9rem;
     border-radius: 0 0 var(--radius) var(--radius); background: linear-gradient(var(--face) 0 0), var(--bg);
   }
+  :is(.exercise, .lesson) > .row:last-child:empty { display: none; }
+  :is(.exercise, .lesson) > .row:last-child .button { padding-inline: 0.7rem; }
   .moves { max-height: 14rem; }
   .segmented { background: var(--panel); }
   .segmented label { padding-inline: 0.3rem; }
   .filters .search { flex: 1 0 12rem; }
-  .sides label, .choice, .card, .steps button, .suggestions button { background: var(--panel); }
+  .sides label, .choice, .card, .steps button, .panel .suggestions button { background: var(--panel); }
   .look-row button, .lenses label { background: var(--raised); }
   .lenses label.on { background: var(--wood); }
   .coach-thread { overflow: visible; }
@@ -1097,7 +1138,7 @@ a.deck:hover { box-shadow: inset 0 0 0 1px var(--wood); }
   .next-lines .tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .mate-limit { flex-wrap: wrap; }
   /* So it still fits beside the title. */
-  .page-head .hardcore { max-width: 9.75rem; }
+  .page-head .hardcore { flex: 1 1 8.75rem; }
   .phone-setup { grid-template-columns: minmax(0, 1fr); justify-items: center; }
   .qr { max-width: 13rem; }
 }
@@ -1107,8 +1148,8 @@ a.deck:hover { box-shadow: inset 0 0 0 1px var(--wood); }
 @media (max-height: 30rem) and (min-width: 40rem) and (max-width: 60rem) {
   :root { --bar: env(safe-area-inset-bottom); }
   .app { display: grid; grid-template-columns: 4.25rem minmax(0, 1fr); }
-  .rail { position: sticky; inset: 0 auto auto; height: calc(100dvh - var(--bar)); flex-direction: column; padding: 0.4rem 0.25rem; border: 0; background: none; }
-  .rail-link { align-content: center; font-size: 0.6875rem; }
+  .rail { position: sticky; inset: 0 auto auto; height: calc(100dvh - var(--bar)); flex-direction: column; gap: 0; padding: 0.4rem 0.25rem; overflow-y: auto; scrollbar-width: none; border: 0; background: none; }
+  .rail-link { align-content: center; padding: 0.2rem 0; font-size: 0.6875rem; }
   .stage { grid-template-columns: minmax(0, 1fr) 18.5rem; padding: 0.5rem 0.75rem 0.5rem 0.25rem; }
   .table-in { --side: round(down, min(100cqw, 100cqh - 4.75rem), 8px); gap: 0.25rem; }
   .table-in.with-bar { --side: round(down, min(100cqw - 1.6rem, 100cqh - 4.75rem), 8px); }
@@ -1121,12 +1162,21 @@ a.deck:hover { box-shadow: inset 0 0 0 1px var(--wood); }
   .panel > * { flex-shrink: 0; }
   .panel-scroll, .cards, .tool-view { flex: 1 0 auto; overflow: visible; }
   .panel-scroll { padding: 0.75rem 0.9rem; }
-  .moves { max-height: 11rem; }
+  :is(.exercise, .lesson) > .row:last-child { gap: 0.35rem; }
+  :is(.exercise, .lesson) > .row:last-child .button { padding-inline: 0.5rem; }
+  :is(.exercise, .lesson) > .row:last-child:has(> :nth-child(2)) svg { display: none; }
+  .moves, .review .moves { flex-basis: auto; max-height: 11rem; }
   .told { min-height: 0; }
-  .panel-foot { position: sticky; bottom: 0; z-index: 10; padding-block: 0.5rem; background: var(--panel); }
+  .panel-foot { position: sticky; bottom: -1px; z-index: 10; padding-block: 0.5rem calc(0.5rem + 1px); background: var(--panel); }
   .tools { gap: 0.35rem; }
   .steps button { height: 2rem; }
   .tool-row button { display: flex; align-items: center; justify-content: center; gap: 0.35rem; }
+  /* With more than two of them the words have to do. */
+  .tool-row { grid-auto-columns: auto; }
+  .tool-row:has(> :nth-child(3)) svg { display: none; }
+  .review .tools:has(> .tool-row > :nth-child(3)) { grid-template-columns: 1fr 2fr; }
+  .review .tools:has(> .tool-row > :nth-child(3)) .steps { grid-template-columns: 1fr 1fr; }
+  .review .tools:has(> .tool-row > :nth-child(3)) .steps > :is(:first-child, :last-child) { display: none; }
 }
 
 /* ---- Fingers ----------------------------------------------------------------------------------------------------- */

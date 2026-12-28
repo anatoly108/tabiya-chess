@@ -11,7 +11,7 @@ import { useSettings } from '../state/settings.ts';
 import type { Shape } from '../ui/Board.tsx';
 import { letGo } from '../ui/letGo.ts';
 import { MoveName, Say, usePointed, type Said } from '../ui/MoveName.tsx';
-import { TOUCH, showBoard, showInPanel } from '../ui/touch.ts';
+import { TOUCH, showBoard, showInPanel, showTask } from '../ui/touch.ts';
 import { changePicture, comesTo, controlPicture, kingPicture, loosePicture, pointAt, type Eyes, type Picture, type Row } from './pictures.ts';
 import { useLook } from './store.ts';
 
@@ -106,10 +106,7 @@ export function LookCard({
   const card = useRef<HTMLDivElement>(null);
   const text = useRef<HTMLDivElement>(null);
   useEffect(() => {
-    const drawn = requestAnimationFrame(() => {
-      showBoard();
-      showInPanel(card.current);
-    });
+    const drawn = showTask(card.current);
     return () => cancelAnimationFrame(drawn);
   }, []);
   useEffect(() => {
@@ -119,7 +116,7 @@ export function LookCard({
   const choose = (id: Lens) => {
     useLook.setState({ at: null, held: null });
     change({ lens: id });
-    showBoard();
+    showTask(card.current);
   };
 
   return (
@@ -144,7 +141,7 @@ export function LookCard({
           <Rows picture={whole} />
         )}
       </div>
-      {onMove && <button className="button" onClick={() => { onMove(); showBoard(); }}><Hand aria-hidden /> Make my move</button>}
+      {onMove && <button className="button" onClick={() => { onMove(); showTask(); }}><Hand aria-hidden /> Make my move</button>}
       <p className="hint">
         {!TOUCH ? 'Point at any piece or square on the board. A click keeps it here, so that you can point at the words.'
           : `Tap any piece or square on the board, or a word here. ${quiet ? 'Nothing is moved while you look.' : 'A second tap lets go of it.'}`}

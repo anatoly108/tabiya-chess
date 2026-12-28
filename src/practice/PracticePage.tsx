@@ -11,7 +11,7 @@ import { byFinger } from '../ui/touch.ts';
 import { CardSession } from './CardSession.tsx';
 import { DonePage } from './DonePage.tsx';
 import { HeartPage, HeartSection } from './HeartPage.tsx';
-import { KINDS, dealCards, due, inReach, keyOf } from './cards.ts';
+import { KINDS, countDone, dealCards, due, inReach, keyOf } from './cards.ts';
 import { PATTERNS, patternById } from './patterns.ts';
 import { START, firstTries, keepDeck, keepToday, leftDeck, leftToday, moreToday, newToday, useToday, type Dealt, type Progress } from './today.ts';
 import { MATES } from '../data/mates.ts';
@@ -43,6 +43,7 @@ function Decks() {
   const mistakes = found.filter((m) => inReach(m, mateLimit));
   const longer = found.length - mistakes.length;
   const waiting = due(mistakes).length;
+  const before = countDone(done, patterns);
   // It may be left open over night, and in the morning there are new ones to do.
   useClock();
   const today = useToday();
@@ -55,7 +56,7 @@ function Decks() {
         <div className="hardcore">
           <Switch checked={hardcore} onChange={(hardcore) => change({ hardcore })}>
             <strong><Flame aria-hidden /> Hardcore</strong>
-            <small>Only the first try counts, no hints</small>
+            <small>Only the first try counts, without a hint</small>
           </Switch>
         </div>
         {PHONE && <SyncLine />}
@@ -84,12 +85,12 @@ function Decks() {
           </span>
           <ArrowRight aria-hidden />
         </Link>
-        {done.length > 0 && (
+        {before > 0 && (
           <Link to="/practice/done" className="solved-link">
             <History aria-hidden />
             <span>
               <strong>Done before</strong>
-              <small>{done.length === 1 ? 'One exercise' : `${done.length} exercises`} to go through again</small>
+              <small>{before === 1 ? 'One exercise' : `${before} exercises`} to go through again</small>
             </span>
             <ArrowRight aria-hidden />
           </Link>

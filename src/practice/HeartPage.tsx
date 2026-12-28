@@ -22,7 +22,7 @@ import { Link, ask, dayWithin, useClock, useKeys } from '../ui/bits.tsx';
 import { Glyph, LABELS, isError } from '../ui/labels.tsx';
 import { MoveButton, MoveName, Say, usePointed, type Said } from '../ui/MoveName.tsx';
 import { play, soundFor } from '../ui/sound.ts';
-import { byFinger, keepInPanel } from '../ui/touch.ts';
+import { byFinger, useTask } from '../ui/touch.ts';
 import { count } from '../words.ts';
 import { familyOf } from '../you/report.ts';
 import { useReport } from '../you/store.ts';
@@ -277,11 +277,7 @@ function LineRun({
     if (!wasOver) play('right');
     done.current(clean);
   }, [over, wasOver, clean]);
-  // On a phone on its side what is said about a move would push the buttons out of sight.
-  const buttons = useRef<HTMLDivElement>(null);
-  useEffect(() => {
-    if (!over) keepInPanel(buttons.current);
-  }, [over, step, help, tried]);
+  const card = useTask(over, over || tried || `${step} ${help}`);
   useKeys((event) => {
     if (event.key === 'Enter' && over && !trying && !playingOn && !(event.target as HTMLElement).closest('button, a')) onNext();
   });
@@ -347,7 +343,7 @@ function LineRun({
         </header>
         {place}
         <div className="panel-scroll">
-          <div className={`card lesson ${over ? 'good' : tried?.bad && !taught ? 'bad' : ''}`} aria-live="polite">
+          <div className={`card lesson ${over ? 'good' : tried?.bad && !taught ? 'bad' : ''}`} aria-live="polite" ref={card}>
             {over ? (
               <Over lesson={lesson} taught={taught} clean={clean} />
             ) : (
@@ -367,7 +363,7 @@ function LineRun({
                 {tried && <p className="verdict"><Say said={tried.said} /></p>}
               </>
             )}
-            <div className="row" ref={buttons}>
+            <div className="row">
               {over ? (
                 <>
                   <button className="button primary" onClick={onNext} autoFocus={!byFinger()}>{next} <ArrowRight aria-hidden /></button>
@@ -379,7 +375,7 @@ function LineRun({
                     <button className="button" disabled={!wanted || help === 2} onClick={() => { slip(); setHelp(help === 0 ? 1 : 2); }}>
                       <Lightbulb aria-hidden /> {help === 0 ? 'Hint' : 'Show me'}
                     </button>
-                    {step < 2 && <button className="button" onClick={onTeach}><Eye aria-hidden /> Show me the line first</button>}
+                    {step < 2 && <button className="button" onClick={onTeach}><Eye aria-hidden /> Show me the line</button>}
                     {step > 1 && <button className="button" onClick={onNext}>Skip</button>}
                   </>
                 )

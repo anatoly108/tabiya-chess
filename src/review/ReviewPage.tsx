@@ -22,7 +22,7 @@ import { PlayOn } from '../rivals/PlayOn.tsx';
 import { opponentsIn } from '../rivals/met.ts';
 import { api } from '../state/api.ts';
 import { useGames, useLibrary } from '../state/library.ts';
-import { cameFrom, navigate, useReturn, useRoute } from '../state/router.ts';
+import { cameFrom, isReturn, navigate, useReturn, useRoute } from '../state/router.ts';
 import { useSettings } from '../state/settings.ts';
 import { Board, type Badge, type Shape } from '../ui/Board.tsx';
 import { Link, Segmented, copyText, dayWithin, pgnFileName, saveFile, toast, useKeys } from '../ui/bits.tsx';
@@ -35,8 +35,8 @@ import { count } from '../words.ts';
 import { finished, type Label, type Review } from './analyse.ts';
 import { Choices } from './Choices.tsx';
 import { Closing } from './Closing.tsx';
-import { explain } from './explain.ts';
-import { askAbout, openingIn } from './opening.ts';
+import { explain, sentences, whatWentWrong } from './explain.ts';
+import { askAbout, openingIn, type Opening } from './opening.ts';
 import { OpeningCard, OpeningName } from './OpeningCard.tsx';
 import type { Score } from './score.ts';
 import { habitsFor, kindOf, labelCounts } from './summary.ts';
@@ -205,6 +205,11 @@ function ReviewBoard({ game, line }: { game: StoredGame; line: GameLine }) {
     if (tab === 'opening') setTab('moments');
     showTask();
   };
+  /** The position after a move, and what is said about it. */
+  const showAt = (at: number) => {
+    goMain(at + 1);
+    showTask();
+  };
   /** The end of the review, where every moment is a picture. */
   const showPictures = (at: number) => {
     goMain(at);
@@ -221,6 +226,8 @@ function ReviewBoard({ game, line }: { game: StoredGame; line: GameLine }) {
     goMain(placeIn(there).ply);
     setClosing(placeIn(there).end);
   });
+  // On a phone the words about the first move may begin too far down to be read.
+  useEffect(() => void (isReturn() || showTask()), []);
   const over = attempt?.status === 'solved' || attempt?.status === 'revealed';
   /** With a finger, reading about one piece after the other would play a move. */
   const reading = TOUCH && tab === 'look' && !!attempt && !over;
@@ -341,23 +348,30 @@ function ReviewBoard({ game, line }: { game: StoredGame; line: GameLine }) {
     go(named!.ply);
     setTab('opening');
   };
+  const aboutOpening = (opening: Opening): CoachContext => ({
+    ...talkAbout(shownLine, 0, { ...about, opening: opening.name }),
+    fen: fenAt(shownLine, opening.turn),
+    history: shownLine.plies.slice(0, opening.turn).map((p) => p.san),
+    previous: lastMoveAt(shownLine, opening.turn),
+    played: null,
+    best: review && !variation ? review.positions[opening.turn]! : null,
+    note: 'The student wants to understand this opening: the idea of each side, how to develop from here, and what to watch out for in it.',
+    question: askAbout(opening),
+  });
   const askOpening = () => {
-    const { turn } = named!;
-    go(turn);
-    setPinned({
-      ...talkAbout(shownLine, 0, { ...about, opening: named!.name }),
-      fen: fenAt(shownLine, turn),
-      history: shownLine.plies.slice(0, turn).map((p) => p.san),
-      previous: lastMoveAt(shownLine, turn),
-      played: null,
-      best: review && !variation ? review.positions[turn]! : null,
-      note: 'The student wants to understand this opening: the idea of each side, how to develop from here, and what to watch out for in it.',
-      question: askAbout(named!),
-    });
+    go(named!.turn);
+    setPinned(aboutOpening(named!));
     why();
   };
 
   const said = useMemo(() => (review && move && ply > 0 ? explain(line, review, ply - 1) : []), [review, move, line, ply]);
+  /** What was wrong with the move that something better was found for. */
+  const slip = useMemo(() => {
+    if (trying === null || !review || !['blunder', 'mistake', 'inaccuracy'].includes(review.moves[trying]!.label)) return undefined;
+    const { uci } = line.plies[trying]!;
+    const mine = side === null || turnOf(fenAt(line, trying)) === side;
+    return sentences([mine ? 'You played ' : 'In the game it was ', { fen: fenAt(line, trying), uci, kind: 'played' }, '.'], whatWentWrong(line, review, trying));
+  }, [trying, review, line, side]);
   const why = () => {
     setAutoAsk(true);
     setTab('ask');
@@ -424,9 +438,10 @@ function ReviewBoard({ game, line }: { game: StoredGame; line: GameLine }) {
             state={attempt}
             task={<TryTask review={review!} line={line} ply={trying!} mine={side === null || turnOf(fenAt(line, trying!)) === side} />}
             onAsk={PHONE ? undefined : why}
+            slip={slip}
             after={
               <button className="button primary" onClick={next}>
-                {pictured ? <><LayoutGrid aria-hidden /> Back to the pictures</> : nextError === undefined ? <><Check aria-hidden /> That was the last one</> : <>Next moment <ArrowRight aria-hidden /></>}
+                {pictured ? <><LayoutGrid aria-hidden /> Back to the pictures</> : nextError === undefined ? <><Check aria-hidden /> Finish</> : <>Next moment <ArrowRight aria-hidden /></>}
               </button>
             }
           />
@@ -487,7 +502,7 @@ function ReviewBoard({ game, line }: { game: StoredGame; line: GameLine }) {
               opening={named}
               line={shownLine}
               review={variation ? null : review}
-              onAsk={askOpening}
+              onAsk={PHONE ? undefined : askOpening}
               onPlay={() => {
                 go(named.ply);
                 setPlayingOn(true);
@@ -515,8 +530,8 @@ function ReviewBoard({ game, line }: { game: StoredGame; line: GameLine }) {
                 side={side}
                 moments={moments}
                 current={trying ?? ply - 1}
-                onOpen={(p, mine) => (mine ? tryAt(p) : goMain(p + 1))}
-                onHabit={(p) => goMain(p + 1)}
+                onOpen={(p, mine) => (mine ? tryAt(p) : showAt(p))}
+                onHabit={showAt}
                 onPictures={errors.length ? () => showPictures(ply) : undefined}
               />
             )}

@@ -2,7 +2,7 @@ import type { CoachRequest } from '../../shared/types.ts';
 import type { Review } from '../../src/review/analyse.ts';
 import { MISTAKES, reviewedGame } from '../reviewed.ts';
 import { expect, test, type Page } from './app.ts';
-import { chessComGame, clickMove, dragMove, fenOnBoard, pieceOn, watchBoard } from './board.ts';
+import { chessComGame, clickMove, dragMove, expectReadable, fenOnBoard, pieceOn, watchBoard } from './board.ts';
 import { connect } from './chatgpt.ts';
 import { addReviewed } from './library.ts';
 
@@ -127,7 +127,7 @@ test('ends a review with pictures of its moments, and opens one again', async ({
   await page.getByRole('button', { name: 'learner_end' }).click();
   await expect(page.locator('.graph')).toBeVisible({ timeout: 60_000 });
   await page.locator('.moments button').first().click();
-  const last = page.getByRole('button', { name: 'That was the last one' });
+  const last = page.getByRole('button', { name: 'Finish' });
   let seen = 0;
   for (; seen < 12; seen++) {
     await page.getByRole('button', { name: 'Show me' }).click();
@@ -237,6 +237,33 @@ test('counts what a line wins and loses for the side at the bottom', async ({ pa
   await expect(page.locator('.board .cg-wrap')).toHaveClass(/orientation-white/);
   await line.hover();
   await expect(count).toContainText('+6');
+});
+
+test('has room for everything in the window of a small laptop', async ({ page, app }) => {
+  await page.setViewportSize({ width: 1366, height: 625 });
+  const [id] = await addReviewed(app, [PICTURES()]);
+  await page.goto(`/review/${id}?ply=7`);
+  const card = page.locator('.panel > .card');
+  const buttons = page.locator('.panel-foot button');
+  const allInSight = async () => {
+    for (const button of await buttons.all()) await expect(button).toBeInViewport({ ratio: 1 });
+  };
+  await expect(buttons).toHaveCount(6);
+  await allInSight();
+  await expectReadable(card);
+  await card.getByRole('button', { name: 'Try it yourself' }).click();
+  await card.getByRole('button', { name: 'Show me' }).click();
+  await expect(card).toContainText('The answer is');
+  await expectReadable(card);
+  await expect(page.locator('.moments button').first()).toBeInViewport({ ratio: 1 });
+  await allInSight();
+
+  // The card of a moment from further down in the list is not left out of sight.
+  await page.locator('.moments button').last().click();
+  await expectReadable(card);
+  await page.locator('.panel > .segmented').getByText('Moves', { exact: true }).click();
+  await expect(page.locator('.moves [aria-current]')).toBeInViewport({ ratio: 1 });
+  await allInSight();
 });
 
 test.describe('on a phone', () => {

@@ -1,6 +1,6 @@
 import type { Page } from '@playwright/test';
 import { expect, test } from './app.ts';
-import { clickMove, dragMove, expectMoves, moves, openPosition, squareAt } from './board.ts';
+import { clickMove, dragMove, expectMoves, expectReadable, moves, openPosition, squareAt } from './board.ts';
 
 test('sets up a game against a chosen opening and learns the line', async ({ page }) => {
   await page.goto('/');
@@ -162,26 +162,32 @@ test('asks before resigning', async ({ page }) => {
 const START = 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1';
 
 test('forgets a queued move when the user takes back or changes games', async ({ page }) => {
-  // The strongest bot takes its time outside the opening book, which leaves room for a queued move.
-  await openPosition(page, 'rnbqkbnr/1ppppppp/8/8/8/8/1PPPPPPP/RNBQKBNR w KQkq - 0 1', { elo: 3200 });
-  // Finds the squares first, so that nothing comes between the clicks.
-  const squares: { x: number; y: number }[] = [];
-  for (const square of ['e2', 'e4', 'd2', 'd4']) squares.push(await squareAt(page, square));
+  const queued = page.locator('cg-board square.current-premove:visible');
+  const count = async () => (await moves(page)).length;
   const moveAndQueue = async () => {
+    // The strongest bot takes its time outside the opening book, which leaves room for a queued move.
+    await openPosition(page, 'rnbqkbnr/1ppppppp/8/8/8/8/1PPPPPPP/RNBQKBNR w KQkq - 0 1', { elo: 3200 });
+    // Finds the squares first, so that nothing comes between the clicks.
+    const squares: { x: number; y: number }[] = [];
+    for (const square of ['e2', 'e4', 'd2', 'd4']) squares.push(await squareAt(page, square));
     for (const { x, y } of squares) await page.mouse.click(x, y);
+    await expect(queued).toHaveCount(2, { timeout: 500 });
   };
-  await moveAndQueue();
-  await expect(page.locator('cg-board square.current-premove:visible')).toHaveCount(2);
-  await page.getByRole('button', { name: 'Take back' }).click();
-  await expect(page.locator('cg-board square.current-premove:visible')).toHaveCount(0);
-  await page.waitForTimeout(1200);
-  await expectMoves(page, []);
-
-  await moveAndQueue();
-  await page.getByRole('button', { name: 'Parallel', exact: true }).click();
-  await expect.poll(async () => (await moves(page)).length).toBe(2);
-  await page.waitForTimeout(800);
-  expect(await moves(page)).toHaveLength(2);
+  // On a busy computer the bot may still be quicker than these clicks. Then it begins once more.
+  await expect(async () => {
+    await moveAndQueue();
+    await page.getByRole('button', { name: 'Take back' }).click();
+    await expect(queued).toHaveCount(0);
+    await page.waitForTimeout(1200);
+    expect(await count()).toBe(0);
+  }).toPass();
+  await expect(async () => {
+    await moveAndQueue();
+    await page.getByRole('button', { name: 'Parallel', exact: true }).click();
+    await expect.poll(count, { timeout: 3000 }).toBe(2);
+    await page.waitForTimeout(800);
+    expect(await count()).toBe(2);
+  }).toPass();
 });
 
 test('keeps a warning through a reload and a look at another game', async ({ page }) => {
@@ -388,17 +394,23 @@ test.describe('on a phone', () => {
     expect(tab!.x).toBeGreaterThanOrEqual(0);
     expect(tab!.x + tab!.width).toBeLessThanOrEqual(390);
 
-    // The answer to a button shows up between the board and the buttons.
+    // What a button is asked for comes to where it can be read.
     await page.getByRole('button', { name: 'Look', exact: true }).click();
-    const top = async (selector: string) => (await page.locator(selector).boundingBox())!.y;
-    await expect.poll(async () => (await top('.tools')) - (await top('.card.look'))).toBeGreaterThan(60);
+    await expectReadable(page.locator('.card.look'));
+    // One is right under the other: the board, the games, the buttons, and that.
+    const places = await page.evaluate((parts) => {
+      scrollTo({ top: 0, behavior: 'instant' });
+      return parts.map((part) => document.querySelector(part)!.getBoundingClientRect());
+    }, ['.table', '.game-tabs', '.tool-row', '.card.look']);
+    for (const [i, { top }] of places.slice(1).entries()) {
+      expect(top - places[i]!.bottom).toBeGreaterThanOrEqual(-1);
+      expect(top - places[i]!.bottom).toBeLessThan(20);
+    }
     // What it says about a piece can be read while looking at the board.
     const queen = await squareAt(page, 'h4');
     await page.touchscreen.tap(queen.x, queen.y);
-    const about = page.locator('.card.look h3, .card.look h4').filter({ hasText: 'queen on h4' }).first();
-    await expect(about).toBeInViewport({ ratio: 1 });
-    await expect(page.locator('.board')).toBeInViewport({ ratio: 0.95 });
-    expect((await about.boundingBox())!.y + (await about.boundingBox())!.height).toBeLessThan(await top('.tools'));
+    await expectReadable(page.locator('.card.look h3, .card.look h4').filter({ hasText: 'queen on h4' }).first());
+    await expectReadable(page.locator('.board'));
 
     await page.getByRole('tab', { name: 'Original' }).click();
     const from = await squareAt(page, 'g1');
@@ -410,6 +422,19 @@ test.describe('on a phone', () => {
     // Near the end almost everything has been taken, and still nothing is pushed out.
     await openPosition(page, '6k1/5ppp/8/8/8/8/5PPP/R5K1 w - - 0 1', { clock: { initial: 600, increment: 5 } });
     expect(await fits()).toBe(true);
+  });
+
+  test('has the whole question before a bad move in sight, also on a small one', async ({ page }) => {
+    await page.setViewportSize({ width: 360, height: 640 });
+    await openPosition(page, 'rnbqkbnr/pppp1ppp/8/4p3/4P3/8/PPPP1PPP/RNBQKBNR w KQkq - 0 2', { alarm: true, clock: { initial: 600, increment: 5 } });
+    for (const square of ['f1', 'a6']) {
+      const { x, y } = await squareAt(page, square);
+      await page.touchscreen.tap(x, y);
+    }
+    const card = page.locator('.card.bad');
+    await expect(card).toContainText('Wait. Look at Ba6 again.');
+    for (const button of await card.getByRole('button').all()) await expectReadable(button);
+    await expectReadable(page.locator('.board'));
   });
 });
 

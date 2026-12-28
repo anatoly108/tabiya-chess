@@ -6,6 +6,7 @@ import { termsIn } from '../data/terms.ts';
 import { THREADS, liveEngine } from '../engine/browser.ts';
 import { Link } from '../ui/bits.tsx';
 import { MoveName, Say, inSequences } from '../ui/MoveName.tsx';
+import { pageInSight, scrollerOf } from '../ui/touch.ts';
 import { BEST_LINE, INSTRUCTIONS, gatherFacts, questionFor, type CoachContext } from './facts.ts';
 import { goesOn, moveReader, paragraphsOf, readQuestion, type Before, type LinkedMove, type Piece } from './links.ts';
 import { EMPTY_THREAD, useCoach, type Topic } from './store.ts';
@@ -71,20 +72,18 @@ export function CoachPanel({
 }
 
 /** Goes along with an answer while it is written. Its question stays in sight, as the answer is read from there. */
-function follow(end: Element) {
-  const panel = ['.coach-thread', '.panel-scroll', '.panel'].map((part) => end.closest(part)).find((part) => part && getComputedStyle(part).overflowY === 'auto');
+function follow(end: Element, wanted: boolean) {
+  const panel = scrollerOf(end);
+  // Where everything else scrolls with it, nobody is led to what was there before, unless they asked for it.
+  if (!wanted && (!panel || panel.matches('.panel'))) return;
   const question = [...end.parentElement!.querySelectorAll('.asked')].at(-1);
   // Whoever points at a move in this answer is reading there, and it must not slide away.
   if (question?.nextElementSibling?.querySelector(':is(.move-link, .spot-link):hover')) return;
   const { top, bottom } = panel?.getBoundingClientRect() ?? pageInSight();
+  const foot = panel?.querySelector('.panel-foot')?.getBoundingClientRect().height ?? 0;
   const room = question ? question.getBoundingClientRect().top - top - MARGIN : Infinity;
-  const hidden = end.getBoundingClientRect().bottom + (parseFloat(getComputedStyle(end).scrollMarginBottom) || 0) - bottom;
+  const hidden = end.getBoundingClientRect().bottom + (parseFloat(getComputedStyle(end).scrollMarginBottom) || 0) + foot - bottom;
   if (hidden > 0) (panel ?? window).scrollBy(0, Math.min(hidden, room));
-}
-/** What can be seen of a page that scrolls as a whole, between the board at its top and the way to the other pages. */
-function pageInSight() {
-  const board = document.querySelector('.stage .table')?.getBoundingClientRect().bottom ?? 0;
-  return { top: Math.max(0, board), bottom: innerHeight - (parseFloat(getComputedStyle(document.documentElement).scrollPaddingBottom) || 0) };
 }
 /** Above the question. */
 const MARGIN = 8;
@@ -147,10 +146,12 @@ export function Conversation({
   const all = pending ? [...said, pending.question, ...(pending.text ? [pending.text] : [])] : said;
 
   const writing = pending !== null;
+  /** How many answers there were when this conversation came up. */
+  const before = useMemo(() => turns.length, [threadKey]);
   useEffect(() => {
-    // A page stays where it is until there is something new to read. Without an account there is no answer to follow.
-    if (end.current && (!onPage || writing)) follow(end.current);
-  }, [pending?.text, turns.length, onPage, writing]);
+    // Without an account there is no answer to follow.
+    if (end.current) follow(end.current, writing || autoAsk || (!onPage && turns.length > before));
+  }, [pending?.text, turns.length, onPage, writing, autoAsk, before]);
 
   if (status && !connected)
     return (

@@ -3,7 +3,7 @@ import { fenAfter } from '../../src/chess/core.ts';
 import type { Puzzle } from '../../src/practice/patterns.ts';
 import { reviewedGame } from '../reviewed.ts';
 import { expect, test, type Page } from './app.ts';
-import { clickMove, dragMove, fenOnBoard, pieceOn } from './board.ts';
+import { clickMove, dragMove, expectReadable, fenOnBoard, pieceOn } from './board.ts';
 
 type Moment = { ply: number; kind: string; fen: string; played: string; line: string[]; mateIn: number | null };
 
@@ -160,7 +160,11 @@ test('a mistake is done once the right move is found, and in hardcore only at th
   await expect(deck).toContainText('2 to practise');
   await deck.click();
   await expect(page.getByLabel('Hardcore: only the first try counts')).toBeVisible();
-  await find(true);
+  await expect(button('Hint')).toBeEnabled();
+  await clickMove(page, 'a1a2');
+  await expect(page.getByText('This one stays in the deck, but find it all the same.')).toBeVisible();
+  await page.waitForTimeout(600);
+  await clickMove(page, 'a1a8');
   await expect(title).toHaveText('Found it.');
   await expect(page.getByText('Only the first try counts, without a hint, so this one stays in the deck.')).toBeVisible();
   await button('Next').click();
@@ -290,19 +294,26 @@ test('has new exercises in the morning, on a page that was left open over night'
 test.describe('on a phone', () => {
   test.use({ viewport: { width: 390, height: 560 }, hasTouch: true, isMobile: true });
 
-  test('the next exercise begins with its board in view, wherever the one before was read to', async ({ page }) => {
+  test('a task can be read under the board, wherever the one before was read to', async ({ page }) => {
     await page.goto('/practice');
     await addGame(page, 'learner_down', [BACK('R5K1', 0), BACK('R6K', 20)]);
     await page.reload();
     await page.locator('.deck', { hasText: 'Missed checkmates' }).tap();
     const button = (name: string) => page.getByRole('button', { name, exact: true });
+    const board = page.locator('.table .board');
+    const task = page.locator('.exercise .task');
+    const answer = page.locator('.exercise h3');
+    await expectReadable(task);
     await button('Show me').tap();
-    await expect(page.locator('.exercise h3')).toContainText('The answer is');
+    await expect(answer).toContainText('The answer is');
+    await expectReadable(answer);
+    // The board and the way on stay where they are while the words go by.
     await page.evaluate(() => scrollTo(0, document.body.scrollHeight));
-    const board = page.locator('.board');
-    await expect(board).not.toBeInViewport({ ratio: 0.9 });
+    await expectReadable(answer, false);
+    await expectReadable(board);
     await button('Next').tap();
     await expect(button('Hint')).toBeEnabled();
-    await expect(board).toBeInViewport({ ratio: 0.99 });
+    await expectReadable(task);
+    await expectReadable(board);
   });
 });

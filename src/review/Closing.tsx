@@ -5,7 +5,7 @@ import { fenAt, type GameLine } from '../chess/game.ts';
 import { Link } from '../ui/bits.tsx';
 import { MiniBoard } from '../ui/MiniBoard.tsx';
 import { MoveButton, Say, usePointed } from '../ui/MoveName.tsx';
-import { TOUCH } from '../ui/touch.ts';
+import { TOUCH, showTask } from '../ui/touch.ts';
 import { ADVICE } from '../you/advice.ts';
 import type { Review } from './analyse.ts';
 import { costliest, picturesOf } from './summary.ts';
@@ -29,9 +29,7 @@ export function Closing({ line, review, side, moments, rival, onOpen, onClose }:
   const focus = useMemo(() => costliest(line, review, moments), [line, review, moments]);
   // On a phone the pictures come below the board.
   const card = useRef<HTMLDivElement>(null);
-  useEffect(() => {
-    card.current!.scrollIntoView({ block: 'nearest' });
-  }, []);
+  useEffect(() => void showTask(card.current), []);
   const one = shown.length === 1;
   return (
     <div className="card closing" ref={card}>

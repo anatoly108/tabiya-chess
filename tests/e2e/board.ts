@@ -1,4 +1,4 @@
-import { expect, type Page } from '@playwright/test';
+import { expect, type Locator, type Page } from '@playwright/test';
 
 type Point = { x: number; y: number };
 
@@ -33,6 +33,17 @@ export async function pieceOn(page: Page, square: string): Promise<string | null
     [x, y],
   );
 }
+
+/** Whether a part of the page can be read from its first line to its last: it is on the screen, and behind nothing that stays in its place. */
+export const readable = (part: Locator): Promise<boolean> =>
+  part.evaluate((el) => {
+    const { left, right, top, bottom } = el.getBoundingClientRect();
+    return [top + 3, bottom - 3].every((y) => {
+      const there = document.elementFromPoint((left + right) / 2, y);
+      return there !== null && el.contains(there);
+    });
+  });
+export const expectReadable = (part: Locator, can = true) => expect.poll(() => readable(part), { message: `can be read: ${can}` }).toBe(can);
 
 /** Follows what the board shows from now on. Gives back the moves marked on it so far, one after the other. */
 export async function watchBoard(page: Page): Promise<() => Promise<string[]>> {

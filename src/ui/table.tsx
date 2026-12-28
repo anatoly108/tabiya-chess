@@ -10,7 +10,7 @@ import { formatScore, winChance, describeScore, type Score } from '../review/sco
 import { PieceIcon } from './Board.tsx';
 import { Glyph, LABELS, isError } from './labels.tsx';
 import { MoveButton, Term } from './MoveName.tsx';
-import { showBoard } from './touch.ts';
+import { showBoard, showTask } from './touch.ts';
 
 const FULL: [Role, number][] = [['queen', 1], ['rook', 2], ['bishop', 2], ['knight', 2], ['pawn', 8]];
 
@@ -149,7 +149,7 @@ export function MoveList({
                 title={pointable ? undefined : words[ply]}
                 className={ply < from ? 'shared' : ''}
                 aria-current={current === ply + 1 ? 'step' : undefined}
-                onClick={() => { onSelect(ply + 1); showBoard(); }}
+                onClick={() => { onSelect(ply + 1); showTask(); }}
               >
                 {line.plies[ply]!.san}
                 {labels?.[ply] && !['good', 'excellent', 'forced', 'best', 'book'].includes(labels[ply]) && <Glyph label={labels[ply]} size="s" />}
@@ -206,8 +206,10 @@ export function EvalGraph({
   const path = points.map((value, i) => `${i ? 'L' : 'M'}${x(i).toFixed(1)} ${y(value).toFixed(1)}`).join('');
   const pick = (event: { clientX: number; currentTarget: Element }) => {
     const box = event.currentTarget.getBoundingClientRect();
-    return Math.round(Math.max(0, Math.min(1, (event.clientX - box.left) / box.width)) * last);
+    onSelect(Math.round(Math.max(0, Math.min(1, (event.clientX - box.left) / box.width)) * last));
   };
+  /** Where a finger came down, until it goes along the graph. Up or down it moves the page. */
+  const finger = useRef<{ x: number; y: number } | null>(null);
   return (
     <div className="graph">
       <svg
@@ -217,9 +219,19 @@ export function EvalGraph({
         aria-label="White’s winning chances through the game"
         onPointerDown={(event) => {
           event.currentTarget.setPointerCapture(event.pointerId);
-          onSelect(pick(event));
+          finger.current = event.pointerType === 'touch' ? { x: event.clientX, y: event.clientY } : null;
+          if (!finger.current) pick(event);
         }}
-        onPointerMove={(event) => event.buttons === 1 && onSelect(pick(event))}
+        onPointerMove={(event) => {
+          if (event.buttons !== 1) return;
+          if (finger.current) {
+            const along = Math.abs(event.clientX - finger.current.x);
+            if (along < 8 || along < Math.abs(event.clientY - finger.current.y)) return;
+            finger.current = null;
+          }
+          pick(event);
+        }}
+        onClick={pick}
       >
         <path className="graph-white" d={`${path}L${W} ${H}L0 ${H}Z`} />
         <line className="graph-middle" x1="0" x2={W} y1={H / 2} y2={H / 2} />

@@ -62,7 +62,7 @@ export function CardView({
   const known = useLibrary((s) => card.from === 'game' && s.games.some((g) => g.id === card.mistake.gameId));
   const recordPattern = useSettings((s) => s.recordPattern);
   const hardcore = useSettings((s) => s.settings.hardcore);
-  /** It is over, but it was not solved, so it will be asked again. */
+  /** It was not solved, or not as it has to be in hardcore, so it will be asked again. */
   const [stays, setStays] = useState(false);
   const [lead, setLead] = useState<Exercise['lead'] | null>(card.from === 'game' ? null : undefined);
   const [history, setHistory] = useState<string[]>([]);
@@ -95,13 +95,16 @@ export function CardView({
     () => (lead === null ? null : card.from === 'game' ? mistakeExercise(card.mistake, lead) : card.from === 'event' ? momentExercise(card.moment) : puzzleExercise(card.puzzle, card.pattern)),
     [card, lead],
   );
+  /** Played once more, it counts as long as it is still to be practised. In hardcore a sitting has only one first try. */
+  const standing = () => {
+    const waiting = due(useLibrary.getState().mistakes).find((mistake) => keyOf({ from: 'game', mistake }) === keyOf(card));
+    const open = card.from === 'pattern' ? !useSettings.getState().patterns[card.pattern]?.solved.includes(card.puzzle[0]) : !!waiting;
+    return { waiting, counts: !before || (open && !(hardcore && before === 'now')) };
+  };
   const state = useExercise(exercise, (outcome, _other, how) => {
     const solved = solves(outcome, hardcore);
     onResult?.(solved, how);
-    // Played once more, it counts as long as it is still to be practised. In hardcore a sitting has only one first try.
-    const waiting = due(useLibrary.getState().mistakes).find((mistake) => keyOf({ from: 'game', mistake }) === keyOf(card));
-    const open = card.from === 'pattern' ? !useSettings.getState().patterns[card.pattern]?.solved.includes(card.puzzle[0]) : !!waiting;
-    const counts = !before || (open && !(hardcore && before === 'now'));
+    const { waiting, counts } = standing();
     setStays(counts && !solved && card.from !== 'event');
     if (counts && card.from === 'pattern') recordPattern(card.pattern, card.puzzle[0], solved);
     Promise.all([finish(card, outcome), counts && card.from === 'game' && attempt((waiting ?? card.mistake).id, solved)]).catch((error: Error) => {
@@ -111,12 +114,14 @@ export function CardView({
   }, { ended, slipped });
 
   const over = state?.status === 'solved' || state?.status === 'revealed';
-  const slip = !!state && state.outcome !== 'clean' && !over && !slipped;
+  const missed = !!state && state.outcome !== 'clean' && !over;
   useEffect(() => {
-    if (slip) onSlip?.();
+    if (!missed) return;
+    if (!slipped) onSlip?.();
+    setStays(hardcore && standing().counts && card.from !== 'event');
     // It is told once, whoever listens.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [slip]);
+  }, [missed]);
   const tried = !!state && (over || state.outcome !== 'clean' || state.line.plies.length > 0);
   useEffect(() => {
     if (begun) begun.current = tried;
@@ -154,12 +159,11 @@ export function CardView({
       context={context}
       onNext={onNext}
       after={<button className="button primary" onClick={onNext} autoFocus={!byFinger()}>{last ? 'Finish' : 'Next'} <ArrowRight aria-hidden /></button>}
+      slip={wrong.length > 0 && card.from === 'game' ? sentences(['You played ', { fen: card.mistake.fen, uci: card.mistake.played, kind: 'played' }, '.'], wrong) : undefined}
+      meanwhile={stays && <p className="hint">Hardcore: only the first try counts, without a hint. This one stays in the deck, but find it all the same.</p>}
       extra={
         <>
           {stays && <p className="hint">{state?.outcome === 'shown' ? 'You have seen the answer' : 'Only the first try counts, without a hint'}, so this one stays in the deck.</p>}
-          {wrong.length > 0 && card.from === 'game' && (
-            <p className="own-slip"><Say said={sentences(['You played ', { fen: card.mistake.fen, uci: card.mistake.played, kind: 'played' }, '.'], wrong)} /></p>
-          )}
           {card.from === 'game' && known && (
             <Link className="text-link" to={`/review/${card.mistake.gameId}?ply=${card.mistake.ply + 1}`}>See it in the game</Link>
           )}

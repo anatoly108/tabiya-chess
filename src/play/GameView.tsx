@@ -21,6 +21,7 @@ import { Switch, ask, copyText, pgnFileName, saveFile, toast, useKeys } from '..
 import { letGo } from '../ui/letGo.ts';
 import { MoveName, Say, Term, stopPointing, usePointed } from '../ui/MoveName.tsx';
 import { MoveList, PlayerStrip, StepButtons } from '../ui/table.tsx';
+import { showTask } from '../ui/touch.ts';
 import { useClocks } from './clock.ts';
 import { SavedGames } from './SavedGames.tsx';
 import { endGame, keepMove, leaveGame, offerDraw, store, switchGame, takeBack, userMove, worthKeeping } from './controller.ts';
@@ -69,8 +70,10 @@ export function GameView({ session }: { session: Session }) {
   useEffect(() => {
     cards.current?.scrollTo(0, 0);
   }, [fen, game.id, pause, game.end]);
+  useEffect(() => void showTask(), [game.id, pause, game.end]);
   useEffect(() => {
-    if (tool === 'look') cards.current?.querySelector('.look')?.scrollIntoView({ block: 'nearest' });
+    const box = cards.current;
+    if (tool === 'look' && box && box.scrollHeight > box.clientHeight) box.querySelector('.look')!.scrollIntoView({ block: 'nearest' });
   }, [tool]);
   // The end of a game has the board for itself.
   const playing = useRef<string | null>(null);
@@ -171,7 +174,7 @@ export function GameView({ session }: { session: Session }) {
   };
 
   return (
-    <div className="stage">
+    <div className="stage at-play">
       <section className="table">
         <div className={`table-in${game.parent ? ' parallel' : ''}`}>
         {strip(opposite(orientation))}
@@ -241,7 +244,7 @@ export function GameView({ session }: { session: Session }) {
                 </div>
               )}
               {hint && hint.fen === fen && !next && (
-                <div className="card">
+                <div className="card hinted">
                   <p>
                     {hint.step === 1
                       ? `Look at your ${positionFromFen(fen).board.getRole(squareIndex(hint.uci))} on ${hint.uci.slice(0, 2)}.`

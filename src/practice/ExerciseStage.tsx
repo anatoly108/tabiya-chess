@@ -1,5 +1,5 @@
 import { ArrowLeft, Eye, Grid3x3 } from 'lucide-react';
-import { useEffect, useState, type ReactNode } from 'react';
+import { useState, type ReactNode } from 'react';
 import { walked, type FreeBoard } from '../board/lines.ts';
 import { TryOut } from '../board/TryOut.tsx';
 import type { Color } from '../chess/core.ts';
@@ -11,8 +11,8 @@ import { WhyMate } from '../look/WhyMate.tsx';
 import { PHONE } from '../phone/here.ts';
 import { Board } from '../ui/Board.tsx';
 import { Link, useKeys } from '../ui/bits.tsx';
-import { usePointed } from '../ui/MoveName.tsx';
-import { TOUCH, showTask } from '../ui/touch.ts';
+import { usePointed, type Said } from '../ui/MoveName.tsx';
+import { TOUCH } from '../ui/touch.ts';
 import { drawExercise } from './drawExercise.ts';
 import { ExerciseCard } from './ExerciseCard.tsx';
 import type { ExerciseState } from './useExercise.ts';
@@ -34,6 +34,8 @@ export function ExerciseStage({
   after,
   onNext,
   explain = false,
+  slip,
+  meanwhile,
   extra,
   foot,
 }: {
@@ -58,6 +60,10 @@ export function ExerciseStage({
   onNext: () => void;
   /** Shows right away why the king is mated, instead of offering to. */
   explain?: boolean;
+  /** The move of the game, and what was wrong with it. */
+  slip?: Said | undefined;
+  /** To be said while it is not over yet. */
+  meanwhile?: ReactNode;
   /** More to read once it is over. */
   extra?: ReactNode;
   foot?: ReactNode;
@@ -75,9 +81,6 @@ export function ExerciseStage({
   useKeys((event) => {
     if (event.key === 'Enter' && over && !trying && !(event.target as HTMLElement).closest('button, a')) onNext();
   });
-  // On a phone the page is still where the one before was read to its end.
-  const id = state?.exercise.id;
-  useEffect(() => void (id && showTask()), [id]);
   const drawn = state ? drawExercise(state) : null;
   const asked = asking !== null && asking === state?.exercise.id;
   const tryOut = (uci?: string) => {
@@ -117,13 +120,13 @@ export function ExerciseStage({
         {place}
         <div className="panel-scroll">
           {!state && waiting}
-          {state && <ExerciseCard state={state} task={task} by={by} about={about} onAsk={PHONE || asked || !context ? undefined : () => setAsking(state.exercise.id)} after={after} />}
+          {state && <ExerciseCard state={state} task={task} by={by} about={about} onAsk={PHONE || asked || !context ? undefined : () => setAsking(state.exercise.id)} slip={slip} after={after} />}
           {looking && state ? (
             <LookCard fen={state.fen} user={side} last={lastOf(state)} quiet={!over} onMove={reading ? () => setLooking(false) : undefined} />
           ) : (
             over && state && <WhyMate key={state.fen} fen={state.fen} user={side} open={explain} />
           )}
-          {over && extra}
+          {over ? extra : meanwhile}
           {over && <button className="text-link" onClick={() => tryOut()}><Grid3x3 aria-hidden />Try other moves</button>}
           {asked && over && context && <CoachPanel key={contextKey(context)} threadKey={`practice|${contextKey(context)}`} context={context} autoAsk />}
         </div>

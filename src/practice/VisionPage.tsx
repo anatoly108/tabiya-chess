@@ -17,7 +17,7 @@ import { Board, type BoardProps, type Shape } from '../ui/Board.tsx';
 import { Link, Segmented, Switch, useKeys } from '../ui/bits.tsx';
 import { MoveName, Say, Spot, playOnce, usePointed } from '../ui/MoveName.tsx';
 import { play, soundFor } from '../ui/sound.ts';
-import { TOUCH, byFinger, byHand } from '../ui/touch.ts';
+import { TOUCH, byFinger, byHand, useTask } from '../ui/touch.ts';
 import { leftovers } from './leftovers.ts';
 import { DRILLS, ROUNDS, attacked, covers, deal, hop, inTheGame, pieceOn, reason, shuffled, stepsOf, takeOrLeave, type Drill, type DrillId, type Kind, type Round, type Source } from './vision.ts';
 
@@ -207,8 +207,9 @@ function From({ round: { from, fen } }: { round: Round }) {
 function Ending({ right, title, round, frame, children }: { right: boolean; title: string; round: Round; frame: Frame; children?: ReactNode }) {
   useEnter(frame.onNext);
   const real = inTheGame(round);
+  const card = useTask(right);
   return (
-    <div className={`card exercise ${right ? 'good' : 'bad'}`} aria-live="polite">
+    <div className={`card exercise ${right ? 'good' : 'bad'}`} aria-live="polite" ref={card}>
       <h3>{title}</h3>
       {children}
       {real && <p><Say said={real} /></p>}
@@ -232,9 +233,10 @@ function Explained({ fen, side, rows, marks }: { fen: string; side: Color; rows:
   );
 }
 
-function Asking({ marks, fen, children }: { fen: string; marks: Pick<Picture, 'squares' | 'shapes'>; children: ReactNode }) {
+function Asking({ marks, fen, said, children }: { fen: string; marks: Pick<Picture, 'squares' | 'shapes'>; /** What the words after the task are about. */ said?: unknown; children: ReactNode }) {
   usePicture(fen, marks);
-  return <div className="card exercise" aria-live="polite">{children}</div>;
+  const card = useTask(undefined, said);
+  return <div className="card exercise" aria-live="polite" ref={card}>{children}</div>;
 }
 
 const NUMBERS = ['none', 'one', 'two', 'three', 'four', 'five'];
@@ -314,7 +316,7 @@ function PickRound({ round, frame }: RoundProps<'pick'>) {
           />
         </>
       ) : (
-        <Asking fen={fen} marks={marks}>
+        <Asking fen={fen} marks={marks} said={last}>
           <div className="task">
             <p>{byHand(frame.drill.task)}</p>
             <From round={round} />
@@ -496,7 +498,7 @@ function MovesRound({ round, frame }: RoundProps<'moves'>) {
           <Explained fen={fen} side={side} marks={NOTHING} rows={rows} />
         </>
       ) : (
-        <Asking fen={fen} marks={NOTHING}>
+        <Asking fen={fen} marks={NOTHING} said={last}>
           <div className="task">
             <p>{byHand(frame.drill.task)}</p>
             <From round={round} />
@@ -601,7 +603,7 @@ function RouteRound({ round, frame }: RoundProps<'route'>) {
         </Ending>
       ) : null}
       {end ? <Marks fen={board} marks={marks} /> : (
-        <Asking fen={shown} marks={marks}>
+        <Asking fen={shown} marks={marks} said={slip ?? took}>
           <div className="task"><p>{byHand(frame.drill.task)}</p></div>
           {slip ? <p className="verdict">{slip.said}</p> : took > 0 && <p className="verdict">{took === 1 ? 'One move' : `${took} moves`} so far.</p>}
           <div className="row">
@@ -673,6 +675,7 @@ function Squares({ drill }: { drill: Drill }) {
     return () => clearTimeout(timer);
   }, [slip]);
   useEnter(run ? null : begin);
+  const card = useTask(`${run !== null} ${over}`);
 
   const click = (square: string) => {
     if (!run) return;
@@ -703,7 +706,7 @@ function Squares({ drill }: { drill: Drill }) {
       }}
     >
       <Marks fen={START} marks={marks} />
-      <div className={`card exercise${over ? ' good' : ''}`} aria-live="polite">
+      <div className={`card exercise${over ? ' good' : ''}`} aria-live="polite" ref={card}>
         {run ? (
           <>
             <h3 className="countdown"><Timer aria-hidden /> {left} seconds left</h3>

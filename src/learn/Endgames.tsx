@@ -10,7 +10,7 @@ import { LABELS } from '../ui/labels.tsx';
 import { MiniBoard } from '../ui/MiniBoard.tsx';
 import { MoveName, Say, usePointed } from '../ui/MoveName.tsx';
 import { play, soundFor } from '../ui/sound.ts';
-import { byFinger } from '../ui/touch.ts';
+import { byFinger, useTask } from '../ui/touch.ts';
 import { ENDINGS, adviceFor, finishAfter, finishAfterReply, replyTo, viewOf, type Advice, type Ending, type Finish } from './endgames.ts';
 import { WonPositions } from './WonPositions.tsx';
 
@@ -180,6 +180,7 @@ function Trainer({ lesson }: { lesson: Ending }) {
     : [];
   const badge: Badge | null = finish && last ? (finish.won ? { square: last.uci.slice(2, 4), glyph: '✓', tone: LABELS.best.tone } : { square: last.uci.slice(2, 4), glyph: '✕', tone: LABELS.blunder.tone }) : null;
   const known = streak === ENOUGH && !helped;
+  const card = useTask(`${line.startFen} ${finish !== null}`, advice);
 
   return (
     <div className="stage">
@@ -205,7 +206,7 @@ function Trainer({ lesson }: { lesson: Ending }) {
           {Array.from({ length: ENOUGH }, (_, i) => <i key={i} className={i < streak ? 'right' : ''} />)}
         </div>
         <div className="panel-scroll">
-          <div className={`card exercise${finish ? (finish.won ? ' good' : ' bad') : ''}`} aria-live="polite">
+          <div className={`card exercise${finish ? (finish.won ? ' good' : ' bad') : ''}`} aria-live="polite" ref={card}>
             {finish ? (
               <>
                 <h3>{!finish.won ? 'Not this time.' : known ? 'Five in a row. This one is yours.' : helped ? 'That is how it goes.' : 'Well done.'}</h3>

@@ -1,5 +1,5 @@
 // What the practice pages deal out: positions from the user's own games, and pattern puzzles.
-import type { Mistake, MistakeKind, Outcome } from '../../shared/types.ts';
+import type { DoneExercise, Mistake, MistakeKind, Outcome } from '../../shared/types.ts';
 import { fenAfter, sanOf } from '../chess/core.ts';
 import { useSettings } from '../state/settings.ts';
 import { PATTERNS, lengthOf, loadPuzzles, patternById, type Pattern, type Puzzle } from './patterns.ts';
@@ -40,6 +40,10 @@ const SESSION = 10;
 /** The same exercise has the same key, however often its game is imported or analysed. */
 export const keyOf = (card: Card) =>
   card.from === 'game' ? `${card.mistake.kind}|${card.mistake.fen}` : card.from === 'event' ? `event|${card.moment.fen}` : `${card.pattern}|${card.puzzle[0]}`;
+
+/** How many exercises were finished. Patterns solved before that was remembered are known by their number only. */
+export const countDone = (done: readonly DoneExercise[], patterns: Record<string, { solved: string[] }>) =>
+  new Set([...done.map(({ key }) => key), ...Object.entries(patterns).flatMap(([pattern, { solved }]) => solved.map((id) => `${pattern}|${id}`))]).size;
 
 /** The position to solve. */
 export const positionOf = (card: Card) =>
