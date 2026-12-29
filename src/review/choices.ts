@@ -6,7 +6,7 @@ import type { HumanView } from '../engine/maia.ts';
 import type { ArrowKind, Shape } from '../ui/Board.tsx';
 import type { Said } from '../ui/MoveName.tsx';
 import { MATE_HORIZON, smallVerdict, type Label } from './analyse.ts';
-import { betterWas, overlooked, tells, trouble } from './explain.ts';
+import { betterWas, overlooked, proved, tells, trouble } from './explain.ts';
 import { leadOf, mateFor, winChance, type Worth } from './score.ts';
 
 /** Ratings on chess.com that Maia is asked about. What lies between two of them is read off the line that joins them. */
@@ -60,10 +60,11 @@ export function aboutMove(fen: string, uci: string, { score, line }: Worth, verd
   const side = turnOf(fen);
   const mate = mateFor(score, side);
   if (mate !== null && mate > 1) return [`Forces checkmate in ${mate}.`];
-  if (isGood(verdict)) return tells(fen, line, previous, leadOf(score, side));
+  const lead = leadOf(score, side);
+  if (isGood(verdict)) return proved(tells(fen, line, previous, lead), fen, line, 'best', previous, lead);
   const small = best && winChance(best.score, side) - winChance(score, side) < 5 ? overlooked(fen, best, { score, line }, previous) : null;
   if (small) return small.said;
-  const why = trouble(fen, uci, line.slice(1), mateFor(score, opposite(side)), -leadOf(score, side));
+  const why = trouble(fen, uci, line.slice(1), mateFor(score, opposite(side)), -lead);
   return why.length ? why : best?.line[0] ? betterWas(fen, best.line, previous, leadOf(best.score, side)) : [];
 }
 

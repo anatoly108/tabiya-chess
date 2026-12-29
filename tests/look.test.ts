@@ -34,6 +34,20 @@ describe('pointing at the board', () => {
     expect(marked(pointAt(fen, 'd5', 'white'), 'take')).toEqual([]);
   });
 
+  it('does not call it a trade when a pawn is taken for free and another one is left behind', () => {
+    // 1.e4 e5 2.Nf3 Nc6 3.Bc4 Nf6 4.Ng5: the knight takes on f7, and Black takes on e4.
+    const attack = fenAfter(INITIAL_FEN, ['e2e4', 'e7e5', 'g1f3', 'b8c6', 'f1c4', 'g8f6', 'f3g5']);
+    expect(lines(pointAt(attack, 'g5', 'white'))).toContain('Can take the pawn on f7.');
+    expect(lines(pointAt(attack, 'c4', 'white'))).toContain('Can win the pawn on f7.');
+  });
+
+  it('names the piece that wins something, and what is wrong with the one that comes to mind first', () => {
+    const knight = pointAt('r1b1kb1r/ppp2ppp/2n2n2/q2Np3/8/3P1N2/PPPB1PPP/R2QKB1R b KQkq - 0 1', 'd5', 'black');
+    expect(lines(knight)).toContain('It can be taken for free.');
+    expect(linesOf(knight.rows.find(({ tone }) => tone === 'danger')!.said)).toEqual(['Qxd5']);
+    expect(lines(knight)).toContain('After Nxd5, they answer Bxa5 and take your queen on a5.');
+  });
+
   it('does not count on a pinned piece', () => {
     // The pawn on g2 stands between the rook on g8 and its king, so the queen can take on f3.
     const knight = pointAt('1r2k1r1/pbppnp1p/1bn2P2/7q/Q7/B1PB1N2/P4PPP/R3R1K1 w - - 1 19', 'f3', 'white');

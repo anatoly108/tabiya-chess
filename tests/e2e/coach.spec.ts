@@ -132,7 +132,8 @@ test('keeps a question that got no answer, and asks the same one again', async (
   await page.getByLabel('Your question').fill('Is my queen safe?');
   await page.getByLabel('Your question').press('Enter');
   await expect(page.locator('.asked')).toHaveText('Is my queen safe?');
-  await page.getByRole('button', { name: 'Try again' }).click();
+  // Stockfish looks at the position first, and that takes a while on a computer with much to do.
+  await page.getByRole('button', { name: 'Try again' }).click({ timeout: 30_000 });
   await expect.poll(() => asked.length).toBe(2);
   expect(asked[1]!.messages[0]!.text).toContain('My question: Is my queen safe?');
 });

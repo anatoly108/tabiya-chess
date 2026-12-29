@@ -1,7 +1,7 @@
 // Games from tournaments: reading a round, telling what happened in a game, and finding the
 // moments in it that are worth solving. Everything rests on the scores that come with the games.
 import { COLOR_NAME, epdOfFen, opposite, turnOf, type Color } from '../chess/core.ts';
-import { endOf, fenAt, lastMoveAt, moveLabel, sideAt, type GameLine } from '../chess/game.ts';
+import { WHY_DRAWN, endOf, fenAt, lastMoveAt, moveLabel, sideAt, type GameLine } from '../chess/game.ts';
 import { importPgn } from '../chess/pgn.ts';
 import { describe, describeAnswer } from '../chess/describe.ts';
 import { materialSwing } from '../chess/tactics.ts';
@@ -220,15 +220,7 @@ export function endingOf(game: TournamentGame): { text: string; gaveUp: boolean 
   if (result === '*') return { text: 'The moves stop here, without a result.', gaveUp: false };
   if (end?.reason === 'checkmate') return { text: 'Checkmate on the board. That is rare among strong players: most give up before it comes to that.', gaveUp: false };
   const winner = winnerOf(game);
-  if (!winner) {
-    const why = {
-      stalemate: 'Stalemate: no move left, and no check. That is a draw.',
-      insufficient: 'Nobody has enough pieces left to give checkmate. That is a draw.',
-      repetition: 'The same position came up for the third time. That is a draw.',
-      'fifty-moves': 'Fifty moves without a capture or a pawn move. That is a draw.',
-    }[(end?.reason ?? '') as string];
-    return { text: why ?? 'They agreed on a draw.', gaveUp: false };
-  }
+  if (!winner) return { text: (end && WHY_DRAWN[end.reason]) ?? 'They agreed on a draw.', gaveUp: false };
   const [best, other] = winner === 'white' ? [white, black] : [black, white];
   const loser = opposite(winner);
   const score = scores.at(-1) ?? null;

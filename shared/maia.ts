@@ -5,3 +5,6 @@ export const MAIA = {
   size: 45_683_801,
   sha256: '47172964fecdc8ee8018e15059dc679baef550766bc7adacec227ada1288624b',
 };
+
+/** Why a download did not work, in plain words. Where nobody answers there is only a TypeError. */
+export const problemWith = (error: unknown) => (error instanceof TypeError ? 'It comes from the internet, which cannot be reached right now.' : (error as Error).message);

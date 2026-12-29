@@ -4,7 +4,7 @@ import { createWriteStream, existsSync, mkdirSync, renameSync, rmSync, statSync 
 import { join } from 'node:path';
 import { Readable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
-import { MAIA } from '../shared/maia.ts';
+import { MAIA, problemWith } from '../shared/maia.ts';
 import type { EngineStatus } from '../shared/types.ts';
 import { enginesDirectory } from './paths.ts';
 
@@ -58,7 +58,7 @@ export class EngineFile {
       renameSync(part, this.path);
     } catch (error) {
       rmSync(part, { force: true });
-      this.error = (error as Error).message;
+      this.error = problemWith(error);
     }
   }
 }

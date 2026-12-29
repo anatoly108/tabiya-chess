@@ -64,6 +64,18 @@ describe('what can be won', () => {
     expect(words(reason('r4b1r/ppk1nBq1/n1p1QBp1/7b/3PN3/2P4P/PP3Pp1/R3R1K1 w - - 0 23', 'e7', 'white'))).toBe('The knight on e7 is attacked twice and protected only once. Your bishop on f6 starts the trade.');
   });
 
+  it('names the piece that wins something, and what is wrong with the one that comes to mind first', () => {
+    // The queen has to take the knight herself: when the other knight does it, the bishop on d2 sees her.
+    const queen = 'r1b1kb1r/ppp2ppp/2n2n2/q2Np3/8/3P1N2/PPPB1PPP/R2QKB1R b KQkq - 0 1';
+    expect(words(reason(queen, 'd5', 'black'))).toBe('Nothing protects the knight on d5, and your queen on a5 can take it. After Nxd5, they answer Bxa5 and take your queen on a5.');
+    expect(words(reason(queen, 'd5', 'white'))).toBe('Nothing protects your knight on d5, and the queen on a5 can take it. After Nxd5, you answer Bxa5 and take their queen on a5.');
+    expect(linesOf(reason(queen, 'd5', 'black'))).toEqual(['Qxd5']);
+    // The knight on c6 is attacked by a pawn, and the one on f6 keeps it from being taken for nothing.
+    const bishop = 'r1bqkb1r/2p2ppp/p1n2n2/1p1Pp3/6P1/1BP2Q2/PP1P1P1P/RNB1K1NR b KQkq - 0 1';
+    expect(words(reason(bishop, 'g4', 'black'))).toBe('The pawn on g4 is attacked twice and protected only once. Your bishop on c8 starts the trade. After Nxg4, they answer dxc6 and take your knight on c6.');
+    expect(linesOf(reason(bishop, 'g4', 'black'))).toEqual(['Bxg4']);
+  });
+
   it('has nothing to say while a side is in check', () => {
     expect(winnable(positionFromFen('4k3/8/8/8/8/8/4q3/4K3 w - - 0 1'), 'white')).toBeNull();
   });
@@ -193,6 +205,11 @@ describe('dealing the rounds', () => {
     const away = { line: extend(newLine('r3k2r/2p2ppp/p2qpn2/1p1pN3/1b1P4/PP2P3/1P1N1PPP/R1BQK2R b KQkq - 0 12'), ['b4a5', 'b3b4']), side: 'black' as const, game: { id: 'y', opponent: 'rival' } };
     expect(inTheGame({ fen: away.line.startFen, side: 'black', lead: null, from: { source: away, ply: 0 }, kind: 'pick', whose: 'black', answer: ['b4'] })).toBeNull();
     expect(words(inTheGame({ ...at, kind: 'bait', square: 'e5', free: true, line: ['h5e5'] }))).toBe('In the game you played Nf3, and left it there.');
+    // It was taken, but with the piece that loses the queen.
+    const queen = { line: extend(newLine('r1b1kb1r/ppp2ppp/2n2n2/q2Np3/8/3P1N2/PPPB1PPP/R2QKB1R b KQkq - 0 1'), ['f6d5', 'd2a5']), side: 'black' as const, game: { id: 'z', opponent: 'rival' } };
+    const taken = (uci: string) => ({ fen: queen.line.startFen, side: 'black' as const, lead: null, from: { source: { ...queen, line: extend(newLine(queen.line.startFen), [uci]) }, ply: 0 }, kind: 'pick' as const, whose: 'white' as const, answer: ['d5'] });
+    expect(words(inTheGame(taken('f6d5')))).toBe('In the game you played Nxd5, which takes it with the wrong piece.');
+    expect(words(inTheGame(taken('a5d5')))).toBe('In the game you played Qxd5, so you saw it.');
     // A famous game is not the user's.
     expect(inTheGame({ ...at, from: { source: { line, side: 'white' }, ply: 6 }, kind: 'pick', whose: 'black', answer: ['f7'] })).toBeNull();
   });

@@ -257,6 +257,10 @@ function Strength({ label, said, onChange, ...range }: { label: string; said: st
   );
 }
 
+/** How much time there is, in a sentence. */
+export const timeFor = (clock: Clock) =>
+  clock ? `${clock.initial / 60} minutes each for the whole game${clock.increment ? `, and ${clock.increment} seconds more after every move` : ''}.` : 'Think as long as you like.';
+
 export function TimeChoice() {
   const { clock } = useSettings((s) => s.settings.setup);
   const changeSetup = useSettings((s) => s.changeSetup);
@@ -269,9 +273,7 @@ export function TimeChoice() {
         onChange={(value) => changeSetup({ clock: CLOCKS.find((c) => c.value === value)!.clock })}
         options={CLOCKS.map(({ value, label }) => ({ value, label }))}
       />
-      <p className="hint">
-        {!clock ? 'Think as long as you like.' : `${clock.initial / 60} minutes each for the whole game${clock.increment ? `, and ${clock.increment} seconds more after every move` : ''}.`}
-      </p>
+      <p className="hint">{timeFor(clock)}</p>
     </fieldset>
   );
 }

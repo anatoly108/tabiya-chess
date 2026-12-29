@@ -10,6 +10,34 @@ import { linesOf, wordsOf as words } from './helpers.ts';
 /** A move with the best play after it, as the engine gives it. */
 const move = (fen: string, line: string) => inWords(fen, line.split(' '));
 
+describe('what a quiet move is for', () => {
+  it('is an offer to trade, also when that costs a pawn', () => {
+    expect(move('6k1/pp1qrpbp/2pp2p1/8/3P1Q2/2P3P1/PP5P/5RK1 b - - 3 24', 'd7f5 f4f5 g6f5 f1f5')).toBe('Offers to trade queens, at the cost of a pawn.');
+  });
+
+  it('is to get away, for the piece that moves, and to protect, for another one', () => {
+    expect(move('r2qkb1r/ppp2ppp/3p1n2/4p3/2BnP3/2NP1Q2/PPP2PPP/R1B2RK1 w kq - 1 8', 'f3d1 c7c6 h2h3 f8e7')).toBe('Brings the queen to safety.');
+    expect(move('r4rk1/pppq1pbp/2np2p1/8/4PNn1/2PP2PB/PP3P1P/R2Q1RK1 b - - 0 13', 'f7f5 e4f5 g6f5 d1f3')).toBe('Saves the knight on g4, which was in danger.');
+  });
+
+  it('is a way out for the king, but not in the middle of the board', () => {
+    expect(move('r6k/4R1pp/p1b2p2/P1p5/2Pp4/3P1P2/3K1P1P/4R3 b - - 0 28', 'h7h6')).toBe('Gives the king a way out, against checkmate on the back rank.');
+    expect(move('r1bq1rk1/ppp2pbp/6p1/4p2n/4P3/2N1PN1P/PP2BKP1/R1B4R b - - 4 15', 'f7f5')).toBeNull();
+  });
+});
+
+describe('what is promised', () => {
+  it('comes only when the engine believes in it as well', () => {
+    const more = (lead: number) => inWords('r1b2rk1/ppp3bp/6p1/4Np1n/4P2q/2N1P2P/PP2B1P1/R1B2K1R b - - 2 17', 'g7e5 e2c4 g8h8 f1e2 c8e6 c4d3 h5g3 e2d1 g3h1'.split(' '), undefined, lead);
+    expect(more(12.2)).toBe('Wins the knight on e5. More falls within a few moves.');
+    expect(more(6.5)).toBe('Wins the knight on e5.');
+  });
+
+  it('is nothing on top of a new queen, as long as nothing else falls', () => {
+    expect(move('3r2k1/P1q2ppp/8/2p1p3/8/7P/5PP1/R4RK1 w - - 1 29', 'a7a8q g7g6 a8f3 d8d4 f1b1 c7e7')).toBe('Turns the pawn into a queen.');
+  });
+});
+
 describe('trades', () => {
   it('are not called rescues, wins or attacks', () => {
     expect(move('r1b1kb1r/pppqpppp/5n2/3P4/Q7/8/PP2PPPP/RNB1KBNR w KQkq - 3 6', 'a4d7 c8d7 b1c3 e7e6 d5e6 d7e6')).toBe('Trades queens on d7 with check.');
@@ -50,6 +78,10 @@ describe('lines that can be played on the board', () => {
     expect(out('4k3/8/8/8/8/8/4P3/4K3 w - - 0 1', 'e2e4 e8e7 e1e2')).toEqual([]);
   });
 
+  it('do not stop while the piece that won it is still in the corner', () => {
+    expect(out('r2qkb1r/ppp2ppp/3p1n2/4p3/2BnP3/2NPQ3/PPP2PPP/R1B2RK1 b kq - 2 8', 'd4c2 e3e2 c2a1 c1e3 c7c6 d3d4 f8e7 f1a1 e8g8 c4b3 b7b5 a1d1')).toEqual(['Nxc2 Qe2 Nxa1 Be3 c6 d4 Be7 Rxa1']);
+  });
+
   it('do not stop in the middle of a trade', () => {
     // The knight takes the bishop, the queen takes it back, and then the queens go too: nothing has been won.
     const fen = 'rnbqk2r/pp3ppp/3b3n/2p1N3/2B1P3/8/PPP2PPP/RNBQK2R w KQkq - 1 7';
@@ -65,6 +97,21 @@ describe('lines that can be played on the board', () => {
   it('or to the checkmate', () => {
     expect(out('r1bqkb1r/pppp1ppp/2n2n2/4p2Q/2B1P3/8/PPPP1PPP/RNB1K1NR w KQkq - 4 4', 'h5f7')).toEqual([]);
     expect(linesOf(trouble('r1R3k1/pp3ppp/1q1p4/3bp3/3bP3/8/5PPP/2R3K1 b - - 1 21', 'a8c8', ['c1c8', 'b6d8', 'c8d8'], 2))).toEqual(['Rxc8+ Qd8 Rxd8#']);
+    // However long it takes.
+    expect(out('8/p1p4p/8/1pkP4/5B2/P1N5/1PP2K1P/3R4 w - - 0 30', 'f4c7 b5b4 a3b4 c5b4 d1d4 b4c5 d4g4 a7a5 b2b3 h7h5 g4c4')).toEqual(['Bxc7 b4 axb4+ Kxb4 Rd4+ Kc5 Rg4 a5 b3 h5 Rc4#']);
+    // One that the other side gives is nothing to look forward to.
+    expect(out('r1bk3r/pppn1Q1p/6pb/3Np3/4P3/8/PPP2PPP/R1B1K2R b KQ - 0 15', 'h6d2 c1d2 h8e8 d2g5 d7f6 f7c7')).toEqual([]);
+  });
+
+  it('go on until what is promised has come true', () => {
+    const better = (fen: string, best: string) => {
+      const said = betterWas(fen, best.split(' '), null);
+      return [words(said), ...linesOf(said)];
+    };
+    expect(better('r1b2rk1/ppp3bp/6p1/4Np1n/4P2q/2N1P2P/PP2B1P1/R1B2K1R b - - 2 17', 'g7e5 e2c4 g8h8 f1e2 c8e6 c4d3 h5g3 e2d1 g3h1 d3e2'))
+      .toEqual(['Better was Bxe5. Wins the knight on e5. More falls within a few moves.', 'Bxe5 Bc4+ Kh8 Ke2 Be6 Bd3 Ng3+ Kd1 Nxh1']);
+    expect(better('r1bqk1nr/pppp1ppp/2n5/2b1p3/4P3/2N2N2/PPPP1PPP/R1BQKB1R w KQkq - 4 4', 'f3e5 c6e5 d2d4 c5d6 d4e5 d6e5 f1d3 d7d6 h2h3 e5c3 b2c3 g8e7'))
+      .toEqual(['Better was Nxe5. Gives up the knight for the pawn on e5. The material comes back within a few moves.', 'Nxe5 Nxe5 d4 Bd6 dxe5 Bxe5']);
   });
 
   it('come after what is said about the better move', () => {
@@ -99,5 +146,34 @@ describe('a move that hardly changes who is winning', () => {
     // The knight that takes the queen is taken back on a5, and the bishop takes the queen on f4.
     expect(said('5k2/r7/p1np3p/3Np1p1/4Pqb1/1P1P4/1PPQ1PP1/R1B2RK1 w - - 3 21', 'd2a5', [{ cp: 1002 }, 'd5f4 g5f4 f2f3 g4e6 c2c3 e6b3 g1f2 f8g7'], [{ cp: 821 }, 'c6a5 c1f4 g5f4 f2f3 g4h3 a1a5 a7g7 f1f2']))
       .toBe('inaccuracy: Offers the queen on a5. The material comes back within a few moves. There was more: Nxf4. Wins the queen on f4 for a knight.');
+  });
+
+  it('and that a checkmate comes much sooner', () => {
+    expect(said('2k1r3/p4ppp/2Q5/2P5/1p4P1/n4P1P/P7/R1K3R1 b - - 0 27', 'c8d8', [{ mate: 6 }, 'c8b8 c6e8 b8b7 g1e1 a3c4 e1e7 b7a6 e8c6 c4b6 c5b6 a7b6 c6a4'], [{ mate: 2 }, 'g1d1 d8e7 c6d6']))
+      .toBe('inaccuracy: It lets White force checkmate in 2: Rd1+ Ke7 Qd6#. Better was Kb8. Gets out of check.');
+  });
+
+  it('and that nothing comes back for a piece', () => {
+    expect(said('2bq1rk1/4bpp1/7p/3nP3/3B4/3P3P/6P1/Q4RK1 w - - 1 26', 'd4c5', [{ cp: -826 }, 'a1d1 c8d7 d1e2 d7e6 e2h5 d8b8 f1f6 b8b1 g1h2 d5f6 e5f6'], [{ cp: -976 }, 'e7c5 g1h1 c5b6 a1b1 d5e3 f1f3 c8e6 b1g1 d8h4 f3e3']))
+      .toBe('excellent: The bishop on c5 can be taken.');
+  });
+});
+
+describe('a position that comes up for the third time', () => {
+  // The king goes to and fro. Black is winning, but allows it.
+  const line = extend(newLine('8/8/5p1p/4k1bP/6P1/6K1/8/8 b - - 0 60'), 'g5f4 g3f3 f4g5 f3g3 g5f4 g3f3 f4g5 f3g3'.split(' '));
+  const scores = [-1148, -1148, -1148, -1148, -1148, -1148, -1148, 0, -1148].map((cp): PositionEval => ({ score: { cp }, line: [], second: null }));
+  scores[6]!.line = ['e5d5', 'g3g2'];
+  scores[7]!.line = ['f3g3', 'e5d5'];
+  const review = { ...judgeGame(line, scores, null), strength: 1 };
+
+  it('ends the game, and the review says so', () => {
+    expect(review.positions.at(-1)!.score).toEqual({ over: 'draw' });
+    expect(words(explain(line, review, 7))).toBe('The same position came up for the third time. That is a draw.');
+  });
+
+  it('is what was wrong with the move before', () => {
+    expect(review.moves[6]!.label).toBe('blunder');
+    expect(words(explain(line, review, 6))).toMatch(/^Before this move Black was winning\. Now the game is level\. White can answer Kg3\. Then the same position is on the board for the third time, and that is a draw\. Better was Kd5\./);
   });
 });

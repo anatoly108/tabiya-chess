@@ -2,7 +2,8 @@ import { Lightbulb, MessageCircleQuestion, RotateCcw } from 'lucide-react';
 import { Fragment, type ReactNode } from 'react';
 import { COLOR_NAME, opposite, positionFromFen } from '../chess/core.ts';
 import { extend, fenAt, lastFen, newLine, type GameLine } from '../chess/game.ts';
-import { playIt, playedOut, quietly, sentences, tells, trouble } from '../review/explain.ts';
+import { isLoud } from '../chess/tactics.ts';
+import { inFull, playIt, quietly, sentences, tells, trouble } from '../review/explain.ts';
 import { compared, leadOf, winChance } from '../review/score.ts';
 import { MoveName, Say, type MoveRef, type Said } from '../ui/MoveName.tsx';
 import { useTask } from '../ui/touch.ts';
@@ -54,7 +55,7 @@ export function ExerciseCard({
     about ? about
     : exercise.mateIn && exercise.mateIn > 1 ? <>It forces checkmate in {moves(exercise.mateIn)}: <Moves line={solution} /></>
     // The notation already says as much.
-    : said.length && said[0] !== 'Gives check.' && said[0] !== 'It is checkmate.' ? <Say said={exercise.rule === 'best' ? [...said, ...playedOut(exercise.fen, exercise.solution, 'best')] : said} />
+    : said.length && said[0] !== 'Gives check.' && said[0] !== 'It is checkmate.' ? <Say said={exercise.rule === 'best' ? inFull(said, exercise.fen, exercise.solution, 'best', exercise.lead) : said} />
     // One move that does nothing in particular: the moves after it show what it is for.
     : exercise.rule === 'best' ? <Say said={quietly(exercise.fen, exercise.solution)} />
     : null;
@@ -154,12 +155,14 @@ function whyNot(state: ExerciseState): Said {
   const own = uci === exercise.played && fen === line.startFen;
   const { tried, best } = why.scores ?? {};
   const seen = trouble(fen, uci, why.answer, why.mated, tried && leadOf(tried, opposite(side)));
+  const right = fen === exercise.fen ? exercise.solution[0]! : state.next;
+  const look = !right || isLoud(positionFromFen(fen), right) ? 'Look for checks, captures and attacks.' : 'The move to find is a quiet one. What does your opponent want, and which of your pieces could do more?';
   return sentences(
     own ? 'is what you played in the game.' : 'is not it.',
     seen.length ? seen
     : exercise.mateIn !== null && tried ? `${winChance(tried, side) >= 80 ? 'You would still be winning, but it does not force checkmate.' : 'It lets the checkmate go.'} Look at every check.`
-    : tried && best ? `${compared(tried, best)} Look for checks, captures and attacks.`
-    : 'Look for checks, captures and attacks.',
+    : tried && best ? `${compared(tried, best)} ${look}`
+    : look,
   );
 }
 

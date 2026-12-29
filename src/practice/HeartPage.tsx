@@ -1,5 +1,5 @@
 // Openings by heart: the first moves from memory, line by line.
-import { ArrowLeft, ArrowRight, BookOpen, Check, Eye, Grid3x3, Lightbulb, Repeat, Swords, Trash2, Trophy, X } from 'lucide-react';
+import { ArrowLeft, ArrowRight, BookOpen, Check, Eye, Grid3x3, Lightbulb, Repeat, Swords, Trash2, Trophy } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState, type Dispatch, type ReactNode, type SetStateAction } from 'react';
 import { walked, type FreeBoard } from '../board/lines.ts';
 import { TryOut } from '../board/TryOut.tsx';
@@ -27,7 +27,7 @@ import { count } from '../words.ts';
 import { familyOf } from '../you/report.ts';
 import { useReport } from '../you/store.ts';
 import { CleanRuns } from './CleanRuns.tsx';
-import { SITTING, dueNow, keepSitting, learning, leftSitting, lineOf, otherLesson, sideOf, whereLeft, worthLearning, type At, type Left, type Run } from './heart.ts';
+import { SITTING, dueNow, keepSitting, learning, leftSitting, lineOf, otherLesson, plansOf, sideOf, trapOf, whereLeft, worthLearning, type At, type Left, type Run } from './heart.ts';
 import { GoingOn, Plans } from './Plans.tsx';
 
 const SIDES = ['white', 'black'] as const;
@@ -299,11 +299,14 @@ function LineRun({
     const what: Said = other ? [it, ` is fine too: it begins another opening, ${other.name}. This line goes on with a different move.`]
       : name && name !== lesson.name ? [it, familyOf(name) === familyOf(lesson.book[0]!) ? ` leads to another variation of this opening: ${name}.` : ` belongs to another opening: ${name}.`]
       : [it, ' is not the move of this line.'];
-    const now: Tried = { uci: made.uci, after: made.fen, back: false, said: what, bad: false };
+    // The very mistake the lesson warns of.
+    const trap = trapOf(lesson);
+    const warning = trap?.startFen === fen && trap.plies[0]!.uci === made.uci ? plansOf(lesson).watchOut : null;
+    const now: Tried = { uci: made.uci, after: made.fen, back: false, said: sentences(what, warning), bad: !!warning };
     setTried(now);
     // It stays on the board long enough to be seen.
     setTimeout(() => setTried((t) => (t === now || t?.after === now.after ? { ...t, back: true } : t)), 650);
-    if (!other)
+    if (!other && !warning)
       void harm(fen, made.uci).then((found) => found && setTried((t) => (t?.after === now.after ? { ...t, said: sentences(what, found.said), bad: found.bad } : t)));
   };
 
@@ -482,10 +485,11 @@ function Finished({ runs }: { runs: Run[] }) {
   /** The first time from memory is the one that counts. Null when it was skipped. */
   const clean = (lesson: Lesson) => runs.find((run) => run.lesson === lesson)!.clean;
   const right = lessons.filter(clean).length;
+  const [only, more] = lessons;
   return (
     <div className="page finished lines-done">
-      <Trophy aria-hidden />
-      <h1>{lessons.length === 1 ? (right ? `${lessons[0]!.name}, by heart` : `${lessons[0]!.name}`) : `${right} of ${lessons.length} by heart`}</h1>
+      {right ? <Trophy aria-hidden /> : <Repeat aria-hidden />}
+      <h1>{more ? `${right} of ${lessons.length} by heart` : right ? `${only!.name}, by heart` : clean(only!) === null ? only!.name : 'Not quite by heart yet'}</h1>
       <ul className="learned">
         {lessons.map((lesson) => (
           <li key={lesson.id}>
@@ -493,11 +497,9 @@ function Finished({ runs }: { runs: Run[] }) {
               <strong>{lesson.name}</strong>
               <small>You play {COLOR_NAME[sideOf(lesson)]}</small>
             </span>
-            {clean(lesson) === null ? <small>Skipped</small> : (
-              <small className={clean(lesson) ? 'kept' : 'slipped'}>
-                {clean(lesson) ? <Check aria-hidden /> : <X aria-hidden />} {whenBack(openings[lesson.id]!)}
-              </small>
-            )}
+            {clean(lesson) === null ? <small>Skipped</small>
+              : clean(lesson) ? <small className="kept"><Check aria-hidden /> {whenBack(openings[lesson.id]!)}</small>
+              : <small>With a slip. {whenBack(openings[lesson.id]!)}</small>}
           </li>
         ))}
       </ul>

@@ -6,6 +6,7 @@ import type { GameLine } from '../chess/game.ts';
 import { DEMO } from '../demo/here.ts';
 import { prepareMaia } from '../engine/people.ts';
 import { leaveGame } from '../play/controller.ts';
+import { timeFor } from '../play/SetupView.tsx';
 import { usePlay } from '../play/store.ts';
 import { navigate } from '../state/router.ts';
 import { useSettings, type Setup } from '../state/settings.ts';
@@ -69,6 +70,7 @@ export function PlayOn({ from, color, opponent, onClose }: { from: GameLine; col
         })}
         {option('stockfish', 'Stockfish', setup.elo >= FULL_STRENGTH ? 'Full strength' : `${levelFor(setup.elo).name}, ${setup.elo}, as in your last game`, async () => ({ bot: 'stockfish' }))}
       </div>
+      <p>{timeFor(setup.clock)}</p>
       {busy && busy !== 'stockfish' && <MaiaProgress maia={waiting} />}
       {error && <p className="field-error" role="alert">{error}</p>}
     </Dialog>

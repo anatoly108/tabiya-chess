@@ -50,7 +50,7 @@ export function askAbout({ name, against }: Opening): string {
 }
 
 /** The best answer to it in this game, and what the user did. Nothing when the game was over by then. */
-export function answerTo(line: GameLine, review: Review, turn: number): Said {
+export function answerTo(line: GameLine, review: Review, { ply, turn }: Pick<Opening, 'ply' | 'turn'>): Said {
   const made = line.plies[turn];
   const { line: best, score } = review.positions[turn] ?? { line: [], score: null };
   if (!made || !best[0] || !score) return [];
@@ -58,8 +58,10 @@ export function answerTo(line: GameLine, review: Review, turn: number): Said {
   const { label } = review.moves[turn]!;
   const how = ['inaccuracy', 'mistake', 'missed-chance'].includes(label) ? 'That is weaker.' : ['blunder', 'missed-mate'].includes(label) ? 'That was a mistake.' : 'That is fine too.';
   const why = tells(fen, best, lastMoveAt(line, turn), leadOf(score, turnOf(fen)));
+  // The board shows the opening, and the other side may move first from there.
+  const begin: Said = turn > ply ? ['After ', { ...lastMoveAt(line, turn)!, kind: 'idea' }, ' the best move is '] : ['The best move is '];
   return [
-    ...sentences(['The best move is ', { fen, uci: best[0], kind: 'best' }, '.'], why.length ? [...why, ...playIt(fen, best, 'best', 5)] : quietly(fen, best)),
+    ...sentences([...begin, { fen, uci: best[0], kind: 'best' }, '.'], why.length ? [...why, ...playIt(fen, best, 'best', 5)] : quietly(fen, best)),
     '\n',
     ...(made.uci === best[0] ? ['You played it.'] : sentences(['You played ', { fen, uci: made.uci, kind: 'played' }, '.'], how)),
   ];

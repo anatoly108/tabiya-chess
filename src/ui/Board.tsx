@@ -168,6 +168,7 @@ export function Board({
   useEffect(() => {
     const api = ground.current!;
     const mine = movable === 'both' ? turn : movable;
+    const { coordinates: drawn } = api.state;
     api.set({
       fen,
       orientation,
@@ -182,6 +183,8 @@ export function Board({
       },
       premovable: { enabled: premove, showDests: showMoves },
     } as Parameters<Api['set']>[0]);
+    // What stands at the edge is only drawn together with the board itself.
+    if (coordinates !== drawn) api.redrawAll();
     // A piece picked up in another game or for the other side is no longer selected.
     const { selected, pieces } = api.state;
     if (selected && (!mine || pieces.get(selected)?.color !== mine)) api.selectSquare(null);
@@ -196,7 +199,9 @@ export function Board({
 
   useEffect(() => {
     const marks = new Map<Key, string>();
-    const mark = (square: string, look: string) => marks.set(square as Key, `${marks.get(square as Key) ?? 'look'} look-${look}`);
+    const { pieces } = ground.current!.state;
+    // A piece would hide what is drawn in the middle of its square.
+    const mark = (square: string, look: string) => marks.set(square as Key, `${marks.get(square as Key) ?? (pieces.has(square as Key) ? 'look oc' : 'look')} look-${look}`);
     for (const [square, look] of Object.entries(picture?.squares ?? {})) mark(square, look);
     for (const square of spot?.squares ?? (held ? [held] : [])) mark(square, 'spot');
     ground.current!.set({ highlight: { custom: marks } });

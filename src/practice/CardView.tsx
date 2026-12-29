@@ -212,8 +212,8 @@ function AnswerTask({ moment }: { moment: EventMoment }) {
   return (
     <>
       <p>
-        The board is turned round: you are {moverOf(moment)} now. You had just played <MoveName move={{ ...lead, kind: 'played' }} />, {inWords(lead.fen, lead.uci)}.{' '}
-        {mateIn ? `That allows checkmate in ${mateIn}. Find it.` : 'That was a mistake. What is the best answer?'}
+        You played <MoveName move={{ ...lead, kind: 'played' }} />, {inWords(lead.fen, lead.uci)}. That {mateIn ? `allows checkmate in ${mateIn}` : 'was a mistake'}.{' '}
+        Now the board is turned round, and you are {moverOf(moment)}. {mateIn ? 'Find it.' : 'What is the best answer?'}
       </p>
       <small>Your game{event && `, ${dayWithin(event)}`}, move {lead.fen.split(' ')[5]}</small>
     </>

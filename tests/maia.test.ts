@@ -99,6 +99,14 @@ describe('downloading an engine', () => {
     expect(new EngineFile(source).status().state).toBe('ready');
   });
 
+  it('says it in plain words when nobody answers', async () => {
+    const engine = new EngineFile(source);
+    server.close();
+    server.closeAllConnections();
+    await engine.fetch();
+    expect(engine.status()).toMatchObject({ state: 'failed', error: 'It comes from the internet, which cannot be reached right now.' });
+  });
+
   it('throws a damaged file away and can try again', async () => {
     answer = Buffer.from('something else');
     const engine = new EngineFile(source);

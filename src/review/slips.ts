@@ -1,7 +1,7 @@
 // Why a move of a game went wrong. The review of one game and the page about all of them count alike.
 import { fenAt, type GameLine } from '../chess/game.ts';
 import { leavesFree, losesPiece, materialSwing } from '../chess/tactics.ts';
-import type { Label, Review } from './analyse.ts';
+import { MATE_HORIZON, type Label, type Review } from './analyse.ts';
 
 /**
  * Why a move was a mistake. The first three are things the opponent could do next, the three after
@@ -44,7 +44,8 @@ export function slipAt(line: GameLine, review: Review, ply: number): Slip | null
   const better = best[0] && best[0] !== uci ? best[0] : null;
   const cause = ((): CauseId => {
     if (move.missedMate !== null) return 'mate';
-    if (move.allowedMate !== null) return 'mated';
+    // One that is far away says less than what is lost on the way there.
+    if (move.allowedMate !== null && move.allowedMate <= MATE_HORIZON) return 'mated';
     if (losesPiece(fen, uci, reply[0])) return 'hang';
     if (leavesFree(fen, uci, best[0])) return 'free';
     const comesTo = materialSwing(fen, [uci, ...reply]);
@@ -61,7 +62,7 @@ export function slipAt(line: GameLine, review: Review, ply: number): Slip | null
     uci,
     better,
     reply,
-    mateIn: move.missedMate ?? move.allowedMate,
+    mateIn: cause === 'mate' ? move.missedMate : cause === 'mated' ? move.allowedMate : null,
     moved: cause === 'hang' && reply[0]!.slice(2, 4) === uci.slice(2, 4),
   };
 }

@@ -5,7 +5,7 @@ import { describeLine } from '../chess/describe.ts';
 import { passMove, scan, type Previous, type Scan } from '../chess/tactics.ts';
 import { liveEngine } from '../engine/browser.ts';
 import type { EngineLine } from '../engine/uci.ts';
-import { playedOut, pointing } from '../review/explain.ts';
+import { inFull, pointing } from '../review/explain.ts';
 import { leadOf, mateFor, toWhite } from '../review/score.ts';
 import { useSettings } from '../state/settings.ts';
 import type { Shape } from '../ui/Board.tsx';
@@ -284,10 +284,11 @@ function Threat({ fen, user: eyes, last, onShow }: { fen: string; user: Eyes; la
   else if (found?.fen !== view) text = 'Looking at what they want to do';
   else {
     const said: Said = [{ fen: view, uci: found.line[0]!, kind: 'threat' }, '. '];
-    const does = pointing(view, found.line[0]!, describeLine(view, found.line, pos.turn === user ? null : last, found.lead));
+    const before = pos.turn === user ? null : last;
+    const does = pointing(view, found.line[0]!, describeLine(view, found.line, before, found.lead));
     if (found.mate === 1) said.push('That would be checkmate.');
     else if (found.mate) said.push(`It leads to checkmate in ${found.mate} moves.`);
-    else if (does.length) said.push(...does, ...playedOut(view, found.line, 'threat'));
+    else if (does.length) said.push(...inFull(does, view, found.line, 'threat', before, found.lead));
     else said.push(`It threatens nothing by force. ${eyes === null ? `${you} is` : 'You are'} free to follow ${eyes === null ? 'a plan' : 'your own plan'}.`);
     const start = pos.turn === user ? `If ${them} could move now: ` : eyes === null ? `${them} would like to play ` : 'They would like to play ';
     text = <><Say said={[start]} /><Say said={said} /></>;

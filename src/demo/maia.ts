@@ -1,6 +1,6 @@
 // The demo fetches Maia straight from where it is published, once somebody wants to play against it, and
 // keeps it in the browser.
-import { MAIA } from '../../shared/maia.ts';
+import { MAIA, problemWith } from '../../shared/maia.ts';
 import type { EngineStatus } from '../../shared/types.ts';
 
 const CACHE = 'tabiya-maia';
@@ -35,7 +35,7 @@ async function download() {
     await (await caches.open(CACHE)).put(url, new Response(file));
     running = null;
   } catch (error) {
-    running = { state: 'failed', done: 0, total, error: (error as Error).message };
+    running = { state: 'failed', done: 0, total, error: problemWith(error) };
   }
 }
 

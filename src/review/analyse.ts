@@ -1,6 +1,6 @@
 import type { Book } from '../chess/book.ts';
 import { legalMoves, opposite, positionFromFen, turnOf, type Color } from '../chess/core.ts';
-import { epds, fenAt, type GameLine } from '../chess/game.ts';
+import { endOf, epds, fenAt, type GameLine } from '../chess/game.ts';
 import { moveFacts } from '../chess/tactics.ts';
 import { exchange } from '../chess/trades.ts';
 import type { EnginePool } from '../engine/pool.ts';
@@ -51,7 +51,7 @@ export type Review = {
 };
 
 /** To be raised whenever moves are judged differently, so that stored games get their verdicts again. */
-export const RULES = 3;
+export const RULES = 4;
 
 export const MATE_HORIZON = 5;
 const QUICK_MATE = 3;
@@ -92,7 +92,8 @@ function isSacrifice(fen: string, uci: string): boolean {
 export function smallVerdict(best: Score, made: Score, side: Color, more: Overlooked | null): Label {
   const loss = winChance(best, side) - winChance(made, side);
   const mate = walksInto(best, made, side);
-  const tooSoon = mate !== null && mate <= QUICK_MATE && (mateFor(best, opposite(side)) ?? Infinity) > 2;
+  const already = mateFor(best, opposite(side));
+  const tooSoon = mate !== null && mate <= QUICK_MATE && (already === null || (mate === 1 && already > 2));
   if (tooSoon || (more?.lost && more.plain)) return 'mistake';
   if (loss >= 5 || mate !== null || more?.lost || more?.plain) return 'inaccuracy';
   return more || loss >= 2 ? 'good' : 'excellent';
@@ -179,6 +180,9 @@ function accuracyOf(chances: number[], startsWhite: boolean): { white: number; b
 }
 
 export function judgeGame(line: GameLine, positions: PositionEval[], book: Book | null): Review {
+  const end = endOf(line);
+  // The engine says what a position is worth, not that it came up for the third time.
+  if (end && !end.winner) positions = [...positions.slice(0, -1), { score: { over: 'draw' }, line: [], second: null }];
   const keys = epds(line);
   let inBook = true;
   const moves: MoveReview[] = [];

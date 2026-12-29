@@ -4,7 +4,7 @@ import { endOf, epds, extend, lastFen, newLine } from '../src/chess/game.ts';
 import { detectSide, exportPgn, importPgn, toNewGame } from '../src/chess/pgn.ts';
 import { describe as sentence, describeLine } from '../src/chess/describe.ts';
 import { describePlan } from '../src/chess/plans.ts';
-import { loosePieces, materialSwing, moveFacts, scan } from '../src/chess/tactics.ts';
+import { isLoud, loosePieces, materialSwing, moveFacts, scan } from '../src/chess/tactics.ts';
 import { bestTake, exchange } from '../src/chess/trades.ts';
 import { LESSONS } from '../src/data/repertoire.ts';
 import { lineFromSan, loadBook } from './helpers.ts';
@@ -264,6 +264,14 @@ describe('tactics', () => {
     expect(captures.map((c) => c.san)).toContain('Qxe5+');
     expect(attacks.length).toBeGreaterThan(0);
   });
+});
+
+it('knows which moves a look at checks, captures and attacks leads to', () => {
+  const after = (moves: string) => positionFromFen(lastFen(lineFromSan(moves)));
+  expect(isLoud(after('e4 e5 Qh5 Nc6 Bc4 Nf6'), 'h5f7')).toBe(true);
+  expect(isLoud(after('e4 e5'), 'g1f3')).toBe(true);
+  expect(isLoud(after('e4 e5'), 'f1c4')).toBe(false);
+  expect(isLoud(after('e4 e5 Nf3 Nc6 Bc4 Bc5'), 'e1g1')).toBe(false);
 });
 
 describe('opening book', () => {

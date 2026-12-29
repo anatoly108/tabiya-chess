@@ -64,7 +64,8 @@ function Decision({ fen, previous, played, best, onTry, children }: Props) {
     if (!choices || !compared || !top) return { rows: null, verdicts: {} as Record<string, Label> };
     const place = ({ uci }: { uci: string }) => (compared.order.indexOf(uci) + 1 || 99);
     return {
-      rows: [...choices].sort((a, b) => place(a) - place(b)),
+      // One that has just been found comes in as soon as Stockfish has compared it with the others.
+      rows: choices.filter(({ uci }) => compared.worth[uci]).sort((a, b) => place(a) - place(b)),
       verdicts: Object.fromEntries(choices.flatMap(({ uci }) => (compared.worth[uci] ? [[uci, verdictOn(fen, top, compared.worth[uci], previous)]] : []))),
     };
     // The move before is the same one as long as the position is.
@@ -84,6 +85,8 @@ function Decision({ fen, previous, played, best, onTry, children }: Props) {
   /** With checkmate in every line there is nothing left to look for. */
   const settled = compared !== null && Object.values(compared.worth).every(({ score }) => 'mate' in score);
   const rest = rows ? 100 - rows.reduce((sum, choice) => sum + outOf100(choice, rating), 0) : 0;
+  // The best move is looked at further than the others.
+  const depth = Math.max(compared?.depth ?? 0, further.depth);
 
   return (
     <div className="card choices">
@@ -113,18 +116,18 @@ function Decision({ fen, previous, played, best, onTry, children }: Props) {
           <ul className="options">
             {rows.map((choice) => {
               const { uci, san } = choice;
-              const verdict = verdicts[uci];
+              const verdict = verdicts[uci]!;
               const count = outOf100(choice, rating);
               return (
                 <li key={uci} className={uci === played?.uci ? 'played' : undefined}>
-                  <MoveButton move={{ fen, uci, kind: verdict && !isGood(verdict) ? 'played' : 'best' }} onClick={() => onTry(uci)}>
-                    {verdict ? <Glyph label={verdict} size="s" /> : <i className="glyph s" />}
+                  <MoveButton move={{ fen, uci, kind: isGood(verdict) ? 'best' : 'played' }} onClick={() => onTry(uci)}>
+                    <Glyph label={verdict} size="s" />
                     <strong>{san}</strong>
                     <em>{uci === played?.uci && played.tag}</em>
                     <span className="share" aria-hidden><i style={{ width: `${count}%` }} /></span>
                     <span className="percent">{count}<small>%</small></span>
                   </MoveButton>
-                  {verdict && <About fen={fen} uci={uci} worth={compared!.worth[uci]!} verdict={verdict} best={compared!.worth[compared!.order[0]!]!} previous={previous} />}
+                  <About fen={fen} uci={uci} worth={compared!.worth[uci]!} verdict={verdict} best={compared!.worth[compared!.order[0]!]!} previous={previous} />
                 </li>
               );
             })}
@@ -132,7 +135,7 @@ function Decision({ fen, previous, played, best, onTry, children }: Props) {
           <div className="choices-foot">
             <p className="hint">
               {rest > 0 && <>Something else: {rest}%. </>}
-              {further.busy ? `Stockfish is looking further: ${inMoves(further.depth)}` : settled ? 'Stockfish saw it through to checkmate' : `Stockfish looked ${inMoves(compared!.depth)}`}
+              {further.busy ? `Stockfish is looking further: ${inMoves(depth)}` : settled ? 'Stockfish saw it through to checkmate' : `Stockfish looked ${inMoves(depth)}`}
             </p>
             {further.looks < LOOKS && !settled && (
               <button className="button" onClick={further.look} disabled={further.busy || !compared!.done}><Telescope aria-hidden /> Look further</button>
@@ -231,9 +234,10 @@ function useFurtherLook(fen: string): Look & { look: () => void } {
         fen,
         limit: { nodes: FIRST_LOOK * 4 ** looks },
         signal,
-        onUpdate: ([first]) => first && !signal.aborted && setState({ ...now, busy: true, depth: first.depth }),
+        // It starts from the beginning, and says nothing new until it is past the one before.
+        onUpdate: ([first]) => first && !signal.aborted && setState((last) => ({ ...now, busy: true, depth: Math.max(last?.depth ?? 0, first.depth) })),
       })
-      .then(({ best }) => setState({ ...now, looks, best, busy: false }))
+      .then(({ best }) => setState((last) => ({ ...now, looks, best, busy: false, depth: last?.depth ?? now.depth })))
       .catch(() => !signal.aborted && setState({ ...now, busy: false }));
   };
   return { ...now, look };

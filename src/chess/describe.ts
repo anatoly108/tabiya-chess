@@ -32,6 +32,8 @@ type Told = {
   cost: string | null;
   /** What it wins at once, less what the move before had taken. */
   gain: number;
+  /** The same about a piece that can be taken, for when nothing comes back for it. */
+  bare?: string;
 };
 
 const join = (...parts: (string | null)[]) => parts.filter(Boolean).join(' ') || null;
@@ -109,7 +111,9 @@ function tell(fen: string, uci: string, previous: Previous): Told | null {
 
   if (facts.promotes) {
     const turns = `Turns the pawn into a ${facts.promotes}${capture ? ` and takes the ${capture}` : ''}${withCheck}`;
-    return say(facts.risky === 0 ? `${turns}.` : `${turns}, and it has to be taken.`);
+    if (facts.risky) return say(`${turns}, and it has to be taken.`);
+    // As long as nobody takes it, it is worth all of this.
+    return { ...say(`${turns}.`, `${turns}.`), gain: VALUE[facts.promotes] - VALUE.pawn + (capture ? VALUE[capture] : 0) - (lost ? VALUE[lost.role] : 0) };
   }
 
   // A fork works when the piece stays on the board and does the attacking itself.
@@ -144,7 +148,14 @@ function tell(fen: string, uci: string, previous: Previous): Told | null {
   }
 
   if (facts.risky && pos.isCheck() && piece !== 'king') return say(`Blocks the check, but the ${piece} on ${to} can be taken.`);
-  if (facts.risky) return say(piece === 'king' ? null : `Offers the ${piece} on ${to}${check ? ', with check' : ''}.`);
+  // It looks at a piece of its own kind that may take it, or be taken.
+  const trades = piece !== 'pawn' && [...reach.intersect(next.board.pieces(opposite(me), piece))].some((s) => exchange(next, s, me) === 0);
+  if (facts.risky === VALUE.pawn && trades) return say(`Offers to trade ${piece}s, at the cost of a pawn.`);
+  if (facts.risky)
+    return piece === 'king' ? say(null) : {
+      ...say(`Offers the ${piece} on ${to}${check ? ', with check' : ''}.`),
+      ...(piece !== 'pawn' && { bare: `${check ? 'Gives check, but the' : 'The'} ${piece} on ${to} can be taken.` }),
+    };
   const king = next.board.kingOf(opposite(me))!;
   const checkers = next.kingAttackers(king, me, next.board.occupied);
   if (checkers.moreThanOne()) return say('A double check, so the king has to move.');
@@ -167,13 +178,10 @@ function tell(fen: string, uci: string, previous: Previous): Told | null {
   const rescued = loosePieces(pos, me)
     .filter((p) => p.gain >= 2)
     .find((p) => (p.square === facts.from ? facts.risky === 0 : !still.has(p.square)) && inDanger(pos, parseSquare(p.square)!));
-  if (rescued) return say(`Saves ${at(rescued)}, which was in danger.`);
+  if (rescued) return say(rescued.square === facts.from ? `Brings the ${piece} to safety.` : `Saves ${at(rescued)}, which was in danger.`);
   if (facts.castles) return say('Brings the king to safety and the rook into play.');
   if (check) return say('Gives check.');
-  // It looks at a piece of its own kind that may take it, or be taken.
-  if (price === 0 && piece !== 'pawn' && [...reach.intersect(next.board.pieces(opposite(me), piece))].some((s) => exchange(next, s, me) === 0))
-    return say(`Offers to trade ${piece}s.`);
-  return say(null);
+  return say(price === 0 && trades ? `Offers to trade ${piece}s.` : null);
 }
 
 /** Points in pieces a beginner knows. The material itself may be made up differently. */
@@ -195,23 +203,26 @@ function aheadIn(fen: string): number {
 
 /**
  * Whether what a line wins is lost again, or paid for, after the end of it. The engine has looked
- * further, so its score has to show at least half of it. Far ahead, scores mean little.
+ * further, so its score has to show at least half of it, on top of what is `sure` anyway. Far ahead,
+ * scores mean little.
  */
-function willNotLast(fen: string, swing: number, lead: number | undefined): boolean {
-  return lead !== undefined && lead < Math.min(4, aheadIn(fen) + swing / 2);
+function willNotLast(fen: string, swing: number, lead: number | undefined, sure = 0): boolean {
+  return lead !== undefined && lead < Math.min(sure ? 7 : 4, aheadIn(fen) + sure + (swing - sure) / 2);
 }
 
 const ON_TOP = ', with a pawn on top.';
 
 /**
  * What a move does together with the line that follows it. `wins` is what it keeps in the end, in
- * points. `lead` is how far ahead the engine sees the side to move, in pawns, when it plays the line.
+ * points, and `by` what has to be won before everything that is said has come true. `lead` is how far
+ * ahead the engine sees the side to move, in pawns, when it plays the line.
  */
-function follow(fen: string, line: readonly string[], previous: Previous, lead?: number): { text: string | null; wins: number } {
+function follow(fen: string, line: readonly string[], previous: Previous, lead?: number): { text: string | null; wins: number; by?: number } {
   const told = line[0] ? tell(fen, line[0], previous) : null;
   if (!told) return { text: null, wins: 0 };
   if (line.length < 2) return { text: join(told.text, told.cost), wins: told.cost ? 0 : /checkmate/.test(told.text ?? '') ? MATED : told.gain };
   const lost = takenBy(previous);
+  const before = lost ? VALUE[lost.role] : 0;
   const mate = mateAfter(fen, line);
   if (mate !== null) {
     const moves = Math.ceil(mate / 2);
@@ -220,20 +231,24 @@ function follow(fen: string, line: readonly string[], previous: Previous, lead?:
     return { text: join(quiet(told.plain ?? told.text), moves === 2 ? 'Checkmate follows on the next move.' : `Checkmate follows in ${moves - 1} more moves.`), wins: MATED };
   }
   const whole = Math.min(materialSwing(fen, line.slice(0, AHEAD)), materialSwing(fen, line));
-  const swing = whole - (lost ? VALUE[lost.role] : 0);
+  const swing = whole - before;
   const doubtful = willNotLast(fen, whole, lead);
   if (told.plain) {
     // The sentence says what is won at once, and what is attacked next. Much more than that is worth a mention.
     const text = swing <= 0 ? told.plain : told.text;
-    return { text: !doubtful && swing >= told.gain + 3 && !text?.includes('It also attacks') ? join(text, 'More falls within a few moves.') : text, wins: swing };
+    const more = swing >= told.gain + 3 && !doubtful && !willNotLast(fen, whole, lead, told.gain) && !text?.includes('It also attacks');
+    return { text: more ? join(text, 'More falls within a few moves.') : text, wins: swing, by: before + told.gain + (more ? 3 : 0) };
   }
+  // Nobody offers a piece without getting anything for it.
+  if (told.bare && told.gain <= -PIECE && swing <= -PIECE && lead !== undefined && lead < aheadIn(fen) + told.gain + 1) return { text: told.bare, wins: swing };
   if (doubtful) return { text: told.text, wins: Math.min(0, swing) };
   // A piece that is given up and taken, and comes back.
   if (told.gain <= -PIECE && swing > -PIECE && swing < PIECE && line[1]?.slice(2, 4) === line[0]!.slice(2, 4))
-    return { text: join(told.text, `The material comes back within a few moves${swing === 1 ? ON_TOP : '.'}`), wins: swing };
-  if (swing < PIECE) return { text: told.text, wins: swing };
-  const wins = `wins material worth ${WORTH.find(([points]) => swing >= points)![1]} within a few moves.`;
-  return { text: told.text === 'Gives check.' ? `The check ${wins}` : join(told.text, `It ${wins}`), wins: swing };
+    return { text: join(told.text, `The material comes back within a few moves${swing === 1 ? ON_TOP : '.'}`), wins: swing, by: whole };
+  if (swing < PIECE) return { text: told.text, wins: swing, by: whole };
+  const [points, worth] = WORTH.find(([least]) => swing >= least)!;
+  const wins = `wins material worth ${worth} within a few moves.`;
+  return { text: told.text === 'Gives check.' ? `The check ${wins}` : join(told.text, `It ${wins}`), wins: swing, by: before + points };
 }
 
 /** After how many moves of a line it is checkmate, or null when it does not come to that. */
@@ -281,6 +296,9 @@ export function clearWin(fen: string, line: readonly string[], previous?: Previo
 
 /** What a line keeps in the end, in points. What the move before had taken is not a win yet. */
 export const keeps = (fen: string, line: readonly string[], previous?: Previous, lead?: number): number => follow(fen, line, previous, lead).wins;
+
+/** How much a line has to have won, in points, when what is said about it has come true. */
+export const comesTrue = (fen: string, line: readonly string[], previous?: Previous, lead?: number): number | undefined => follow(fen, line, previous, lead).by;
 
 /** The same, falling back on what the move is for when nothing happens by force. */
 export function describe(fen: string, line: readonly string[], previous?: Previous, lead?: number): string | null {

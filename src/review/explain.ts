@@ -1,8 +1,8 @@
 // What a move did, in one or two plain sentences, straight from the analysis.
 import { makeUci, parseSquare } from 'chessops/util';
 import { COLOR_NAME, fenAfter, fenOf, legalMoves, opposite, positionFromFen, turnOf } from '../chess/core.ts';
-import { extend, fenAt, lastMoveAt, newLine, type GameLine, type Ply } from '../chess/game.ts';
-import { clearWin, describe, describeLine, describeTrouble, keeps } from '../chess/describe.ts';
+import { WHY_DRAWN, endOf, extend, fenAt, lastMoveAt, newLine, type EndReason, type GameLine, type Ply } from '../chess/game.ts';
+import { clearWin, comesTrue, describe, describeLine, describeTrouble, keeps } from '../chess/describe.ts';
 import { PIECE, leavesFree, losesPiece, passMove, type Previous } from '../chess/tactics.ts';
 import { VALUE, balance, takingOn } from '../chess/trades.ts';
 import type { ArrowKind } from '../ui/Board.tsx';
@@ -39,36 +39,58 @@ function counted(fen: string, line: readonly string[]): Counted {
 
 const toPlay = (fen: string, moves: Counted, kind: ArrowKind): Said => (moves.length > 1 ? [' ', { text: 'Play it', fen, line: moves.map(({ uci }) => uci), kind }] : []);
 
-/** The first `count` moves of a line, and those after them for as long as something is taken: a count in the middle of a trade says nothing. */
-const upTo = (moves: Counted, count: number): Counted => moves.slice(0, moves.findIndex(({ won }, i) => i >= count && won === moves[i - 1]!.won) >>> 0);
+/** Where the count stands still after so many moves, and what is `left` of it later on. In the middle of a trade it says nothing. */
+function rests(moves: Counted): { end: number; won: number; left: number }[] {
+  const still = moves.flatMap(({ won }, i) => (won === (moves[i + 1]?.won ?? won) ? [{ end: i + 1, won }] : []));
+  return still.map((rest, i) => ({ ...rest, left: Math.min(...still.slice(i).map(({ won }) => won)) }));
+}
+
+/** So many moves may still come until something that has been won is lost again. Any later, that is another story. */
+const SOON = 5;
+
+/** The first `count` moves of a line, and those after them until a trade is over, or a piece that was won is lost again. */
+function upTo(moves: Counted, count: number): Counted {
+  const [next, ...later] = rests(moves).filter(({ end }) => end >= count);
+  const lasts = [next, ...later].find((rest) => rest && (rest.won < PIECE || rest.won <= rest.left + 1));
+  return moves.slice(0, (lasts && lasts.end <= count + SOON ? lasts : next)?.end);
+}
 
 /** The first moves of a line, to be played on the board one after the other. */
 export const playIt = (fen: string, line: readonly string[], kind: ArrowKind, count = line.length): Said => toPlay(fen, upTo(counted(fen, line), count), kind);
 
-/** Further than this nobody follows a line. */
+/** Further than this nobody follows a line, unless it ends with checkmate. */
 const FAR = 7;
-/** Moves that may still come until a trade is over. */
-const TO_THE_END = 3;
 
 /**
  * The same as far as it takes to see what the line is about: to the checkmate, or to where everything
- * it wins has been won for good. Nothing when the first move says it all.
+ * it wins has been won for good. Nothing when the first move says it all. What it promises, `by` so
+ * many points, may take longer.
  */
-export function playedOut(fen: string, line: readonly string[], kind: ArrowKind): Said {
+export function playedOut(fen: string, line: readonly string[], kind: ArrowKind, by?: number): Said {
   const moves = counted(fen, line);
-  const mate = moves.slice(0, FAR).findIndex(({ san }) => san.endsWith('#'));
-  if (mate >= 0) return mate < 2 ? [] : toPlay(fen, moves.slice(0, mate + 1), kind);
-  // What is left of it after everything that comes later.
-  const kept = moves.map((_, i) => Math.min(...moves.slice(i).map(({ won }) => won)));
-  const most = Math.max(0, ...kept.slice(0, FAR));
-  if (!most) return [];
-  const first = kept.indexOf(most);
-  // A pawn more or less makes no difference, as long as nothing is taken right after.
-  const end = moves.findIndex(({ won }, i) => i >= first && won <= most + 1 && won === (moves[i + 1]?.won ?? won));
-  // When some of it is lost again much later, that is another story.
-  const shown = end < 0 || end - first > TO_THE_END ? upTo(moves, first + 1) : moves.slice(0, end + 1);
-  return shown.length > 2 ? toPlay(fen, shown, kind) : [];
+  const mate = moves.slice(0, line.length).findIndex(({ san }) => san.endsWith('#'));
+  // One that the other side gives in the end is nothing to look forward to.
+  if (mate >= 0) return mate < 2 || mate % 2 ? [] : toPlay(fen, moves.slice(0, mate + 1), kind);
+  const near = rests(moves).filter(({ end }) => end <= FAR);
+  const most = Math.max(0, ...near.map(({ left }) => left));
+  const shown = most ? upTo(moves, near.find(({ left }) => left === most)!.end) : [];
+  if (shown.length > 2) return toPlay(fen, shown, kind);
+  const kept = by === undefined ? undefined : rests(moves).find(({ end, won }) => end > 1 && won >= by);
+  return kept ? toPlay(fen, moves.slice(0, kept.end), kind) : [];
 }
+
+/** Whether something is said about the moves to come. */
+const promises = (said: Said): boolean => said.some((part) => typeof part === 'string' && /within a few moves|Checkmate follows/.test(part));
+
+/** What is said about the first move of a line, with the moves that show it. */
+export const inFull = (said: Said, fen: string, line: readonly string[], kind: ArrowKind, previous?: Previous, lead?: number): Said => [
+  ...said,
+  ...playedOut(fen, line, kind, promises(said) ? comesTrue(fen, line, previous, lead) : undefined),
+];
+
+/** The same, but the moves come only with a promise: of a move that was good, there is nothing else to prove. */
+export const proved = (said: Said, fen: string, line: readonly string[], kind: ArrowKind, previous?: Previous, lead?: number): Said =>
+  promises(said) ? inFull(said, fen, line, kind, previous, lead) : said;
 
 const passed = (fen: string): string | null => {
   const pos = passMove(positionFromFen(fen));
@@ -114,7 +136,13 @@ export function trouble(fen: string, uci: string, next: readonly string[], mateI
       : [`It lets ${them} force checkmate in ${mateIn}, starting with `, reply, '.', ...playedOut(after, next, 'threat')];
   }
   const why = describeTrouble(after, next, { fen, uci }, lead);
-  return why ? [...sentences([`${them} can answer `, reply, '.'], pointing(after, next[0], why)), ...playedOut(after, next, 'threat')] : [];
+  return why ? inFull(sentences([`${them} can answer `, reply, '.'], pointing(after, next[0], why)), after, next, 'threat', { fen, uci }, lead) : [];
+}
+
+/** The rule that makes a draw of the last move of a game. */
+function drawnBy(line: GameLine, ply: number): EndReason | null {
+  const end = ply === line.plies.length - 1 ? endOf(line) : null;
+  return end && !end.winner ? end.reason : null;
 }
 
 export type Overlooked = {
@@ -150,9 +178,14 @@ export function overlooked(fen: string, best: Worth, made: Worth, previous: Prev
   if (gives ? less < PIECE && worse < HURTS : less < VALUE.knight) return null;
   const after = fenAfter(fen, [uci]);
   const loses = next[0] ? (clearWin(after, next, { fen, uci }, -lead) ?? (gives ? describeLine(after, next.slice(0, 1), { fen, uci }) : null)) : null;
-  if (loses) return { said: sentences([`${COLOR_NAME[turnOf(after)]} can answer `, { fen: after, uci: next[0]!, kind: 'threat' }, '.'], loses, HARMLESS), lost: true, plain };
+  if (loses) {
+    const said = sentences([`${COLOR_NAME[turnOf(after)]} can answer `, { fen: after, uci: next[0]!, kind: 'threat' }, '.'], loses, HARMLESS);
+    return { said: proved(said, after, next, 'threat', { fen, uci }, -lead), lost: true, plain };
+  }
   const wins = clearWin(fen, best.line, previous, most);
-  return wins ? { said: sentences(['There was more: ', { fen, uci: better, kind: 'best' }, '.'], wins), lost: false, plain: leavesFree(fen, uci, better) } : null;
+  if (!wins) return null;
+  const said = sentences(['There was more: ', { fen, uci: better, kind: 'best' }, '.'], wins);
+  return { said: proved(said, fen, best.line, 'best', previous, most), lost: false, plain: leavesFree(fen, uci, better) };
 }
 const HARMLESS = 'It hardly changes who is winning, but it was avoidable.';
 
@@ -164,18 +197,24 @@ export const overlookedAt = (line: GameLine, positions: readonly Worth[], ply: n
 export function whatWentWrong(line: GameLine, review: Review, ply: number): Said {
   const fen = fenAt(line, ply);
   const [before, after] = [review.positions[ply]!, review.positions[ply + 1]!];
+  const next = fenAt(line, ply + 1);
+  const them = COLOR_NAME[turnOf(next)];
+  const changed = turnaround(before.score, after.score, turnOf(fen));
+  const drawn = drawnBy(line, ply);
+  if (drawn) return sentences(changed, WHY_DRAWN[drawn]!);
+  // The engine sees that a position would come back, but its line does not show it.
+  const [reply] = after.line;
+  if (reply && leadOf(after.score, 'white') === 0 && endOf(extend({ ...line, plies: line.plies.slice(0, ply + 1) }, [reply]))?.reason === 'repetition')
+    return sentences(changed, [`${them} can answer `, { fen: next, uci: reply, kind: 'threat' }, '. Then the same position is on the board for the third time, and that is a draw.']);
   const why = trouble(fen, line.plies[ply]!.uci, after.line, review.moves[ply]!.allowedMate, -leadOf(after.score, turnOf(fen)));
   if (why.length) return why;
-  const next = fenAt(line, ply + 1);
-  const on: Said = after.line.length ? [`${COLOR_NAME[turnOf(next)]} goes on with `, ...movesOf(next, after.line, 3, 'threat'), '.', ...playIt(next, after.line, 'threat', 3)] : [];
-  return sentences(turnaround(before.score, after.score, turnOf(fen)), on);
+  const on: Said = reply ? [`${them} goes on with `, ...movesOf(next, after.line, 3, 'threat'), '.', ...playIt(next, after.line, 'threat', 3)] : [];
+  return sentences(changed, on);
 }
 
 /** The move that would have been better, and what it does. */
-export const betterWas = (fen: string, best: readonly string[], previous: Previous, lead?: number): Said => [
-  ...sentences(['Better was ', { fen, uci: best[0]!, kind: 'best' }, '.'], tells(fen, best, previous, lead)),
-  ...playedOut(fen, best, 'best'),
-];
+export const betterWas = (fen: string, best: readonly string[], previous: Previous, lead?: number): Said =>
+  inFull(sentences(['Better was ', { fen, uci: best[0]!, kind: 'best' }, '.'], tells(fen, best, previous, lead)), fen, best, 'best', previous, lead);
 
 /** What went wrong and what was better, each on its own line. */
 const apart = (wrong: Said, better: Said): Said => (wrong.length && better.length ? [...wrong, '\n', ...better] : [...wrong, ...better]);
@@ -188,7 +227,13 @@ export function explain(line: GameLine, review: Review, ply: number): Said {
   const { line: next, score: after } = review.positions[ply + 1]!;
   const previous = lastMoveAt(line, ply);
   const leads = { best: leadOf(before, turnOf(fen)), played: leadOf(after, turnOf(fen)) };
-  const did = () => tells(fen, [played.uci, ...next], previous, leads.played);
+  const drawn = drawnBy(line, ply);
+  const did = () => {
+    const all = [played.uci, ...next];
+    const said = proved(tells(fen, all, previous, leads.played), fen, all, 'best', previous, leads.played);
+    // Of a stalemate the move itself tells already.
+    return drawn && drawn !== 'stalemate' ? sentences(said, WHY_DRAWN[drawn]!) : said;
+  };
   const better: Said = best[0] && best[0] !== played.uci ? betterWas(fen, best, previous, leads.best) : [];
 
   if (move.missedMate !== null)

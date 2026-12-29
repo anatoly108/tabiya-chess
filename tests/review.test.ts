@@ -28,6 +28,14 @@ describe('habits', () => {
     const back = 'e4 e5 Nf3 d6 d4 Bg4 dxe5 Bxf3 gxf3 dxe5 Qxd8+ Kxd8';
     expect(said(back, { 8: { cp: 250, line: 'Qxf3 dxe5' }, 9: { cp: 80, line: 'dxe5 Qxd8+' } })).toEqual(['Left no pieces hanging', 'Took every free piece']);
   });
+
+  it('does not ask for more from whoever has won by move 10', () => {
+    const moves = 'e4 e5 Nf3 d6 Bc4 Bg4 Nc3 g6 Nxe5 Bxd1 Bxf7+ Ke7 Nd5#';
+    const ids = (side: 'white' | 'black') => habitsFor(lineFromSan(moves), reviewedGame(moves, side, { 13: { mate: 1 } }).review as Review, side).map(({ id }) => id);
+    // Three pieces were enough, and there was no time to castle. Black could have used both.
+    expect(ids('white')).toEqual(['develop', 'gifts', 'free']);
+    expect(ids('black')).toEqual(['castle', 'develop', 'gifts', 'free']);
+  });
 });
 
 describe('the end of a review', () => {

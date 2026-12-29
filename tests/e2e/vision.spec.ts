@@ -195,8 +195,14 @@ test('the knight finds a way, and comes back from squares where it would be take
 test('name that square, against the clock', async ({ page }) => {
   await page.clock.install();
   await page.goto('/practice/see/square');
-  await expect(page.locator('.board coords')).toHaveCount(0);
+  const letters = page.locator('.board coords');
+  await expect(letters).toHaveCount(0);
+  // They come and go with the switch, whichever way the board is turned.
+  await page.getByText('Show the letters and numbers').click();
+  await expect(letters).toHaveCount(2);
   await page.getByText('As Black').click();
+  await page.getByText('Show the letters and numbers').click();
+  await expect(letters).toHaveCount(0);
   await page.getByRole('button', { name: 'Start' }).click();
   const name = page.locator('.asked-square b');
   for (let i = 0; i < 4; i++) {

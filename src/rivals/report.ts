@@ -70,7 +70,7 @@ const WORDING: Record<HabitId, Wording> = {
       ? { title: 'Castles early', text: `Castled by move 12 in ${yes} of ${count(of, 'game')}.`, tip: null }
       : {
           title: 'King in the middle',
-          text: `Often does not castle: only in ${yes} of ${count(of, 'game')} by move 12.`,
+          text: yes ? `Often does not castle: only in ${yes} of ${count(of, 'game')} by move 12.` : `Did not castle by move 12 in any of ${count(of, 'game')}.`,
           tip: 'Their king tends to stay in the middle. Trade pawns in the centre and put a rook on the open file in front of it.',
         },
   trade: ({ yes, of }, more) =>
@@ -90,7 +90,7 @@ const WORDING: Record<HabitId, Wording> = {
       ? {
           title: 'Loves a check',
           text: `Gives check ${times(yes)} in ${count(of, 'chance')}, more than most.`,
-          tip: 'They check whenever they can. Look for an answer that also brings a piece into the game, and do not panic.',
+          tip: 'They like to give check. Look for an answer that also brings a piece into the game, and do not panic.',
         }
       : null,
   free: ({ yes, of }, more) =>

@@ -204,6 +204,7 @@ export function useExercise(
     reveal: () => {
       spoil('shown');
       setWrong(null);
+      setHint(0);
       setPlan(exercise.solution);
       setStatus('revealed');
       report('shown', false, { how: 'revealed', moves: answer.plies.map((p) => p.uci), clean: false, left: null });

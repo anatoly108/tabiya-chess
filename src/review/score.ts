@@ -40,11 +40,12 @@ export function mateFor(score: Score, side: Color): number | null {
 
 /**
  * In how many moves a move of `side` lets the other side give checkmate, when that is its own fault:
- * there was no forced mate before, or there was a longer one and now it comes at once.
+ * there was no forced mate before, or there was a longer one and now it comes at once, or much sooner.
  */
 export function walksInto(best: Score, made: Score, side: Color): number | null {
-  const [already, now] = [best, made].map((score) => mateFor(score, opposite(side)));
-  return now === 1 ? (already === 1 ? null : now) : already === null ? now! : null;
+  const [already, now] = [mateFor(best, opposite(side)), mateFor(made, opposite(side))];
+  if (already === null || now === null) return now;
+  return (now === 1 && already > 1) || (now <= 3 && already - now >= 3) ? now : null;
 }
 
 export function formatScore(score: Score): string {

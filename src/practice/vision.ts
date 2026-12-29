@@ -10,7 +10,7 @@ import { fenOf, legalMove, legalMoves, opposite, positionFromFen, turnOf, type C
 import { fenAt, lastMoveAt, type GameLine } from '../chess/game.ts';
 import { mateMoves, moveFacts, passMove } from '../chess/tactics.ts';
 import { MATED, VALUE, afterChecks, bestTake, exchange, priceOf, settled, takesOn, tradeOn, wonBy, worthOf } from '../chess/trades.ts';
-import { all, cheapest, fightFor, heldBack, looking, outcome, piece, start, throughTrade, trap, whyNot, withTrade } from '../look/pictures.ts';
+import { all, cheapest, fightFor, heldBack, looking, piece, rightWay, start, throughTrade, trap, waysOn, whyNot, withTrade } from '../look/pictures.ts';
 import { times } from '../words.ts';
 import type { Said } from '../ui/MoveName.tsx';
 
@@ -105,11 +105,19 @@ export function attacked(fen: string, color: Color): string[] {
     .map(makeSquare);
 }
 
+/** The cheapest piece is the one to think of first, so there has to be a word about it when another one is right. */
+const notWith = (pos: Position, first: ReturnType<typeof waysOn>[number], user: Color): Said => [' ', ...start(whyNot(pos, first, user).said)];
+
 /** Why a piece can be won, or why it cannot, for the player of `user`. The captures can be played through. */
 export function reason(fen: string, name: string, user: Color): Said {
   const pos = positionFromFen(fen);
   const square = parseSquare(name)!;
-  return withTrade(why(pos, square, user), pos, square);
+  const view = toMove(pos, opposite(pos.board.getColor(square)!));
+  const ways = view && exchange(view, square, view.turn) > 0 ? waysOn(view, square) : [];
+  const [first] = ways;
+  const best = rightWay(ways);
+  if (!view || !first || !best || best === first) return withTrade(why(pos, square, user), pos, square);
+  return withTrade([...why(pos, square, user, best.take.move.from), ...notWith(view, first, user)], pos, square, best.take.move);
 }
 
 /** Why a piece looks free, and what comes of taking it. */
@@ -117,10 +125,9 @@ export function takeOrLeave({ fen, side, square: name, free, line }: { fen: stri
   const pos = positionFromFen(fen);
   const square = parseSquare(name)!;
   if (!free) return [why(pos, square, side), trap(pos, square, side)!.said];
-  const ways = takesOn(pos, square).map((take) => outcome(pos, take)).sort((a, b) => VALUE[a.facts.piece] - VALUE[b.facts.piece]);
+  const ways = waysOn(pos, square);
   const best = ways.find(({ facts }) => facts.uci === line[0])!;
-  // The cheapest piece is the one to think of first, so there has to be a word about it when it is not the right one.
-  const worse = ways[0]!.comes < best.comes ? [' ', ...start(whyNot(pos, ways[0]!, side).said)] : [];
+  const worse = ways[0]!.comes < best.comes ? notWith(pos, ways[0]!, side) : [];
   const by: Said = ways.length > 1 ? [' Take it with ', { fen, uci: line[0]!, kind: 'best' }, '.', ...worse] : [];
   return [[...why(pos, square, side, best.take.move.from), ...by, ' ', { text: 'Play it', fen, line, kind: 'best', answers: 'threat' }]];
 }
@@ -242,6 +249,9 @@ function against(pos: Position, uci: string): 'mate' | 'better' | 'as good' | 'l
   return mate ? 'mate' : net > best ? 'better' : net === best ? 'as good' : 'less';
 }
 
+/** Whether something is won by taking on a square with this move. It can be the wrong piece to do it with. */
+const wins = (pos: Position, square: string, uci: string) => rightWay(waysOn(pos, parseSquare(square)!).filter(({ facts }) => facts.uci.slice(0, 4) === uci.slice(0, 4))) !== undefined;
+
 const pickRound = (spot: Spot, whose: 'mine' | 'theirs'): Found<number> | null => {
   const at = place(spot);
   const pos = positionFromFen(at.fen);
@@ -251,8 +261,9 @@ const pickRound = (spot: Spot, whose: 'mine' | 'theirs'): Found<number> | null =
   const answer = winnable(pos, color);
   if (!answer || answer.length > 3) return null;
   const move = played(spot);
+  const took = answer.find((square) => square === move?.slice(2, 4));
   // Theirs: it was there to be taken. Yours: they took it on the next move.
-  const missed = answer.length > 0 && (whose === 'theirs' ? !!move && against(pos, move) === 'less' : !!takenNext(spot, answer));
+  const missed = answer.length > 0 && (whose === 'mine' ? !!takenNext(spot, answer) : !!move && (took ? !wins(pos, took, move) : against(pos, move) === 'less'));
   return { like: Math.min(2, answer.length), round: { ...at, kind: 'pick', whose: color, answer }, missed, sure: () => clear(pos, color) };
 };
 
@@ -356,8 +367,10 @@ export function inTheGame(round: Round): Said | null {
   if (round.kind === 'judge') return move === round.uci ? ['You played it in the game.'] : null;
   if (round.kind !== 'pick' || !round.answer.length) return null;
   if (round.whose !== round.side) {
-    if (round.answer.includes(move.slice(2, 4))) return [...it, ', so you saw it.'];
-    const how = against(positionFromFen(round.fen), move);
+    const pos = positionFromFen(round.fen);
+    const took = round.answer.find((square) => square === move.slice(2, 4));
+    if (took) return [...it, wins(pos, took, move) ? ', so you saw it.' : ', which takes it with the wrong piece.'];
+    const how = against(pos, move);
     return [...it, how === 'mate' ? ', which is checkmate.' : how === 'better' ? ', which wins even more.' : how === 'as good' ? ', which is just as good.' : `, and left ${one ? 'it' : 'them'} there.`];
   }
   return takenNext(round.from, round.answer) ? [...it, `, and they took ${one ? 'it' : 'one of them'}.`] : null;

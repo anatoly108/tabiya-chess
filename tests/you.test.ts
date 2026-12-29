@@ -52,6 +52,12 @@ describe('why a move went wrong', () => {
     expect(sanLine(readGame(MISTAKES.trick())!.slips[0]!.fen, [trick.uci, ...trick.reply]).slice(0, 4)).toEqual(['h6', 'Nxf7', 'Qe7', 'Nxh8']);
   });
 
+  it('names what was lost, and not a checkmate that is far away', () => {
+    const far = (mate: number) => only(reviewedGame('e4 e5 Nf3 d6 Nxe5 dxe5', 'white', { 4: { line: 'd4 exd4' }, 5: { mate: -mate, line: 'dxe5 Qh5' } }));
+    expect(far(3)).toMatchObject({ cause: 'mated', mateIn: 3 });
+    expect(far(12)).toMatchObject({ cause: 'hang', mateIn: null });
+  });
+
   it('leaves out games without an analysis, or without a side', () => {
     expect(readGame({ ...MISTAKES.hang(), side: null })).toBeNull();
     expect(readGame({ ...MISTAKES.hang(), review: null })).toBeNull();

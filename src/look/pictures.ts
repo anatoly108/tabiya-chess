@@ -98,22 +98,21 @@ export function fightFor(pos: Position, square: Square): Fight {
 const worth = (pos: Position, square: Square) => VALUE[pos.board.getRole(square)!];
 export const cheapest = (pos: Position, squares: Square[]) => squares.reduce((a, b) => (worth(pos, b) < worth(pos, a) ? b : a));
 
-/** The captures on a square, to be played one after the other. */
-function tradeLine(pos: Position, square: Square): LineRef | null {
+/** The captures on a square, to be played one after the other, beginning with `first` if that is known. */
+function tradeLine(pos: Position, square: Square, first?: NormalMove): LineRef | null {
   const taker = opposite(pos.board.getColor(square)!);
   const view = pos.turn === taker ? pos : passMove(pos);
-  const trade = view ? tradeOn(view, square) : [];
+  const trade = view ? tradeOn(view, square, first) : [];
   return view && trade.length ? { text: 'Play it', fen: fenOf(view), line: trade.map(makeUci), kind: 'threat', answers: 'best' } : null;
 }
 /** The same at the end of what is said about the square. */
-export const withTrade = (said: Said, pos: Position, square: Square): Said => {
-  const trade = tradeLine(pos, square);
+export const withTrade = (said: Said, pos: Position, square: Square, first?: NormalMove): Said => {
+  const trade = tradeLine(pos, square, first);
   return trade ? [...said, ' ', trade] : said;
 };
 
 /** Why a piece can be won although something protects it. With a `snag` it only looks that way. */
-function whyLost(pos: Position, square: Square, { attackers, guards, kingOnly, sides }: Fight, snag: boolean): Said {
-  const by = cheapest(pos, attackers);
+function whyLost(pos: Position, square: Square, { attackers, guards, kingOnly, sides }: Fight, snag: boolean, by = cheapest(pos, attackers)): Said {
   if (kingOnly) return ['Only the king protects it, and a king may not step into check.'];
   if (!guards.length) return [snag ? 'It looks free to take.' : 'It can be taken for free.'];
   if (worth(pos, by) < worth(pos, square)) return ['It is protected, but ', piece(pos, by), ' is worth less.'];
@@ -175,7 +174,8 @@ function ways(view: Position, square: Square): Where[] {
     const total = gain - (left?.cost ?? 0);
     // What it wins may be lost again somewhere else, more than one move later.
     if (total > 0 && afterTake(view, { move, worth: takes }) + already <= 0) return [{ to, mark: 'risk', why: 'dear' }];
-    return [{ to, mark: total > 0 ? 'win' : takes ? 'trade' : 'go' }];
+    // What it takes for free and leaves to be taken elsewhere may come to the same, but it is no trade.
+    return [{ to, mark: total > 0 ? 'win' : takes ? (gain > 0 ? 'take' : 'trade') : 'go' }];
   });
 }
 
@@ -205,9 +205,13 @@ export function pointAt(fen: string, name: string, user: Eyes, quiet = false): P
   else if (quiet) rows.push({ said: ['Only its king stands next to it.'] });
   for (const from of held) rows.push({ tone: 'line', said: heldBack(pos, from, square) });
   const taker = pos.turn === color ? passMove(pos) : pos;
-  const snag = fight.gain && !quiet && taker ? trap(taker, square, user) : null;
-  if (fight.gain && !quiet) rows.push({ tone: 'danger', said: snag ? whyLost(pos, square, fight, true) : withTrade(whyLost(pos, square, fight, false), pos, square) });
+  const captures = fight.gain && !quiet && taker ? waysOn(taker, square) : [];
+  const snag = taker && captures.length ? trap(taker, square, user, captures) : null;
+  const right = snag ? undefined : rightWay(captures)?.take.move;
+  if (fight.gain && !quiet) rows.push({ tone: 'danger', said: snag ? whyLost(pos, square, fight, true) : withTrade(whyLost(pos, square, fight, false, right?.from), pos, square, right) });
   if (snag) rows.push({ tone: 'risk', said: snag.said });
+  // The piece that comes to mind first is not always the one to take with.
+  else if (taker && right && captures[0]!.take.move !== right) rows.push({ tone: 'risk', said: start(whyNot(taker, captures[0]!, user).said) });
   if (pin) rows.push(pinRow(pos, pin));
 
   const view = pos.turn === color ? pos : passMove(pos);
@@ -283,6 +287,11 @@ export function outcome(pos: Position, take: Take) {
 }
 type Outcome = ReturnType<typeof outcome>;
 
+/** What comes of taking on a square with each piece that can. The cheapest one is the one to think of first. */
+export const waysOn = (pos: Position, square: Square): Outcome[] => takesOn(pos, square).map((take) => outcome(pos, take)).sort((a, b) => VALUE[a.facts.piece] - VALUE[b.facts.piece]);
+/** The piece to take with: the cheapest one that wins something. */
+export const rightWay = (ways: readonly Outcome[]) => ways.find(({ comes }) => comes > 0);
+
 /** A line that begins with a capture, and everything both sides take after the end of it. */
 export function throughTrade(pos: Position, line: readonly NormalMove[]): string[] {
   const after = pos.clone();
@@ -318,10 +327,9 @@ export function whyNot(pos: Position, { take, facts, but, check, comes }: Outcom
 export type Trap = { comes: number; said: Said; line: string[] };
 
 /** Why taking a piece that looks free is no gain for the side to move. Null when it is a gain. */
-export function trap(pos: Position, square: Square, user: Eyes): Trap | null {
-  // Of two that come to the same, the cheaper piece is the one to think of first.
-  const best = takesOn(pos, square).map((take) => outcome(pos, take)).sort((a, b) => b.comes - a.comes || VALUE[a.facts.piece] - VALUE[b.facts.piece])[0];
-  if (!best || best.comes > 0) return null;
+export function trap(pos: Position, square: Square, user: Eyes, ways = waysOn(pos, square)): Trap | null {
+  if (!ways.length || rightWay(ways)) return null;
+  const best = ways.reduce((a, b) => (b.comes > a.comes ? b : a));
   const { said, line } = whyNot(pos, best, user);
   // The moves have the last word: a trade can be too long to be counted beforehand.
   const comes = wonBy(pos, line);

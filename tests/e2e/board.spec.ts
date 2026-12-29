@@ -153,4 +153,7 @@ test('puts what was pasted on the board', async ({ page }) => {
   await paste(page, '6k1/5ppp/8/8/8/8/5PPP/R5K1 w - - 0 1');
   await expect.poll(() => pieceOn(page, 'a1')).toBe('white rook');
   await expect.poll(() => pieceOn(page, 'g8')).toBe('black king');
+  // Anything else is not passed over in silence there.
+  await paste(page, 'Milk, eggs and bread');
+  await expect(page.getByText('There are no chess moves in that text, and no position.')).toBeVisible();
 });

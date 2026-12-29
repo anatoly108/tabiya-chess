@@ -95,7 +95,9 @@ function pawnPlan(pos: Position, next: Position, move: NormalMove): string | nul
   // Early in the game nobody gets there, and the same move has another point.
   const view = passMove(pos);
   const soon = !!view && legalMoves(view).some(({ uci, san }) => /^[RQ].*\+/.test(san) && rankOf(parseSquare(uci.slice(2, 4))!, me) === 0);
-  return (soon ? wayOut : null) ?? keepsAway(pos, next, move) ?? (pos.fullmoves > 12 ? wayOut : null);
+  // Later on a pawn at the side is meant that way. Nearer the middle it has other plans.
+  const aside = Math.max(3 - file, file - 4) > 1;
+  return (soon ? wayOut : null) ?? keepsAway(pos, next, move) ?? (pos.fullmoves > 12 && aside ? wayOut : null);
 }
 
 function rookPlan(pos: Position, next: Position, move: NormalMove): string | null {

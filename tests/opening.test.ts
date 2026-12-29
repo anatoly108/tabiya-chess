@@ -33,12 +33,14 @@ it('has the lesson for the side of the user', () => {
 });
 
 it('says what the best answer is, and what was played', () => {
-  const said = (moves: string, turn: number, thoughts: Record<number, Thought>) => {
+  const said = (moves: string, turn: number, thoughts: Record<number, Thought>, ply = turn) => {
     const game = reviewedGame(moves, 'white', thoughts);
-    return wordsOf(answerTo(importPgn(game.pgn).games[0]!.line, game.review as Review, turn));
+    return wordsOf(answerTo(importPgn(game.pgn).games[0]!.line, game.review as Review, { ply, turn }));
   };
   const best = { cp: 110, line: 'd4 e6 h3 Bxf3' };
   expect(said('e4 d6 Nf3 Bg4 Bc4 c6', 4, { 4: best, 5: { cp: 20, line: 'e6' } })).toMatch(/^The best move is d4\. Takes space in the centre .*You played Bc4\. That is weaker\.$/s);
   expect(said('e4 d6 Nf3 Bg4 d4 e6', 4, { 4: best })).toMatch(/You played it\.$/);
   expect(said('e4 d6 Nf3 Bg4', 4, {})).toBe('');
+  // When the other side moves first from the named position, that move is said as well.
+  expect(said('e4 d6 Nf3 Bg4 d4 e6', 4, { 4: best }, 3)).toMatch(/^After Bg4 the best move is d4\. /);
 });

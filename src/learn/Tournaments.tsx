@@ -211,10 +211,14 @@ function Lists() {
   });
 }
 
+/** Some do not begin in time, or nobody sends the moves. */
+const ahead = (time: number | null | undefined): time is number => !!time && time > Date.now();
+
 function stateOf({ round, next, dates }: Tournament): ReactNode {
   if (round?.state === 'live') return <b className="live"><Radio aria-hidden /> Live, {round.name}</b>;
-  if (round?.state === 'soon') return round.startsAt ? `Starts ${whenIs(round.startsAt)}` : 'Not started yet';
-  if (next) return `${round?.name} is over. ${next.name}${next.startsAt ? ` ${whenIs(next.startsAt)}` : ' comes next'}`;
+  if (round?.state === 'soon') return ahead(round.startsAt) ? `Starts ${whenIs(round.startsAt)}` : 'Not started yet';
+  // "Semifinals are over", "Round 5 is over".
+  if (next && round) return `${round.name} ${/s$/.test(round.name) ? 'are' : 'is'} over. ${next.name}${ahead(next.startsAt) ? ` ${whenIs(next.startsAt)}` : ' comes next'}`;
   return dates ? daysOf(dates) : 'Finished';
 }
 
@@ -287,7 +291,7 @@ export function TournamentPage({ id }: { id: string }) {
         <nav className="rounds" aria-label="Rounds">
           <span>{names[0] === event.rounds[0]!.name ? '' : event.rounds[0]!.name.split(' ')[0]}</span>
           {event.rounds.map((r, i) => (
-            <Link key={r.id} to={`${HOME}/${id}?round=${r.id}`} className={`chip${r.state === 'soon' ? ' soon' : ''}`} current={r === wanted} title={r.state === 'soon' && r.startsAt ? `Starts ${whenIs(r.startsAt)}` : r.name}>
+            <Link key={r.id} to={`${HOME}/${id}?round=${r.id}`} className={`chip${r.state === 'soon' ? ' soon' : ''}`} current={r === wanted} title={r.state === 'soon' && ahead(r.startsAt) ? `Starts ${whenIs(r.startsAt)}` : r.name}>
               {r.state === 'live' && <Radio aria-label="Live" />}
               {names[i]}
             </Link>
@@ -295,7 +299,7 @@ export function TournamentPage({ id }: { id: string }) {
         </nav>
       )}
       {!wanted ? <p className="hint">The rounds are not known yet.</p>
-        : wanted.state === 'soon' ? <p className="hint">{wanted.name} {wanted.startsAt ? `starts ${whenIs(wanted.startsAt)}` : 'has not started yet'}. The boards appear here when it does.</p>
+        : wanted.state === 'soon' ? <p className="hint">{wanted.name} {ahead(wanted.startsAt) ? `starts ${whenIs(wanted.startsAt)}` : 'has not started yet'}. The boards appear here when it does.</p>
         : round ? <Boards key={wanted.id} games={round.games} others={round.others} here={here} />
         : roundError ? <Trouble error={roundError} retry={retryRound} />
         : <p className="hint" aria-busy="true">Setting up the boards.</p>}

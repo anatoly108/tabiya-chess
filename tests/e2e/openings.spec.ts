@@ -73,7 +73,8 @@ test('learns a line, slips once, and has it by heart in the end', async ({ page,
   await answer(page, SLAV);
   await expect(card(page)).toContainText('It comes back tomorrow.');
   await page.keyboard.press('Enter');
-  await expect(page.locator('.learned')).toContainText('Comes back tomorrow');
+  await expect(page.getByRole('heading', { name: 'Not quite by heart yet' })).toBeVisible();
+  await expect(page.locator('.learned')).toContainText('With a slip. Comes back tomorrow');
   await page.getByRole('link', { name: 'All lines' }).click();
   await expect(page.locator('.line-tile', { hasText: 'Slav Defense' }).first()).toContainText('Comes back tomorrow');
 });
@@ -105,7 +106,13 @@ test('shows the moves of a plan, and plays the mistake that it warns of', async 
   await page.mouse.move(5, 5);
   await expect.poll(() => pieceOn(page, 'd5')).toBeNull();
   await expect.poll(() => pieceOn(page, 'e4')).toBe('white pawn');
-  await answer(page, ['e7e5', 'g8f6', 'd7d6', 'f6e4', 'd6d5', 'b8c6']);
+  await answer(page, ['e7e5', 'g8f6']);
+  // Whoever makes that very mistake reads the warning at once, and not only at the end.
+  await expect(card(page).locator('.your-move')).toBeVisible();
+  await clickMove(page, 'f6e4');
+  await expect(card(page).locator('.verdict')).toContainText('Nxe4 leads to another variation of this opening: Petrov\'s Defense: Damiano Variation. Never take on e4 at once.');
+  await takenBack(page, 'f6');
+  await answer(page, ['d7d6', 'f6e4', 'd6d5', 'b8c6']);
   await expect(card(page)).toContainText('Never take on e4 at once.');
   await card(page).getByRole('button', { name: 'Play it' }).hover();
   // Knight takes, queen attacks it, it moves away, and the queen is lost for it. Only the end of the line stays on the board.

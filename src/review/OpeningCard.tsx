@@ -27,8 +27,8 @@ export function OpeningName({ opening, open, onToggle }: { opening: Opening; ope
 
 /** What to do in it: the ideas of a lesson, the best answer in this game, and where to go on. */
 export function OpeningCard({ opening, line, review, onAsk, onPlay }: { opening: Opening; line: GameLine; review: Review | null; onAsk: (() => void) | undefined; onPlay: () => void }) {
-  const { lesson, turn } = opening;
-  const answer = review ? answerTo(line, review, turn) : [];
+  const { lesson } = opening;
+  const answer = review ? answerTo(line, review, opening) : [];
   const card = useRef<HTMLDivElement>(null);
   // On a phone it comes up next to the board, wherever the name was tapped.
   useEffect(() => void showTask(card.current), []);

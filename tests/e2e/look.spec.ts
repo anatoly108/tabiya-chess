@@ -56,6 +56,18 @@ test('shows the board in different ways while going through a game', async ({ pa
   await expect(page.getByRole('radio', { name: 'Loose' })).toBeChecked();
 });
 
+test('marks a piece that is looked at with a ring around it', async ({ page }) => {
+  // The queen on b6 looks at the pawn on b2, which nothing protects, and at the one on d4.
+  await openPosition(page, 'rnb1kbnr/pp2pppp/1q1p4/2p5/3PP3/5N2/PPP2PPP/RNBQKB1R w KQkq - 1 4');
+  await page.getByRole('button', { name: 'Look', exact: true }).click();
+  await point(page, 'b6');
+  await expect.poll(() => marks(page, 'risk')).toBeGreaterThan(0);
+  // A spot of colour in the middle of the square would be hidden by the piece.
+  const under = page.locator('.board square.look-risk.oc:visible');
+  await expect(under).toHaveCount(1);
+  expect(await under.evaluate((el) => getComputedStyle(el).backgroundImage)).toContain('radial-gradient');
+});
+
 test('explains a checkmate on the board', async ({ page }) => {
   await openPosition(page, 'r1bqkb1r/pppp1ppp/2n2n2/4p2Q/2B1P3/8/PPPP1PPP/RNB1K1NR w KQkq - 4 4');
   await page.getByRole('button', { name: 'Look', exact: true }).click();

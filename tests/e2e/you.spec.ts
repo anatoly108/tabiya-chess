@@ -75,7 +75,8 @@ test('finds the opponent’s answer from their side, then the better move', asyn
   await expect(page.locator('.session-dots i')).toHaveCount(2);
 
   // The bishop on c4 stayed where the pawn can take it.
-  await expect(page.locator('.task')).toContainText('The board is turned round: you are eighth now. You had just played a3');
+  await expect(page.locator('.task')).toContainText('You played a3, the pawn from a2 to a3.');
+  await expect(page.locator('.task')).toContainText('Now the board is turned round, and you are eighth.');
   await expect(page.locator('.board .cg-wrap')).toHaveClass(/orientation-black/);
   await expect(page.locator('.exercise .button').first()).toBeEnabled();
   await clickMove(page, 'g8f6');
@@ -89,7 +90,7 @@ test('finds the opponent’s answer from their side, then the better move', asyn
   await expect.poll(() => pieceOn(page, 'b5')).toBe('white bishop');
   await page.getByRole('button', { name: 'Next' }).click();
 
-  await expect(page.locator('.task')).toContainText('You had just played Nxe5');
+  await expect(page.locator('.task')).toContainText('You played Nxe5');
   await expect(page.locator('.exercise .button').first()).toBeEnabled();
   await dragMove(page, 'd6e5');
   await expect(page.locator('.exercise h3')).toHaveText('Yes, that is it.');
@@ -99,7 +100,7 @@ test('finds the opponent’s answer from their side, then the better move', asyn
 
   // Whatever was looked at the longest time ago comes first the next time.
   await page.goto('/practice/answer-hang');
-  await expect(page.locator('.task')).toContainText('you are eighth now');
+  await expect(page.locator('.task')).toContainText('and you are eighth.');
 
   // The same moments from the user's own side.
   await page.goto('/you');

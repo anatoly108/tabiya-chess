@@ -469,7 +469,13 @@ test('goes through pattern puzzles', async ({ page }) => {
 test('lets the user take over from the shown answer', async ({ page }) => {
   await page.goto('/practice/mateIn3');
   await page.waitForTimeout(900);
+  await page.getByRole('button', { name: 'Hint', exact: true }).click();
+  await page.getByRole('button', { name: 'Another hint' }).click();
+  const arrows = page.locator('.cg-shapes line');
+  await expect(arrows).toHaveCount(1);
   await page.getByRole('button', { name: 'Show me' }).click();
+  // The arrow of the hint does not stay behind while the answer is played.
+  await expect(arrows).toHaveCount(0);
   await page.getByRole('button', { name: 'Play it myself' }).click();
   const pieces = () => page.locator('cg-board piece:not(.ghost)').evaluateAll((all) => all.map((e) => `${e.className} ${(e as HTMLElement).style.transform}`).sort());
   await page.waitForTimeout(400);

@@ -3,6 +3,7 @@
 // somebody has played "Like a person" in the app.
 //   node scripts/sample-games.ts --try 1-60   plays with these seeds and says what each game was like
 //   node scripts/sample-games.ts              plays the chosen ones, analyses them and writes src/demo/games.json
+//   node scripts/sample-games.ts --judge      gives the ones in that file their verdicts again, after the rules have changed
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import * as ort from 'onnxruntime-web/wasm';
 import { EngineFile } from '../server/engines.ts';
@@ -12,12 +13,12 @@ import { personMove, type Person } from '../src/bot/person.ts';
 import { Book, type BookData } from '../src/chess/book.ts';
 import { opposite, positionFromFen, turnOf } from '../src/chess/core.ts';
 import { endOf, epds, extend, lastFen, newLine, resultOf, type GameLine } from '../src/chess/game.ts';
-import { exportPgn } from '../src/chess/pgn.ts';
+import { exportPgn, importPgn } from '../src/chess/pgn.ts';
 import { PLANES, SQUARES, decode, encode, type HumanView } from '../src/engine/maia.ts';
 import { nodeEngine } from '../src/engine/node.ts';
 import { EnginePool } from '../src/engine/pool.ts';
 import { toLichess } from '../src/engine/ratings.ts';
-import { analyseGame } from '../src/review/analyse.ts';
+import { analyseGame, judgeGame, type Review } from '../src/review/analyse.ts';
 import { countsFor } from '../src/review/summary.ts';
 
 /** Who the visitor of the demo is. Nobody can have a name with a space in it on chess.com. */
@@ -29,12 +30,22 @@ const ratingOf = (seed: number) => 640 + (seed % 12) * 10;
 const sideOf = (seed: number): Color => (seed % 2 ? 'white' : 'black');
 const TODAY = '2026-12-28';
 const CONTROL = { initial: 600, increment: 5 };
+const FILE = 'src/demo/games.json';
+
+const [, , what, range] = process.argv;
+const book = new Book(JSON.parse(readFileSync('src/data/openings.json', 'utf8')) as BookData);
+
+if (what === '--judge') {
+  const sample = JSON.parse(readFileSync(FILE, 'utf8')) as { games: { pgn: string; review: Review }[] };
+  for (const game of sample.games) game.review = { ...game.review, ...judgeGame(importPgn(game.pgn).games[0]!.line, game.review.positions, book) };
+  writeFileSync(FILE, JSON.stringify(sample));
+  process.exit();
+}
 
 const maia = new EngineFile(MAIA).path;
 if (!existsSync(maia)) throw new Error('Maia is not on this computer yet.');
 ort.env.wasm.numThreads = 1;
 const session = await ort.InferenceSession.create(readFileSync(maia), { graphOptimizationLevel: 'basic' });
-const book = new Book(JSON.parse(readFileSync('src/data/openings.json', 'utf8')) as BookData);
 
 /** The last answer, which is needed twice. */
 let latest: { about: string; view: HumanView } | null = null;
@@ -113,6 +124,9 @@ async function play(seed: number): Promise<Made> {
   }
 }
 
+/** What a game does to a rating, more or less the way chess.com counts. */
+const rated = (rating: number, against: number, score: number) => Math.round(rating + 20 * (score - 1 / (1 + 10 ** ((against - rating) / 400))));
+
 const day = (back: number) => new Date(Date.parse(TODAY) - back * 86_400_000).toISOString().slice(0, 10);
 const pgnOf = ({ side, opponent, ratings, line, result, termination }: Made, playedOn: string, time: string) =>
   exportPgn(
@@ -124,7 +138,6 @@ const pgnOf = ({ side, opponent, ratings, line, result, termination }: Made, pla
   );
 const openingOf = (line: GameLine) => book.nameOf(epds(line))?.name ?? null;
 
-const [, , what, range] = process.argv;
 if (what === '--try') {
   const [from = 1, to = from] = range!.split('-').map(Number);
   for (let seed = from; seed <= to; seed++) {
@@ -134,14 +147,16 @@ if (what === '--try') {
 } else {
   const pool = new EnginePool(() => nodeEngine('full'), 3);
   const games = [];
+  let mine = 664;
   for (const [i, seed] of SEEDS.entries()) {
     const made = await play(seed);
-    const { side } = made;
+    const { side, result, ratings } = made;
+    mine = rated(mine, ratings[opposite(side)], result === '1/2-1/2' ? 0.5 : Number((result === '1-0') === (side === 'white')));
     const playedOn = day(Math.round((SEEDS.length - i) * 1.6));
     const review = await analyseGame(made.line, pool, { book, depth: 'quick' });
-    games.push({ side, playedOn, opening: openingOf(made.line), pgn: pgnOf(made, playedOn, `${17 + (i % 5)}:${10 + ((i * 7) % 50)}:00`), review });
+    games.push({ side, playedOn, opening: openingOf(made.line), pgn: pgnOf({ ...made, ratings: { ...ratings, [side]: mine } }, playedOn, `${17 + (i % 5)}:${10 + ((i * 7) % 50)}:00`), review });
     console.log(i + 1, seed, made.termination, review.accuracy[side], JSON.stringify(countsFor(made.line, review, side)));
   }
-  writeFileSync('src/demo/games.json', JSON.stringify({ today: TODAY, me: ME, games }));
+  writeFileSync(FILE, JSON.stringify({ today: TODAY, me: ME, games }));
   pool.rest();
 }

@@ -57,7 +57,11 @@ export function useImportAnywhere(): boolean {
       if ((event.target as HTMLElement).closest?.('input, textarea')) return;
       const text = event.clipboardData?.getData('text/plain') ?? '';
       const kind = kindOfText(text);
-      if (!kind || (kind === 'link' && !/chess/i.test(text))) return;
+      if (!kind || (kind === 'link' && !/chess/i.test(text))) {
+        // The free board says what can be pasted there, so it does not keep quiet about anything else.
+        if (text.trim() && pagePath() === '/board') toast('There are no chess moves in that text, and no position.', true);
+        return;
+      }
       event.preventDefault();
       void importAndOpen(text).then(fail);
     };

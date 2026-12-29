@@ -156,6 +156,15 @@ export function answerTo(pos: Position, facts: MoveFacts, net = facts.net): Answ
 export type Option = MoveFacts & { but: Answer | null };
 export type Scan = { checks: Option[]; captures: Option[]; attacks: Option[] };
 
+/** Whether a move threatens something. A piece that can be traded off is not much of a threat. */
+const attacking = ({ risky, price, attacks, threatensMate }: MoveFacts) => risky === 0 && (threatensMate !== null || (price !== 0 && attacks.length > 0));
+
+/** Whether a move is among the checks, captures and attacks, or is one that only a plan leads to. */
+export function isLoud(pos: Position, uci: string): boolean {
+  const facts = moveFacts(pos, uci);
+  return !!facts && (facts.check || !!facts.capture || !!facts.promotes || attacking(facts));
+}
+
 /** Checks, captures and attacks for the side to move: the scan to run before every move. */
 export function scan(pos: Position): Scan {
   const known = know(pos);
@@ -165,8 +174,7 @@ export function scan(pos: Position): Scan {
   return {
     checks: checked(main.filter((f) => f.check)).sort((a, b) => Number(b.mate) - Number(a.mate) || valueOf(b) - valueOf(a)),
     captures: checked(main.filter((f) => f.capture)).sort((a, b) => valueOf(b) - valueOf(a)),
-    // A piece that can be traded off is not much of a threat.
-    attacks: checked(main.filter((f) => !f.check && !f.capture && f.risky === 0 && (f.threatensMate || (f.price !== 0 && f.attacks.length > 0)))).sort(
+    attacks: checked(main.filter((f) => !f.check && !f.capture && attacking(f))).sort(
       (a, b) => Number(!!a.but) - Number(!!b.but) || Number(!!b.threatensMate) - Number(!!a.threatensMate) || (b.attacks[0]?.gain ?? 0) - (a.attacks[0]?.gain ?? 0),
     ),
   };

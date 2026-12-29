@@ -3,6 +3,7 @@ import { INITIAL_FEN, sanOf, turnOf } from '../chess/core.ts';
 import { fenAt, moveLabel, moveNumber, type GameLine } from '../chess/game.ts';
 import type { MoveRef } from '../ui/MoveName.tsx';
 import { isSide, type Label, type MoveReview, type Review } from './analyse.ts';
+import { winChance } from './score.ts';
 import { slipAt, type CauseId } from './slips.ts';
 
 export const kindOf = (move: MoveReview): MistakeKind | null =>
@@ -110,9 +111,11 @@ export function habitsFor(line: GameLine, review: Review, side: Color): Habit[] 
 
   // A game that starts from a set position has no opening to judge.
   if (line.startFen === INITIAL_FEN) {
+    // Whoever has won by then did not need the rest.
+    const won = moveNumber(line, mine.at(-1)!) <= 10 && winChance(review.positions.at(-1)!.score, side) > 90;
     const castled = mine.find((ply) => line.plies[ply]!.san.startsWith('O-O'));
     const castledAt = castled === undefined ? null : moveNumber(line, castled);
-    habits.push({
+    if (!won || castledAt !== null) habits.push({
       id: 'castle',
       good: castledAt !== null && castledAt <= 10,
       text: castledAt === null ? 'You never castled' : `Castled on move ${castledAt}`,
@@ -121,7 +124,7 @@ export function habitsFor(line: GameLine, review: Review, side: Color): Habit[] 
 
     const moved = new Set(mine.filter((ply) => moveNumber(line, ply) <= 10).map((ply) => line.plies[ply]!.uci.slice(0, 2)));
     const out = HOMES[side].filter((square) => moved.has(square)).length;
-    habits.push({ id: 'develop', good: out >= 3, text: `${out} of 4 knights and bishops out by move 10`, moves: [] });
+    if (!won || out >= 3) habits.push({ id: 'develop', good: out >= 3, text: `${out} of 4 knights and bishops out by move 10`, moves: [] });
   }
 
   const slips = mine.flatMap((ply) => slipAt(line, review, ply) ?? []);

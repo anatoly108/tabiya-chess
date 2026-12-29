@@ -26,7 +26,7 @@ const OPENINGS: Record<string, [runs: number, clean: number, days: number]> = {
 /** How many puzzles of each pattern are solved. */
 const PATTERNS = { hangingPiece: 14, mateIn1: 11, fork: 6, mateIn2: 3 };
 const LESSONS: Record<string, [right: number, of: number, days: number]> = {
-  'game:opera': [9, 12, 6], 'game:legal': [5, 6, 9], 'mate:backRankMate': [1, 1, 4], 'mate:scholarsMate': [1, 1, 8], 'mate:ladderMate': [1, 1, 8],
+  'game:opera': [9, 11, 6], 'game:legal': [3, 4, 9], 'mate:backRankMate': [1, 1, 4], 'mate:scholarsMate': [1, 1, 8], 'mate:ladderMate': [1, 1, 8],
   'see:free': [8, 10, 2], 'see:safe': [7, 10, 5], 'see:knight': [9, 10, 5], 'see:square': [17, 60, 1], 'endgame:ladder': [3, 3, 7], 'endgame:queen': [1, 3, 3],
 };
 /** What became of the exercises that are done already, the first of them today. */
@@ -63,8 +63,8 @@ async function unfinished(): Promise<SavedGame & { session: Session }> {
 }
 
 export async function sample(): Promise<Contents> {
-  const [{ today: then, me, games }, puzzles] = await Promise.all([import('./games.json').then((m) => m.default as unknown as Sample), loadPuzzles()]);
-  const contents: Contents = { games: [], mistakes: [], done: [], sessions: [await unfinished()], memory: {} };
+  const [{ today: then, me, games }, puzzles, waiting] = await Promise.all([import('./games.json').then((m) => m.default as unknown as Sample), loadPuzzles(), unfinished()]);
+  const contents: Contents = { games: [], mistakes: [], done: [], sessions: [waiting], memory: {} };
   const shelf = new Shelf(contents);
 
   const midnight = (day: string) => Date.parse(`${day}T00:00:00Z`);
@@ -91,7 +91,8 @@ export async function sample(): Promise<Contents> {
     }
   }
 
-  const settings: Partial<Settings> = { names: [me], depth: 'quick' };
+  // The next game begins like the one that waits, but whoever chooses an opening for it is shown the way.
+  const settings: Partial<Settings> = { names: [me], depth: 'quick', setup: { ...waiting.session.setup, guide: 'show' } };
   contents.memory = {
     rules: RULES,
     settings,

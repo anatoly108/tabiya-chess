@@ -75,6 +75,15 @@ export type EndReason =
 
 export type GameEnd = { winner: Color | null; reason: EndReason };
 
+/** Why a game is a draw, for somebody who sees it for the first time. */
+export const WHY_DRAWN: Partial<Record<EndReason, string>> = {
+  stalemate: 'There is no legal move left, and the king is not in check. That is always a draw, however far ahead one side is.',
+  repetition: 'The same position came up for the third time. That is a draw.',
+  'fifty-moves': 'Fifty moves went by without a capture or a move of a pawn. That is a draw.',
+  insufficient: 'What is left on the board is not enough for a checkmate. That is a draw.',
+  timeout: 'The time ran out, but the other side has nothing left to give checkmate with.',
+};
+
 /** How the position on the board ends the game, if it does. */
 export function endOf(line: GameLine): GameEnd | null {
   const fen = lastFen(line);

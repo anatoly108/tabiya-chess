@@ -90,3 +90,29 @@ test('looks at a famous game through the eyes of others', async ({ page }) => {
   await expect(page.locator('.variation')).toHaveCount(0);
   await expect(page.locator('.verdict-card')).toContainText('5.Nxe5');
 });
+
+test('looking further never takes back how far it has looked, and every choice has a verdict', async ({ page }) => {
+  await page.goto('/learn/games/legal?ply=6');
+  await page.getByText('Choices', { exact: true }).click();
+  const foot = page.locator('.choices-foot');
+  const further = page.getByRole('button', { name: 'Look further' });
+  await expect(further).toBeEnabled({ timeout: 60_000 });
+  const seen = await page.evaluateHandle(() => {
+    const all = { ahead: [] as number[], bare: 0 };
+    const look = () => {
+      const ahead = Number(/(\d+) moves ahead/.exec(document.querySelector('.choices-foot')?.textContent ?? '')?.[1]);
+      if (ahead && ahead !== all.ahead.at(-1)) all.ahead.push(ahead);
+      all.bare = Math.max(all.bare, document.querySelectorAll('.options li:not(:has(.glyph[role=img]))').length);
+      requestAnimationFrame(look);
+    };
+    look();
+    return all;
+  });
+  await further.click();
+  await expect(foot).toContainText('Stockfish is looking further');
+  await expect(foot).toContainText('Stockfish looked', { timeout: 60_000 });
+  const { ahead, bare } = await seen.jsonValue();
+  expect(ahead.length).toBeGreaterThan(1);
+  expect(ahead).toEqual([...ahead].sort((a, b) => a - b));
+  expect(bare).toBe(0);
+});
