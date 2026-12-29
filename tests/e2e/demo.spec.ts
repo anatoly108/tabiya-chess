@@ -345,6 +345,9 @@ test('a review can be read on a small phone, and the page stays where it is', as
   await finger.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
   await expect.poll(at).toBeGreaterThan(from + 20);
   await expect(card).toContainText('8.Qe3');
+  // While the page is gliding, a tap only stops it.
+  let last = -1;
+  await expect.poll(async () => last === (last = await at()), { intervals: [200] }).toBe(true);
   const there = await bring(graph);
   await page.touchscreen.tap(there.x, there.y);
   await expect(card).not.toContainText('8.Qe3');

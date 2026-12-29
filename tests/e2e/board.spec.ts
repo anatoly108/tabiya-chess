@@ -45,6 +45,7 @@ test('tries moves for both sides, and keeps every line', async ({ page }) => {
   await clickMove(page, 'd2d4');
   await expect.poll(() => pieceOn(page, 'd4')).toBe('white pawn');
   await page.reload();
+  await expect.poll(() => pieceOn(page, 'd4')).toBe('white pawn');
   await page.keyboard.press('Home');
   await expect(before).toHaveCount(1);
   await before.filter({ hasText: '1.e4 e5 2.Nf3' }).click();
