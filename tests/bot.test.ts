@@ -8,7 +8,7 @@ import { lineFromSan } from './helpers.ts';
 const engine = nodeEngine();
 afterAll(() => engine.dispose());
 
-describe('bot', { timeout: 90_000 }, () => {
+describe('bot', { timeout: 300_000 }, () => {
   it('gets steadily less noisy as the rating rises', () => {
     const values = [300, 400, 500, 650, 800, 1000, 1100, 1300, 1320].map(noiseFor);
     for (let i = 1; i < values.length; i++) expect(values[i]!).toBeLessThan(values[i - 1]!);

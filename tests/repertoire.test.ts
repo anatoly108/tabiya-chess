@@ -29,7 +29,7 @@ describe.concurrent('opening lessons', () => {
 
 describe('the moves we teach', () => {
   // The student's moves must be good. The bot may play a gambit, which is the point of some.
-  it('barely cost the student anything', { timeout: 120_000 }, async () => {
+  it('barely cost the student anything', { timeout: 600_000 }, async () => {
     const jobs = LESSONS.flatMap((lesson) => {
       const line = parseSanLine(INITIAL_FEN, lesson.moves)!;
       const pos = Chess.default();

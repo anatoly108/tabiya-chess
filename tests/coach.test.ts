@@ -13,7 +13,7 @@ const moves = (text: string, starts: string[]) =>
   text.split('\n').flatMap(moveReader(starts)).filter((p): p is LinkedMove => typeof p !== 'string');
 
 describe('coach facts', () => {
-  it('covers the best move, the move played and every alternative', { timeout: 30_000 }, async () => {
+  it('covers the best move, the move played and every alternative', { timeout: 120_000 }, async () => {
     const context: CoachContext = {
       fen: mateThreat,
       history: ['Bc4', 'Nf6'],

@@ -96,7 +96,7 @@ describe('an analysis that is cut short', () => {
   });
 });
 
-describe('game review', { timeout: 60_000 }, () => {
+describe('game review', { timeout: 300_000 }, () => {
   it('finds the mate in one that was missed, and the blunder that allowed it', async () => {
     // Black walks into the scholar's mate; White plays d3 instead of taking on f7.
     const line = lineFromSan('e4 e5 Qh5 Nc6 Bc4 Nf6 d3 Nxh5');

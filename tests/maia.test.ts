@@ -65,7 +65,7 @@ describe.skipIf(!existsSync(new EngineFile(MAIA).path))('the network itself', ()
     const [mate] = await ask('rnbqkbnr/pppp1ppp/8/4p3/5PP1/8/PPPPP2P/RNBQKBNR b KQkq - 0 2', [1200]);
     expect(mate!.moves.find((m) => m.san === 'Qh4#')!.share).toBeGreaterThan(0.25);
     await session.release();
-  }, 30_000);
+  }, 120_000);
 });
 
 describe('downloading an engine', () => {

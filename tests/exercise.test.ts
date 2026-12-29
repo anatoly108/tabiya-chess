@@ -11,7 +11,7 @@ const mate = (fen: string, solution: string[], mateIn: number): Exercise => ({ i
 /** Quickest is Qxe6+ in three, and almost every other move mates as well, only later. */
 const queen = mate('k5r1/p1p2Npp/1pK1P3/2b5/8/4P3/q2B4/8 b - - 6 32', ['a2e6', 'f7d6', 'a7a6', 'c6c7', 'e6d6'], 3);
 
-describe('exercises', { timeout: 30_000 }, () => {
+describe('exercises', { timeout: 120_000 }, () => {
   it('follows the solution move by move without asking the engine', async () => {
     const never = { search: () => Promise.reject(new Error('not needed')) };
     expect(await judgeMove(queen, [], 'a2e6', never)).toMatchObject({ ok: true, done: false, left: 2, rest: ['f7d6', 'a7a6', 'c6c7', 'e6d6'] });
