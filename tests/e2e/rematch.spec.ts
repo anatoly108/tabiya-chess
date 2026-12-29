@@ -2,7 +2,7 @@ import { existsSync } from 'node:fs';
 import { EngineFile } from '../../server/engines.ts';
 import { MAIA } from '../../shared/maia.ts';
 import { expect, test, type Page } from './app.ts';
-import { chessComGame, clickMove, expectMoves, moves, pieceOn } from './board.ts';
+import { chessComGame, clickMove, expectMoves, expectReadable, moves, pieceOn } from './board.ts';
 
 test.skip(!existsSync(new EngineFile(MAIA).path), 'Maia has not been downloaded on this computer.');
 
@@ -52,11 +52,23 @@ test('studies someone from chess.com and plays as they do', async ({ page }) => 
 
   // A move from their games shows on the board while it is pointed at.
   await expect(page.getByText('Early queen')).toBeVisible();
-  await page.getByRole('button', { name: 'Qa5+' }).first().hover();
+  await page.locator('.traits').getByRole('button', { name: 'Qa5+' }).first().hover();
   await expect.poll(() => pieceOn(page, 'a5')).toBe('black queen');
+  await expect(page.locator('.preview-line [aria-current]')).toHaveText('Qa5+');
+  await page.getByRole('heading', { name: 'Caro_Fan' }).hover();
+
+  // On a phone the opening that was tapped goes with the board, and the way into the game stays in sight.
+  const start = page.getByRole('button', { name: 'Start the rematch' });
+  await page.setViewportSize({ width: 750, height: 340 });
+  await expectReadable(start);
+  await page.setViewportSize({ width: 390, height: 664 });
+  await expectReadable(start);
+  await page.locator('.rival-openings button').first().click();
+  await expectReadable(page.locator('.preview .board'));
+  await page.setViewportSize({ width: 1280, height: 800 });
 
   await page.getByRole('radio', { name: 'White' }).check({ force: true });
-  await page.getByRole('button', { name: 'Start the rematch' }).click();
+  await start.click();
   await expect(page.locator('.player').first()).toContainText('Caro_Fan');
   await clickMove(page, 'e2e4');
   await expectMoves(page, ['e4', 'c6']);

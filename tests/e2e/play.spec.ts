@@ -413,11 +413,13 @@ test.describe('on a phone', () => {
     await expectReadable(page.locator('.board'));
 
     await page.getByRole('tab', { name: 'Original' }).click();
-    const from = await squareAt(page, 'g1');
-    const to = await squareAt(page, 'f3');
-    await page.touchscreen.tap(from.x, from.y);
-    await page.touchscreen.tap(to.x, to.y);
-    await expect.poll(async () => (await moves(page))[0]).toBe('Nf3');
+    // The page may still be on its way back up to the board.
+    await expect(async () => {
+      const [from, to] = [await squareAt(page, 'g1'), await squareAt(page, 'f3')];
+      await page.touchscreen.tap(from.x, from.y);
+      await page.touchscreen.tap(to.x, to.y);
+      await expect.poll(async () => (await moves(page))[0], { timeout: 1500 }).toBe('Nf3');
+    }).toPass();
 
     // Near the end almost everything has been taken, and still nothing is pushed out.
     await openPosition(page, '6k1/5ppp/8/8/8/8/5PPP/R5K1 w - - 0 1', { clock: { initial: 600, increment: 5 } });

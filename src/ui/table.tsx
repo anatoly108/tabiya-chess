@@ -120,9 +120,18 @@ export function MoveList({
     if (!box) return;
     const element = box.querySelector('[aria-current]');
     if (!element) return void (box.scrollTop = 0);
-    const top = element.getBoundingClientRect().top - box.getBoundingClientRect().top + box.scrollTop;
-    if (top < box.scrollTop + 24 || top > box.scrollTop + box.clientHeight - 60)
-      box.scrollTo({ top: top - box.clientHeight / 2, behavior: 'smooth' });
+    let height = 0;
+    const show = (behavior: ScrollBehavior) => {
+      height = box.clientHeight;
+      const top = element.getBoundingClientRect().top - box.getBoundingClientRect().top + box.scrollTop;
+      if (top < box.scrollTop + 24 || top > box.scrollTop + box.clientHeight - 60)
+        box.scrollTo({ top: top - (height - element.clientHeight) / 2, behavior });
+    };
+    show('smooth');
+    // What comes up above the list can leave it with less room.
+    const observer = new ResizeObserver(() => box.clientHeight !== height && show('instant'));
+    observer.observe(box);
+    return () => observer.disconnect();
   }, [current, line]);
 
   const words = useMemo(() => line.plies.map(({ uci }, ply) => inWords(fenAt(line, ply), uci)), [line]);

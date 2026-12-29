@@ -1,7 +1,7 @@
 import { ChevronLeft, ChevronRight, Pause, Play, RotateCcw } from 'lucide-react';
 import { useEffect, useRef, useState, type ComponentProps, type FocusEvent, type PointerEvent, type ReactNode } from 'react';
 import type { Color } from '../chess/core.ts';
-import { fenAt, moveNumber, sideAt, type GameLine } from '../chess/game.ts';
+import { extend, fenAt, moveLabel, moveNumber, newLine, sideAt, type GameLine } from '../chess/game.ts';
 import { Board } from './Board.tsx';
 import { usePointed } from './MoveName.tsx';
 
@@ -70,19 +70,22 @@ export function LineBoard({
   children?: ReactNode;
 }) {
   const pointed = usePointed((s) => s.move);
+  /** How many moves of the line lead to what is on the board. */
+  const now = pointed ? line.plies.findIndex(({ fen }) => fen === pointed.after) + 1 : ply;
+  /** A move from somewhere else. It takes the place of the line for as long as it is pointed at. */
+  const apart = pointed && !now ? extend(newLine(pointed.before), [pointed.uci]) : null;
   const moves = useRef<HTMLParagraphElement>(null);
   const last = line.plies.length;
   // There is not always room for all of the moves. The one on the board stays in sight, and no line of them is cut in two.
   useEffect(() => {
     const row = moves.current!;
-    const now = row.querySelector<HTMLElement>('[aria-current]');
-    const [box, at] = [row, now].map((part) => part?.getBoundingClientRect());
+    const [box, at] = [row, row.querySelector('[aria-current]')].map((part) => part?.getBoundingClientRect());
     row.scrollTo({
       left: box && at ? row.scrollLeft + at.left + at.width / 2 - box.left - box.width / 2 : 0,
       top: box && at ? row.scrollTop + at.top - box.top : 0,
       behavior: 'smooth',
     });
-  }, [line, ply]);
+  }, [line, now]);
   return (
     <div className="preview">
       <Board
@@ -94,9 +97,9 @@ export function LineBoard({
       />
       {title !== undefined && <p className="preview-title">{title}</p>}
       <p className="preview-line" ref={moves}>
-        {last
-          ? line.plies.map(({ san }, i) => (
-              <button key={i} className={i < ply ? 'done' : ''} aria-current={i === ply - 1 ? 'step' : undefined} onClick={() => go(i + 1)}>
+        {apart ? <span className="done">{moveLabel(apart, 0)}{apart.plies[0]!.san}</span>
+          : last ? line.plies.map(({ san }, i) => (
+              <button key={i} className={i < now ? 'done' : ''} aria-current={i === now - 1 ? 'step' : undefined} onClick={() => go(i + 1)}>
                 {sideAt(line, i) === 'white' && <i>{moveNumber(line, i)}.</i>}
                 {san}
               </button>

@@ -51,6 +51,11 @@ export function BoardPage() {
     navigate('/board', { replace: true });
   }, [address]);
   const orientation: Color = flipped ? 'black' : 'white';
+  /** Each of the two begins at its top, wherever the button was on a phone. */
+  const setUp = (fen: string | null) => {
+    setSetting(fen);
+    scrollTo(0, 0);
+  };
 
   if (setting !== null)
     return (
@@ -58,17 +63,17 @@ export function BoardPage() {
         key={setting}
         fen={setting}
         orientation={orientation}
-        onCancel={() => setSetting(null)}
+        onCancel={() => setUp(null)}
         onDone={(fen) => {
           const { board } = useFree.getState();
           // The same position again keeps what was tried from it.
           if (fen === board.line.startFen) put({ ...board, ply: 0 });
           else open(freeBoard(fen));
-          setSetting(null);
+          setUp(null);
         }}
       />
     );
-  return <Free orientation={orientation} onTurn={() => setFlipped(!flipped)} onSetUp={setSetting} />;
+  return <Free orientation={orientation} onTurn={() => setFlipped(!flipped)} onSetUp={setUp} />;
 }
 
 function Free({ orientation, onTurn, onSetUp }: { orientation: Color; onTurn: () => void; onSetUp: (fen: string) => void }) {

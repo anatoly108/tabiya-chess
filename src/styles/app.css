@@ -158,6 +158,8 @@ input[type='range']::-moz-range-thumb { width: 0.9rem; height: 0.9rem; border-ra
 .dialog h2 { font-size: 1.2rem; }
 .dialog p { color: var(--muted); }
 .dialog .row { margin-top: 0.5rem; }
+/* On a phone it would have the colour of the window itself. */
+.dialog .choice { background: var(--raised); }
 .dialog[open] { animation: rise 0.18s ease-out; }
 /* A finger next to it would move the page behind it. */
 @media (hover: none) { :root:has(.dialog[open]) { overflow: hidden; } }
@@ -211,7 +213,7 @@ input[type='range']::-moz-range-thumb { width: 0.9rem; height: 0.9rem; border-ra
 .taken .piece-icon { width: 1.35rem; height: 1.35rem; max-width: none; }
 .taken span:last-of-type { flex: none; width: 1.35rem; max-width: none; }
 .taken b { margin-left: 0.3rem; }
-:root:not([data-theme='light']) .taken .piece-icon { filter: drop-shadow(0 0 0.6px #fff) drop-shadow(0 0 0.6px #fff); }
+:root:not([data-theme='light']) :is(.taken, .tray) .piece-icon { filter: drop-shadow(0 0 0.6px #fff) drop-shadow(0 0 0.6px #fff); }
 .clock { font-size: 1.3rem; font-weight: 660; font-stretch: 108%; padding: 0.2rem 0.7rem; border-radius: 0.5rem; background: var(--panel); color: var(--muted); }
 .clock.running { background: var(--wood); color: var(--on-wood); }
 .clock.low.running { background: #b93a2a; color: #fff; }
@@ -267,7 +269,7 @@ input[type='range']::-moz-range-thumb { width: 0.9rem; height: 0.9rem; border-ra
 
 .look-row { display: grid; grid-template-columns: 3.1rem repeat(3, 1fr); gap: 0.35rem; align-items: center; font-size: 0.8125rem; }
 .look-row > span { color: var(--muted); }
-.look-row button { padding: 0.35rem 0.4rem; border-radius: 0.4rem; background: var(--panel); text-align: center; }
+.look-row button { padding: 0.35rem 0.15rem; border-radius: 0.4rem; background: var(--panel); text-align: center; }
 .look-row button b { font-weight: 700; }
 .look-row button:hover:not(:disabled), .look-row button.on { box-shadow: inset 0 0 0 1px var(--wood); }
 .look-row button:disabled { opacity: 0.45; }
@@ -453,7 +455,7 @@ input[type='range']::-moz-range-thumb { width: 0.9rem; height: 0.9rem; border-ra
 .game-tabs { position: relative; display: flex; gap: 0.2rem; padding: 0.6rem 0.75rem 0; overflow-x: auto; scrollbar-width: none; flex: none; }
 .game-tabs button { display: flex; align-items: center; gap: 0.35rem; padding: 0.45rem 0.75rem; border-radius: 0.5rem; color: var(--muted); font-weight: 600; font-size: 0.8438rem; white-space: nowrap; }
 .game-tabs button:hover { color: var(--ink); background: var(--wood-wash); }
-.game-tabs [aria-selected='true'] { background: var(--wood); color: var(--on-wood); }
+.game-tabs button[aria-selected='true'] { background: var(--wood); color: var(--on-wood); }
 .game-tabs .add { padding-inline: 0.55rem; position: sticky; right: 0; background: var(--panel); color: var(--ink); }
 .game-tabs .add:hover { background: var(--raised); }
 .parallel-bar { display: grid; gap: 0.6rem; margin: 0.6rem 1.15rem 0; padding: 0.8rem 0.9rem; border-radius: var(--radius); border: 1.5px dashed var(--line); font-size: 0.875rem; }
@@ -549,12 +551,16 @@ input[type='range']::-moz-range-thumb { width: 0.9rem; height: 0.9rem; border-ra
   .review .panel-scroll > .coach > .coach-input { position: static; }
   .review .panel-scroll > .coach > .coach-thread > :last-child { scroll-margin-bottom: 6.5rem; }
   /* One pixel lower, as its height is seldom a whole number of them, and the words would show below it. */
-  .review .panel-foot { position: sticky; bottom: -1px; z-index: 10; grid-template-columns: 5fr 3fr; align-items: center; padding-block: 0.5rem calc(0.5rem + 1px); background: var(--panel); }
+  .review .panel-foot { position: sticky; bottom: -1px; z-index: 10; background: var(--panel); }
+}
+/* Its buttons stand in one row, unless there is room to give away. */
+@media (min-width: 40.01rem) and (max-height: 60rem) {
+  .review .panel-foot { grid-template-columns: 5fr 3fr; align-items: center; padding-block: 0.5rem calc(0.5rem + 1px); }
   .review .tool-row button { display: grid; gap: 0.1rem; padding-block: 0.2rem; }
 }
 .review-head { display: flex; align-items: center; gap: 0.25rem; padding: 0.75rem 0.65rem 0.6rem; }
 .review-head > div { flex: 1; min-width: 0; display: grid; }
-.review-head h1 { font-size: 1rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.review-head h1 { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; overflow-wrap: anywhere; font-size: 1rem; line-height: 1.25; }
 .review-head small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .opening-name { display: flex; align-items: center; gap: 0.7rem; margin: 0 1.15rem 0.7rem; padding: 0.5rem 0.75rem; border-radius: 0.6rem; background: var(--raised); flex: none; }
 .opening-name:hover { box-shadow: inset 0 0 0 1px var(--wood); }
@@ -907,7 +913,7 @@ a.deck:hover { box-shadow: inset 0 0 0 1px var(--wood); }
 .lines-of h3 { font-size: 1rem; }
 .lines-of h3 .disc { vertical-align: -0.08em; margin-right: 0.35rem; }
 .line-tile { position: relative; display: grid; grid-template-columns: minmax(0, 1fr); }
-.line-tile > .icon-button { position: absolute; top: 1.15rem; right: 1.15rem; background: var(--panel); opacity: 0; transition: opacity 0.15s; }
+.line-tile > .icon-button { position: absolute; bottom: 0.5rem; right: 0.4rem; opacity: 0; transition: opacity 0.15s; }
 .line-tile:hover > .icon-button, .line-tile > .icon-button:focus-visible { opacity: 1; }
 @media (hover: none) { .line-tile > .icon-button { opacity: 1; } }
 .tile small.line-known { display: flex; align-items: center; gap: 0.5rem; min-height: 0; color: var(--muted); }
@@ -940,7 +946,6 @@ a.deck:hover { box-shadow: inset 0 0 0 1px var(--wood); }
 .lines-done .learned > li > small { display: flex; align-items: center; gap: 0.35rem; }
 .lines-done .learned svg { width: 1.1rem; height: 1.1rem; }
 .kept svg { color: var(--good); }
-.slipped svg { color: var(--bad); }
 
 /* ---- On the user's own phone ------------------------------------------------------------------------------------ */
 /* A page fills the whole screen there: not under the clock, and beside the camera when the phone lies on its side. */
@@ -1006,8 +1011,7 @@ a.deck:hover { box-shadow: inset 0 0 0 1px var(--wood); }
 .demo-chip:hover { background: var(--wood-wash); }
 .analysis-chip + .demo-chip { margin-top: 0.5rem; }
 .dialog:has(> div > .doors) { width: min(44rem, calc(100vw - 2rem)); }
-.doors { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 18rem), 1fr)); gap: 0.5rem; }
-.doors .choice { background: var(--raised); }
+.doors { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 17rem), 1fr)); gap: 0.5rem; }
 .doors small { color: var(--muted); }
 .dialog .doors + .row { align-items: center; }
 .asked-before { display: grid; gap: 0.45rem; padding: 0; list-style: none; }
@@ -1033,6 +1037,8 @@ a.deck:hover { box-shadow: inset 0 0 0 1px var(--wood); }
   .mate-limit .segmented label { min-width: 0; padding-inline: 0.65rem; }
   .toasts { bottom: calc(var(--bar) + 0.9rem); }
   .game-row > a:first-child { grid-template-columns: 2.9rem minmax(0, 1fr); gap: 0.35rem 0.75rem; }
+  .game-names small, .saved-game strong { white-space: normal; }
+  .saved-game strong { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
   .game-counts { grid-column: 2; }
   .accuracy { min-width: 0; }
 }
@@ -1052,13 +1058,39 @@ a.deck:hover { box-shadow: inset 0 0 0 1px var(--wood); }
   .browse h1 { font-size: 1.1rem; }
   .browse .panel-foot { order: 1; position: static; z-index: auto; border: 0; background: none; padding-block: 0.6rem 0; }
   .browse .panel-scroll { order: 2; }
+  /* The clock keeps its place. What else is said beside a name is there as a whole or not at all, and the pieces lie as close as they have to. */
+  .player-name { flex: 0 10 auto; flex-wrap: wrap; align-content: start; height: 1.5em; line-height: 1.5; overflow: hidden; }
+  .player-name small { order: 1; }
+  .player .in-full { display: none; }
+  .taken { flex: 1 1 min-content; min-width: 0; overflow: hidden; }
+  .taken span { flex-basis: 0.2rem; width: 0.2rem; min-width: 0; }
+  .clock { flex: none; font-size: 1.15rem; padding-block: 0.1rem; }
+  /* What there is to press stays in sight, however much there is to read above it. Of a rematch that is only its button. */
+  .rival-start { display: contents; }
+  .rival-start > * { margin: 0 1.15rem 0.6rem; }
+  .rival-start > .big { width: auto; }
+  .rival-start > .big:not(:disabled) { position: sticky; bottom: calc(var(--under) + 0.6rem); z-index: 5; box-shadow: 0 0 0 0.6rem var(--back); }
+  .card.good { --face: var(--good-wash); }
+  .card.bad { --face: var(--bad-wash); }
+  :is(.exercise, .lesson) > .row:last-child {
+    position: sticky; bottom: var(--under); z-index: 5; margin: -0.3rem -1rem -0.9rem; padding: 0.6rem 1rem 0.9rem;
+    border-radius: 0 0 var(--radius) var(--radius); background: linear-gradient(var(--face) 0 0), var(--back);
+  }
+  :is(.exercise, .lesson) > .row:last-child:empty { display: none; }
+  .panel:has(.exercise) > .panel-foot { position: static; }
+  /* The pieces to put on the board come before what is said about them. */
+  .set-up > .tray { order: -2; }
+  .set-up > p { order: -1; }
+  /* All of the doors can be seen at once. */
+  .doors small { display: none; }
+  .doors .choice { align-items: center; padding-block: 0.7rem; }
   /* With more than two buttons under a task the words have to do, so that they fit in one row. */
   :is(.exercise, .lesson) > .row:last-child:has(> :nth-child(3)) svg { display: none; }
 }
 
 /* ---- Phones ------------------------------------------------------------------------------------------------------ */
-@media (max-width: 40rem) {
-  .stage { display: block; height: auto; padding: 0; }
+@media (max-width: 39.99rem), (max-width: 40rem) and (min-height: 30.01rem) {
+  .stage { --under: var(--bar); --back: var(--bg); --face: var(--panel); display: block; height: auto; padding: 0; }
   .table { container-type: inline-size; padding: 0; }
   /* As wide as the screen, unless that would leave no room for the words. */
   .table-in, .table-in.alone { --side: round(down, min(100cqw, 54svh), 8px); gap: 0; }
@@ -1088,7 +1120,6 @@ a.deck:hover { box-shadow: inset 0 0 0 1px var(--wood); }
   /* The keyboard takes half of the screen. What is left is for what was found. */
   .searching .table { display: none; }
   .player { padding: 0 0.75rem; height: var(--strip); min-height: 0; }
-  .clock { font-size: 1.15rem; padding-block: 0.1rem; }
   /* The copy cannot peek out from behind a board that fills the screen. */
   .parallel .board::before { display: none; }
   .table-in.parallel { border-block: 3px dashed var(--muted); }
@@ -1103,6 +1134,13 @@ a.deck:hover { box-shadow: inset 0 0 0 1px var(--wood); }
   .tools:has(> .tool-row > :nth-child(3)) .steps { grid-template-columns: 1fr 1fr; }
   .tools:has(> .tool-row > :nth-child(3)) .steps > :is(:first-child, :last-child) { display: none; }
   .tools .tool-row { grid-auto-columns: auto; }
+  /* Both rows of pieces have to fit between the board and the button. */
+  .panel:has(> .set-up) > .panel-head { padding-block: 0.4rem 0; }
+  .set-up { padding-top: 0.5rem; }
+  .tray { grid-template-columns: repeat(7, minmax(0, 1fr)); grid-auto-flow: dense; gap: 0.3rem; }
+  .tray > div { display: contents; }
+  .tray button { min-height: 2.75rem; }
+  .tray > :first-child > button { grid-column: 1; flex-direction: column; gap: 0.1rem; font-size: 0.6563rem; }
   .tool-view, .told, .panel > .card { order: -2; }
   /* In a game what needs an answer comes first, then what can be asked for, and under that the answer to it. */
   .at-play :is(.cards, .tools) { display: contents; }
@@ -1124,20 +1162,6 @@ a.deck:hover { box-shadow: inset 0 0 0 1px var(--wood); }
   .steps button { height: 2rem; }
   .panel-foot:not(.tools) { position: sticky; bottom: calc(var(--bar) - 0.4rem); background: var(--bg); z-index: 5; padding-bottom: 1rem; }
   .panel-foot.tools, .panel:has(.exercise) > .panel-foot { position: static; border: 0; background: none; }
-  /* Of a rematch only its button stays in sight. */
-  .rival-start { display: contents; }
-  .rival-start > * { margin: 0 1.15rem 0.6rem; }
-  .rival-start > .big { width: auto; }
-  .rival-start > .big:not(:disabled) { position: sticky; bottom: calc(var(--bar) + 0.6rem); z-index: 5; box-shadow: 0 0 0 0.6rem var(--bg); }
-  /* The way on stays in sight as well, however much there is to read above it. */
-  .card { --face: var(--panel); }
-  .card.good { --face: var(--good-wash); }
-  .card.bad { --face: var(--bad-wash); }
-  :is(.exercise, .lesson) > .row:last-child {
-    position: sticky; bottom: var(--bar); z-index: 5; margin: -0.3rem -1rem -0.9rem; padding: 0.6rem 1rem 0.9rem;
-    border-radius: 0 0 var(--radius) var(--radius); background: linear-gradient(var(--face) 0 0), var(--bg);
-  }
-  :is(.exercise, .lesson) > .row:last-child:empty { display: none; }
   :is(.exercise, .lesson) > .row:last-child .button { padding-inline: 0.7rem; }
   .moves { max-height: 14rem; }
   .segmented { background: var(--panel); }
@@ -1163,10 +1187,12 @@ a.deck:hover { box-shadow: inset 0 0 0 1px var(--wood); }
   .app { display: grid; grid-template-columns: 4.25rem minmax(0, 1fr); }
   .rail { position: sticky; inset: 0 auto auto; height: calc(100dvh - var(--bar)); flex-direction: column; gap: 0; padding: 0.4rem 0.25rem; overflow-y: auto; scrollbar-width: none; border: 0; background: none; }
   .rail-link { align-content: center; padding: 0.2rem 0; font-size: 0.6875rem; }
-  .stage { grid-template-columns: minmax(0, 1fr) 18.5rem; padding: 0.5rem 0.75rem 0.5rem 0.25rem; }
+  .stage { --under: 0rem; --back: var(--panel); --face: var(--raised); grid-template-columns: minmax(0, 1fr) 18.5rem; padding: 0.5rem 0.75rem 0.5rem 0.25rem; }
   .table-in { --side: round(down, min(100cqw, 100cqh - 4.75rem), 8px); gap: 0.25rem; }
   .table-in.with-bar { --side: round(down, min(100cqw - 1.6rem, 100cqh - 4.75rem), 8px); }
-  .player { min-height: 2rem; }
+  .player { gap: 0.45rem; min-height: 2rem; }
+  .player .clock { font-size: 1rem; padding-inline: 0.5rem; }
+  .taken span.first:not(:first-child) { margin-left: 0.15rem; }
   /* The panel is too low for parts that scroll on their own. It does so as a whole, and its buttons stay in view. */
   .panel { overflow-y: auto; scrollbar-width: none; scroll-padding-bottom: 6rem; }
   .look > .look-text { order: -1; min-height: 0; }
@@ -1179,6 +1205,11 @@ a.deck:hover { box-shadow: inset 0 0 0 1px var(--wood); }
   :is(.exercise, .lesson) > .row:last-child .button { padding-inline: 0.5rem; }
   :is(.exercise, .lesson) > .row:last-child:has(> :nth-child(2)) svg { display: none; }
   .moves, .review .moves { flex-basis: auto; max-height: 11rem; }
+  /* In a game the moves take what is left, so that the last ones stand above the buttons and not behind them. */
+  .at-play .cards { flex-grow: 0; }
+  .at-play .moves { flex: 1 1 3.4rem; min-height: 3.4rem; max-height: none; }
+  .at-play .game-bar { padding-top: 0.5rem; }
+  .at-play .opening-now { padding-block: 0.7rem 0.4rem; }
   .told { min-height: 0; }
   .panel-foot { position: sticky; bottom: -1px; z-index: 10; padding-block: 0.5rem calc(0.5rem + 1px); background: var(--panel); }
   .tools { gap: 0.35rem; }
@@ -1211,6 +1242,7 @@ a.deck:hover { box-shadow: inset 0 0 0 1px var(--wood); }
 @media (hover: none) and (max-height: 30rem) {
   .button { min-height: 2.5rem; }
   .steps button { height: 2.4rem; }
+  .tool-row button { min-height: 2.4rem; }
 }
 
 /* Five tabs in the narrowest panel. */

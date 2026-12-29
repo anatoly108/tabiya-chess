@@ -1,5 +1,6 @@
 // What the demo says where the app does more.
 import { ExternalLink } from 'lucide-react';
+import { useRoute } from '../state/router.ts';
 import { Link } from '../ui/bits.tsx';
 import { TOUCH } from '../ui/touch.ts';
 import { answers, model, type Recorded } from './coach.ts';
@@ -10,15 +11,21 @@ export const GetTheApp = ({ primary = false }: { primary?: boolean }) => (
 );
 
 /** In place of the field for a name on chess.com, which does not answer the pages of other websites. */
-export const OwnGames = () => (
-  <div className="chesscom">
-    <div>
-      <strong>Your own games</strong>
-      <small>The app brings in everything you play on chess.com by itself. A website is not allowed to, so here you add a game by hand: copy its PGN and paste it {TOUCH ? 'with “Add a game” on the page with all games' : 'anywhere'}.</small>
+export function OwnGames() {
+  const { page } = useRoute();
+  return (
+    <div className="chesscom">
+      <div>
+        <strong>Your own games</strong>
+        <small>
+          The app brings in everything you play on chess.com by itself. A website is not allowed to, so here you add a game by hand: copy its PGN and paste it{' '}
+          {!TOUCH ? 'anywhere' : page === 'games' ? 'with “Add a game” above' : 'with “Add a game” on the page with all games'}.
+        </small>
+      </div>
+      <GetTheApp />
     </div>
-    <GetTheApp />
-  </div>
-);
+  );
+}
 
 export const TheCoach = () => (
   <>

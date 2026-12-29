@@ -4,7 +4,7 @@ import { create } from 'zustand';
 import { addressOf } from '../base.ts';
 import { navigate } from '../state/router.ts';
 import { letGo } from './letGo.ts';
-import { TOUCH } from './touch.ts';
+import { TOUCH, byFinger, showInPanel } from './touch.ts';
 
 /** The keys that paste, as they are called on this computer. */
 export const PASTE = /Mac|iP/.test(navigator.platform) ? 'Cmd+V' : 'Ctrl+V';
@@ -68,6 +68,8 @@ export function Segmented<T extends string>({
     onChange(next);
     requestAnimationFrame(() => top() > before && scrollBy(0, top() - before));
   };
+  /** On a phone on its side what was asked for may be below the edge, also when it was there already. */
+  const show = () => requestAnimationFrame(() => byFinger() && bar.current?.parentElement?.matches('.panel') && showInPanel(bar.current, true));
   return (
     <div className="segmented" role="radiogroup" aria-label={label} ref={bar}>
       {options.map((option) => (
@@ -77,7 +79,7 @@ export function Segmented<T extends string>({
             name={name}
             checked={option.value === value}
             onChange={() => choose(option.value)}
-            onClick={letGo}
+            onClick={(event) => { letGo(event); show(); }}
           />
           {option.label}
         </label>

@@ -18,6 +18,7 @@ import { Link, Segmented, dayOf, dayWithin } from '../ui/bits.tsx';
 import { LinePreview } from '../ui/LinePreview.tsx';
 import { MoveName } from '../ui/MoveName.tsx';
 import { play } from '../ui/sound.ts';
+import { showBoard } from '../ui/touch.ts';
 import { MaiaProgress, useMaiaFor } from './MaiaProgress.tsx';
 import { GENERAL_TIPS, findings } from './report.ts';
 import { opponentsIn, ratingIn, type Opponent } from './met.ts';
@@ -163,8 +164,11 @@ function Report({
   const book = useBook();
   const mine = ratingIn(useLibrary((s) => s.games));
   const last = met?.games[0];
-  // Colours swap in a rematch.
-  const [color, setColor] = useState<Color | 'random'>(last?.side ? opposite(last.side) : 'white');
+  // Colours swap in a rematch, unless they are known from the other side only.
+  const [color, setColor] = useState<Color | 'random'>(() => {
+    const swapped = last?.side ? opposite(last.side) : 'white';
+    return study.lines[opposite(swapped)].length || !study.lines[swapped].length ? swapped : opposite(swapped);
+  });
   const theirs = study.rating ?? mine ?? 600;
   const apart = mine !== null && Math.abs(theirs - mine) > 120;
   const [even, setEven] = useState(apart && theirs - mine > 700);
@@ -255,7 +259,7 @@ function Report({
                       end={<><b>{opening.games}×</b><small>scored {Math.round((opening.score / opening.games) * 100)}%</small></>}
                       on={featured === opening}
                       onLook={look}
-                      onChoose={look}
+                      onChoose={() => { look(); showBoard(); }}
                     />
                   );
                 })}

@@ -21,7 +21,8 @@ test('goes through a famous game, by itself and by hand', async ({ page }) => {
 
   await card(page).getByRole('button', { name: 'Watch' }).click();
   await expect.poll(() => pieceOn(page, 'e4')).toBe('white pawn');
-  await expect.poll(() => pieceOn(page, 'f3')).toBe('white knight');
+  // Every move stays for as long as it takes to read what is said about it.
+  await expect.poll(() => pieceOn(page, 'f3'), { timeout: 20_000 }).toBe('white knight');
   await page.keyboard.press('Space');
   await expect(page.getByRole('button', { name: 'Watch' })).toBeVisible();
 

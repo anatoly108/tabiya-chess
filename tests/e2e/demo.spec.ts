@@ -1,6 +1,6 @@
 import { readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
-import { expect, test as base, type Locator, type Page } from '@playwright/test';
+import { expect, test as base, type Browser, type Locator, type Page } from '@playwright/test';
 import { clickMove, expectReadable, moves, pieceOn } from './board.ts';
 import { servePages } from './pages.ts';
 
@@ -35,6 +35,13 @@ const test = base.extend<{ quiet: void }, { site: string }>({
 const welcome = (page: Page) => page.getByRole('dialog', { name: 'Learn chess from your own games' });
 /** Somebody who has been here before. */
 const known = (page: Page) => page.addInitScript(() => localStorage.setItem('tabiya-demo-seen', '1'));
+/** A phone in the hands of somebody who has been here before. */
+async function phone(browser: Browser, site: string, width: number, height: number) {
+  const context = await browser.newContext({ viewport: { width, height }, hasTouch: true, isMobile: true, baseURL: site });
+  const page = await context.newPage();
+  await known(page);
+  return page;
+}
 const forget = async (page: Page) => {
   await page.getByRole('button', { name: 'Demo', exact: true }).click();
   await welcome(page).getByRole('button', { name: 'Forget what I did here' }).click();
@@ -127,8 +134,10 @@ test('two tabs do not undo what happened in the other one', async ({ page, conte
 test('a game whose clock is running is forgotten as well', async ({ page }) => {
   await known(page);
   await page.goto('./');
+  await page.getByText('10 + 5', { exact: true }).click();
   await page.getByRole('button', { name: 'Start game' }).click();
   await clickMove(page, 'e2e4');
+  await expect(page.locator('.clock.running')).toBeVisible();
   await expect.poll(async () => (await moves(page)).length, { timeout: 30_000 }).toBe(2);
   await forget(page);
   const fresh = page.getByRole('heading', { name: 'New game' });
@@ -154,6 +163,30 @@ test('says so where there is nothing, and offers the coach only where it has an 
   await page.goto('./review/game-08?ply=45');
   await expect(page.locator('.verdict-card')).toBeVisible();
   await expect(why).toHaveCount(0);
+});
+
+test('as many moves can be found in a famous game as its best result says', async ({ page }) => {
+  await known(page);
+  for (const [name, found, all, hero] of [['The Opera Game', 9, 11, 'Morphy'], ['Légal’s mate', 3, 4, 'Légal']] as const) {
+    await page.goto('./learn/games');
+    const tile = page.locator('.tile', { hasText: name });
+    await expect(tile).toContainText(`${found} of ${all} moves found`);
+    await tile.click();
+    await page.getByRole('button', { name: `Find ${hero}’s moves` }).click();
+    await expect(page.locator('.session-dots')).toHaveAttribute('aria-label', `Move 1 of ${all}`);
+  }
+});
+
+test('a move out of a report is named under the board', async ({ page }) => {
+  await known(page);
+  await page.goto('./rivals/Theo%20B.');
+  const line = page.locator('.preview-line');
+  await expect(line).toContainText('1.');
+  const opening = await line.innerText();
+  await page.locator('.traits .move-link').first().hover();
+  await expect(line).toHaveText(/^\d+\.(\.\.)?[A-Za-z0-9+#=-]+$/);
+  await page.getByRole('heading', { name: 'Theo B.' }).hover();
+  await expect.poll(() => line.innerText()).toBe(opening);
 });
 
 test('Stockfish answers without a server', async ({ page }) => {
@@ -185,9 +218,7 @@ test('a game can be pasted, and is analysed right there', async ({ page }) => {
 });
 
 test('it fits a phone', async ({ browser, site }) => {
-  const context = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true, baseURL: site });
-  const page = await context.newPage();
-  await known(page);
+  const page = await phone(browser, site, 390, 844);
   for (const path of ['', 'practice', 'learn', 'learn/openings', 'board', 'games', 'settings', 'you', 'rivals', 'review/game-03?ply=15', 'practice/today']) {
     await page.goto(site + path);
     await expect(page.getByRole('button', { name: 'Demo', exact: true })).toBeVisible();
@@ -204,13 +235,94 @@ test('it fits a phone', async ({ browser, site }) => {
     const buttons = card.locator('> .row button');
     expect(new Set(await buttons.evaluateAll((all) => all.map((one) => one.getBoundingClientRect().top))).size, path).toBe(1);
   }
-  await context.close();
+  // Every way in can be seen at once, and so can the pieces for a position.
+  await page.getByRole('button', { name: 'Demo', exact: true }).tap();
+  for (const door of await welcome(page).locator('.choice').all()) await expectReadable(door);
+  await page.goto(site + 'board');
+  await page.getByRole('button', { name: 'Set up', exact: true }).tap();
+  for (const name of ['Move', 'Remove', 'white king', 'black pawn']) await expectReadable(page.getByRole('radio', { name, exact: true }));
+  // A game that goes on by itself can be stopped, and followed on the board.
+  await page.goto(site + 'learn/games/opera');
+  await page.locator('.told').getByRole('button', { name: 'Watch' }).tap();
+  await expectReadable(page.getByRole('button', { name: 'Pause' }));
+  await expectReadable(page.locator('.table .board'));
+  await page.context().close();
+});
+
+test('a phone on its side keeps in sight what there is to press and to read', async ({ browser, site }) => {
+  const page = await phone(browser, site, 750, 340);
+  // The last move stands above the buttons, and those are large enough for a finger.
+  await page.goto(site);
+  await page.locator('.saved-games button').first().tap();
+  await expectReadable(page.locator('.moves [aria-current]'));
+  for (const button of await page.locator('.tool-row button').all()) {
+    await expectReadable(button);
+    expect((await button.boundingBox())!.height).toBeGreaterThan(38);
+  }
+
+  // Beside everything that was taken there is still the whole clock.
+  await page.goto(site + 'review/game-08?ply=60');
+  await expect(page.locator('.player .clock')).toHaveCount(2);
+  for (const strip of await page.locator('.player').all()) {
+    const [whole, taken, clock] = await Promise.all([strip, strip.locator('.taken'), strip.locator('.clock')].map(async (part) => (await part.boundingBox())!));
+    expect(clock!.x + clock!.width).toBeLessThanOrEqual(whole!.x + whole!.width + 1);
+    expect(taken!.x + taken!.width).toBeLessThanOrEqual(clock!.x);
+    await expectReadable(strip.locator('.clock'));
+  }
+  // What a tab leads to is there after the tap.
+  await page.goto(site + 'review/game-08?ply=47');
+  await page.locator('.panel > .segmented').getByText('Moves', { exact: true }).tap();
+  await expectReadable(page.locator('.moves [aria-current]'));
+
+  // The buttons of an exercise stay, also when there is much to say.
+  await page.goto(site + 'practice/today');
+  await page.getByRole('button', { name: 'Show me' }).tap();
+  await expect(page.locator('.exercise h3')).toContainText('The answer is');
+  for (const button of await page.locator('.exercise > .row button').all()) await expectReadable(button);
+  await page.context().close();
+});
+
+test('what is being read is still there once the phone has been turned', async ({ browser, site }) => {
+  const [upright, side] = [{ width: 390, height: 664 }, { width: 750, height: 340 }];
+  const page = await phone(browser, site, upright.width, upright.height);
+  await page.goto(site + 'rivals/Theo%20B.');
+  const read = page.getByRole('heading', { name: 'What to do about it' });
+  await read.evaluate((el) => scrollBy({ top: el.getBoundingClientRect().top - 12, behavior: 'instant' }));
+  // It takes a moment without a finger on the page to know what is being read.
+  await page.waitForTimeout(300);
+  for (const turned of [side, upright]) {
+    await page.setViewportSize(turned);
+    await expectReadable(read);
+    await page.waitForTimeout(300);
+  }
+
+  // Without the internet Maia cannot come, and that is said in words.
+  await page.context().setOffline(true);
+  await page.getByRole('button', { name: /^Get Maia, once/ }).tap();
+  await expect(page.getByText('Maia could not be downloaded. It comes from the internet, which cannot be reached right now.')).toBeVisible();
+  await page.context().close();
+});
+
+test('a warning keeps its buttons in sight, whichever way the phone is held', async ({ browser, site }) => {
+  const page = await phone(browser, site, 390, 664);
+  await page.goto(site);
+  await page.locator('.sides label', { hasText: 'White' }).tap();
+  await page.getByRole('button', { name: 'Start game' }).tap();
+  for (const [i, uci] of ['e2e4', 'd1h5', 'h5h7'].entries()) {
+    await clickMove(page, uci);
+    if (i < 2) await expect.poll(async () => (await moves(page)).length, { timeout: 30_000 }).toBe(2 * i + 2);
+  }
+  const alarm = page.locator('.card.bad');
+  await expect(alarm).toContainText('Wait. Look at Qxh7 again.', { timeout: 30_000 });
+  for (const turned of [{ width: 390, height: 664 }, { width: 750, height: 340 }]) {
+    await page.setViewportSize(turned);
+    for (const name of ['What did I miss?', 'Take it back', 'Keep it']) await expectReadable(alarm.getByRole('button', { name }));
+  }
+  await page.context().close();
 });
 
 test('a review can be read on a small phone, and the page stays where it is', async ({ browser, site }) => {
-  const context = await browser.newContext({ viewport: { width: 360, height: 640 }, hasTouch: true, isMobile: true, baseURL: site });
-  const page = await context.newPage();
-  await known(page);
+  const page = await phone(browser, site, 360, 640);
   const card = page.locator('.verdict-card');
   const at = () => page.evaluate(() => Math.round(scrollY));
   const topOf = (part: Locator) => part.evaluate((el) => Math.round(el.getBoundingClientRect().top));
@@ -227,7 +339,7 @@ test('a review can be read on a small phone, and the page stays where it is', as
   const graph = page.locator('.graph svg');
   const { x, y } = await bring(graph);
   const from = await at();
-  const finger = await context.newCDPSession(page);
+  const finger = await page.context().newCDPSession(page);
   await finger.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x, y }] });
   for (let up = 8; up <= 72; up += 8) await finger.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x, y: y - up }] });
   await finger.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
@@ -260,7 +372,7 @@ test('a review can be read on a small phone, and the page stays where it is', as
     await expect(card).toContainText(san);
   }
   expect(await at()).toBe(page0);
-  await context.close();
+  await page.context().close();
 });
 
 test('the app itself has nothing of the demo in it', () => {

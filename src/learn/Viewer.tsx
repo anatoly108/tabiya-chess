@@ -20,13 +20,14 @@ import { Link, Segmented, useKeys } from '../ui/bits.tsx';
 import { Glyph } from '../ui/labels.tsx';
 import { MoveName, Say, Term, stopPointing, usePointed } from '../ui/MoveName.tsx';
 import { EvalBar, MoveList, PlayerStrip, StepButtons } from '../ui/table.tsx';
+import { showFromTop } from '../ui/touch.ts';
 import { TRIED, talkAbout, useWalk } from '../ui/useWalk.ts';
 import type { Show } from './show.ts';
 
 type Tab = 'moves' | 'choices' | 'look' | 'ask';
 
-/** Time to look at the board, and to read what there is to read. */
-const pauseFor = (text: string | undefined) => (text ? 1800 + text.length * 48 : 1300);
+/** Time to look at the board, and to read what is said about it. */
+const pauseFor = (text: string) => 1300 + text.length * 48;
 
 /** Goes through a game that others played: by itself, move by move, or down any side road. */
 export function Viewer({ show, start, back, onFind, end }: { show: Show; start: number; back: string; onFind: () => void; /** What to do after the last move. */ end?: ReactNode }) {
@@ -50,11 +51,11 @@ export function Viewer({ show, start, back, onFind, end }: { show: Show; start: 
   useEffect(() => {
     if (!playing || pointing) return;
     if (ply >= last) return setPlaying(false);
-    const timer = setTimeout(() => step(ply + 1), ply ? pauseFor(notes[ply - 1]) : 500);
+    const timer = setTimeout(() => step(ply + 1), ply ? pauseFor(notes[ply - 1] ?? show.effect(ply - 1) ?? '') : 500);
     return () => clearTimeout(timer);
     // `step` is new on every render and always does the same from the same move.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [playing, pointing, ply, last, notes]);
+  }, [playing, pointing, ply, last, show]);
 
   // In a game that is still on, whoever is at its last move goes along with the new ones.
   const length = useRef(last);
@@ -86,6 +87,7 @@ export function Viewer({ show, start, back, onFind, end }: { show: Show; start: 
     if (!playing && (variation || ply >= last)) walk.goMain(variation ? variation.base : 0);
     setPinned(null);
     setPlaying(!playing);
+    if (!playing) showFromTop('.told');
   };
   useKeys((event) => {
     const keys: Record<string, () => void> = {
